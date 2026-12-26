@@ -12,6 +12,7 @@ import { loadModel } from "@/lib/loadGltf";
 import { saveBlob } from "@/lib/glb";
 import * as C from "@/lib/sculpt/core";
 import { prepareModel, SculptMesh } from "@/lib/three/model";
+import { MATERIALS, PALETTES, type MaterialKey } from "@/lib/paint/paint";
 import {
   applyLook,
   DEFAULT_LOOK,
@@ -39,7 +40,7 @@ import {
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 type Hit = { point: THREE.Vector3; normal: THREE.Vector3 };
-type Tool = "sculpt" | "mask" | "stamp";
+type Tool = "sculpt" | "color" | "mask" | "stamp";
 type StampShape = "circle" | "star" | "scales" | "wrinkle";
 
 const STAMPS: Record<StampShape, (u: number, v: number) => number> = {
@@ -80,7 +81,10 @@ function BrushCursor({
     </mesh>
   );
 }
-type Action = { kind: "stroke" } | { kind: "proportions"; from: C.Proportions; to: C.Proportions };
+type Action =
+  | { kind: "stroke" }
+  | { kind: "proportions"; from: C.Proportions; to: C.Proportions }
+  | { kind: "paint"; before: (Float32Array | null)[]; after: (Float32Array | null)[] };
 
 const BASES = [
   {
@@ -158,6 +162,13 @@ export default function SculptView() {
   const [tool, setTool] = useState<Tool>("sculpt");
   const [stampShape, setStampShape] = useState<StampShape>("circle");
   const [stampDepth, setStampDepth] = useState(0.5);
+  const [paintColor, setPaintColor] = useState("#7c8f5a");
+  const [palette, setPalette] = useState<keyof typeof PALETTES>("skin");
+  const [gradA, setGradA] = useState("#7c8f5a");
+  const [gradB, setGradB] = useState("#e8dcc8");
+  const [gradAxis, setGradAxis] = useState<"x" | "y" | "z">("y");
+  const [materialKey, setMaterialKey] = useState<MaterialKey>("skin");
+  const paintBeforeRef = useRef<(Float32Array | null)[]>([]);
   const cursorRef = useRef<{ p: THREE.Vector3; n: THREE.Vector3; on: boolean }>({
     p: new THREE.Vector3(),
     n: new THREE.Vector3(0, 0, 1),
@@ -255,9 +266,14 @@ export default function SculptView() {
 
   useEffect(() => {
     if (!prepared) return;
-    applyLook(prepared.uniforms, look);
-    prepared.uniforms.uSleeveLen.value = sleeveFor(look.shirt, prepared.metrics);
-  }, [look, prepared]);
+    // وقت التلوين بنخفي طبقة الهدوم الإجرائية عشان اللون اللي بترسمه يبان زي ما هو.
+    const effective =
+      tool === "color"
+        ? { ...look, shirt: "none" as const, pants: "none" as const, shoes: false, skinOn: false }
+        : look;
+    applyLook(prepared.uniforms, effective);
+    prepared.uniforms.uSleeveLen.value = sleeveFor(effective.shirt, prepared.metrics);
+  }, [look, prepared, tool]);
 
   useEffect(() => {
     listCharacters().then(setGallery).catch(() => undefined);
@@ -313,6 +329,10 @@ export default function SculptView() {
         continue;
       }
       if (tool === "stamp") continue;
+      if (tool === "color") {
+        part.paint(part.mesh.worldToLocal(hit.point.clone()), radius, paintColor, Math.min(1, strength * 0.7));
+        continue;
+      }
       const center = part.mesh.worldToLocal(hit.point.clone()).toArray() as C.Vec3;
       let drag: C.Vec3 | undefined;
       if (delta) {
@@ -327,6 +347,17 @@ export default function SculptView() {
   const endStroke = () => {
     if (!strokeRef.current) return;
     strokeRef.current = false;
+    if (tool === "color") {
+      const parts = partsRef.current;
+      actionsRef.current.push({
+        kind: "paint",
+        before: paintBeforeRef.current,
+        after: parts.map((part) => part.colorsSnapshot()),
+      });
+      redosRef.current = [];
+      syncCounts();
+      return;
+    }
     partsRef.current.forEach((part) => part.strokeEnd());
     actionsRef.current.push({ kind: "stroke" });
     redosRef.current = [];
@@ -362,6 +393,7 @@ export default function SculptView() {
       syncCounts();
       return;
     }
+    if (tool === "color") paintBeforeRef.current = partsRef.current.map((part) => part.colorsSnapshot());
     partsRef.current.forEach((part) => part.strokeStart());
     strokeRef.current = true;
     pendingRef.current = { hit };
@@ -383,7 +415,9 @@ export default function SculptView() {
     const action = actionsRef.current.pop();
     if (!action) return;
     const p = proportionsRef.current;
-    if (action.kind === "stroke") {
+    if (action.kind === "paint") {
+      partsRef.current.forEach((part, index) => part.restoreColors(action.before[index] ?? null));
+    } else if (action.kind === "stroke") {
       partsRef.current.forEach((part) => part.undo(p));
     } else {
       proportionsRef.current = action.from;
@@ -399,7 +433,9 @@ export default function SculptView() {
     const action = redosRef.current.pop();
     if (!action) return;
     const p = proportionsRef.current;
-    if (action.kind === "stroke") {
+    if (action.kind === "paint") {
+      partsRef.current.forEach((part, index) => part.restoreColors(action.after[index] ?? null));
+    } else if (action.kind === "stroke") {
       partsRef.current.forEach((part) => part.redo(p));
     } else {
       proportionsRef.current = action.to;
@@ -435,6 +471,26 @@ export default function SculptView() {
     redosRef.current = [];
     syncCounts();
     refreshLook();
+  };
+
+  const fillAll = () => {
+    const parts = partsRef.current;
+    if (!parts.length) return;
+    const before = parts.map((part) => part.colorsSnapshot());
+    parts.forEach((part) => part.fill(paintColor));
+    actionsRef.current.push({ kind: "paint", before, after: parts.map((part) => part.colorsSnapshot()) });
+    redosRef.current = [];
+    syncCounts();
+  };
+
+  const applyGradient = () => {
+    const parts = partsRef.current;
+    if (!parts.length) return;
+    const before = parts.map((part) => part.colorsSnapshot());
+    parts.forEach((part) => part.gradient([{ at: 0, color: gradA }, { at: 1, color: gradB }], gradAxis));
+    actionsRef.current.push({ kind: "paint", before, after: parts.map((part) => part.colorsSnapshot()) });
+    redosRef.current = [];
+    syncCounts();
   };
 
   const buildExportRoot = () => {
@@ -632,9 +688,10 @@ export default function SculptView() {
                 </button>
               ))}
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-1.5">
+            <div className="mt-3 grid grid-cols-4 gap-1.5">
               {[
                 { key: "sculpt" as Tool, label: "نحت" },
+                { key: "color" as Tool, label: "لون" },
                 { key: "mask" as Tool, label: "قناع" },
                 { key: "stamp" as Tool, label: "ختم" },
               ].map((item) => (
@@ -954,6 +1011,98 @@ export default function SculptView() {
                 />
               ))}
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-4">
+            <h2 className="text-sm font-medium text-sand">الألوان</h2>
+            <div className="mt-3 grid grid-cols-4 gap-1.5">
+              {(Object.keys(PALETTES) as (keyof typeof PALETTES)[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPalette(key)}
+                  className={`mj-focus rounded-lg border px-1 py-1.5 text-[10px] transition-colors ${
+                    palette === key ? "border-olive/60 bg-olive/20 text-sand" : "border-line bg-ink/60 text-muted hover:text-sand"
+                  }`}
+                >
+                  {PALETTES[key].label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {PALETTES[palette].colors.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  aria-label={color}
+                  onClick={() => {
+                    setPaintColor(color);
+                    setTool("color");
+                  }}
+                  style={{ background: color }}
+                  className={`h-6 w-6 rounded-full border ${paintColor === color ? "border-olive ring-2 ring-olive/40" : "border-line"}`}
+                />
+              ))}
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <input
+                type="color"
+                value={paintColor}
+                onChange={(event) => {
+                  setPaintColor(event.target.value);
+                  setTool("color");
+                }}
+                className="h-7 w-10 cursor-pointer rounded-lg border border-line bg-surface2"
+                aria-label="لون مخصص"
+              />
+              <button
+                type="button"
+                onClick={fillAll}
+                className="mj-focus rounded-lg border border-line bg-ink/60 px-2 py-1.5 text-[10px] text-muted hover:text-sand"
+              >
+                املأ الكل
+              </button>
+            </div>
+            <div className="mt-3 rounded-xl border border-line bg-ink/40 p-2">
+              <p className="text-[10px] text-muted">تدرج</p>
+              <div className="mt-1 flex items-center gap-1.5">
+                <input type="color" value={gradA} onChange={(event) => setGradA(event.target.value)} className="h-6 w-8 cursor-pointer rounded border border-line" aria-label="تدرج ١" />
+                <input type="color" value={gradB} onChange={(event) => setGradB(event.target.value)} className="h-6 w-8 cursor-pointer rounded border border-line" aria-label="تدرج ٢" />
+                {(["x", "y", "z"] as const).map((axis) => (
+                  <button
+                    key={axis}
+                    type="button"
+                    onClick={() => setGradAxis(axis)}
+                    className={`mj-focus rounded border px-1.5 py-1 text-[10px] ${
+                      gradAxis === axis ? "border-olive/60 bg-olive/20 text-sand" : "border-line bg-ink/60 text-muted"
+                    }`}
+                  >
+                    {axis}
+                  </button>
+                ))}
+                <button type="button" onClick={applyGradient} className="mj-focus ms-auto rounded border border-olive/60 bg-olive/20 px-2 py-1 text-[10px] text-sand">
+                  طبّق
+                </button>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-5 gap-1">
+              {(Object.keys(MATERIALS) as MaterialKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setMaterialKey(key);
+                    partsRef.current.forEach((part) => part.materialPreset(key));
+                  }}
+                  className={`mj-focus rounded-lg border px-1 py-1.5 text-[10px] ${
+                    materialKey === key ? "border-olive/60 bg-olive/20 text-sand" : "border-line bg-ink/60 text-muted"
+                  }`}
+                >
+                  {MATERIALS[key].label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[10px] leading-4 text-muted">الألوان بتتحفظ في الهندسة نفسها، فبتطلع في GLB بعد التصدير.</p>
           </section>
 
           <section className="rounded-2xl border border-line bg-surface p-4">

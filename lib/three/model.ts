@@ -1,6 +1,7 @@
 // lib/three/model.ts — تجهيز المجسم + محرك النحت فوق core
 import * as THREE from "three";
 import * as C from "@/lib/sculpt/core";
+import * as P from "@/lib/paint/paint";
 
 // نسخة مستقلة: خامات وهندسة منسوخة، وكل الميشات في نفس الفراغ، ومقاس موحّد.
 export function prepareModel(source: THREE.Object3D) {
@@ -117,6 +118,39 @@ export class SculptMesh {
     this.pos.set(this.base);
     this.history = new C.History();
     this.proportions(p);
+  }
+
+  // ---- تلوين ----
+  paint(center: THREE.Vector3, radius: number, hex: string, strength: number) {
+    P.enableVertexColors(this.mesh);
+    P.paintAt(this.mesh.geometry, center, radius, hex, strength);
+  }
+
+  fill(hex: string) {
+    P.enableVertexColors(this.mesh);
+    P.fillColor(this.mesh.geometry, hex);
+  }
+
+  gradient(stops: P.Stop[], axis: "x" | "y" | "z") {
+    P.enableVertexColors(this.mesh);
+    P.paintGradient(this.mesh.geometry, stops, axis);
+  }
+
+  materialPreset(key: P.MaterialKey) {
+    P.materialFor(this.mesh, key);
+  }
+
+  colorsSnapshot(): Float32Array | null {
+    const attr = this.mesh.geometry.getAttribute("color") as THREE.BufferAttribute | undefined;
+    return attr ? Float32Array.from(attr.array as Float32Array) : null;
+  }
+
+  restoreColors(data: Float32Array | null) {
+    if (!data) return;
+    P.enableVertexColors(this.mesh);
+    const attr = P.ensureColors(this.mesh.geometry);
+    (attr.array as Float32Array).set(data);
+    attr.needsUpdate = true;
   }
 
   // قناع حماية: النقط المعلّمة بتتخطى أي فرشاة بعد كده.
