@@ -84,6 +84,12 @@ function fuseViews(views, opts) {
             if (depthAxis > surface + tol) { inside = 0; break; }
           }
         }
+        if (inside && opts.top) {
+          const tu = px / extent + 0.5;
+          const tw = pz / extent + 0.5;
+          if (tu < 0 || tu > 1 || tw < 0 || tw > 1) inside = 0;
+          else if (!opts.top.m[Math.round(tw * (opts.top.h - 1)) * opts.top.w + Math.round(tu * (opts.top.w - 1))]) inside = 0;
+        }
         solid[idx(x, y, z)] = inside;
       }
     }

@@ -1,0 +1,135 @@
+// m360 - multi-photo 360 calibration + visual hull (pure JS, no deps)
+//
+// The four photos of the same object are taken by hand: different distances and
+// unknown yaw. This module normalises every silhouette to a common height, then
+// searches the yaw of each view so that the carved hull reprojects onto every
+// silhouette as closely as possible (mean IoU). The result feeds fuseViews.
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// src: {m: Uint8Array(w*h) 0/1, w, h} -> {m, w: S, h: S} with the object height = S
+export function normalizeMask(src, S, axis = 'height') {
+  let minx = src.w, maxx = -1, miny = src.h, maxy = -1;
+  for (let y = 0; y < src.h; y += 1) {
+    for (let x = 0; x < src.w; x += 1) {
+      if (!src.m[y * src.w + x]) continue;
+      if (x < minx) minx = x;
+      if (x > maxx) maxx = x;
+      if (y < miny) miny = y;
+      if (y > maxy) maxy = y;
+    }
+  }
+  if (maxx < minx) return { m: new Uint8Array(S * S), w: S, h: S, scale: 1 };
+  const bw = maxx - minx + 1;
+  const bh = maxy - miny + 1;
+  const scale = axis === 'width' ? S / bw : S / bh;
+  const dw = clamp(Math.round(bw * scale), 1, S);
+  const out = new Uint8Array(S * S);
+  const x0 = Math.floor((S - dw) / 2);
+  for (let y = 0; y < S; y += 1) {
+    const sy = miny + Math.min(bh - 1, Math.floor(y / scale));
+    for (let x = 0; x < dw; x += 1) {
+      const sx = minx + Math.min(bw - 1, Math.floor(x / scale));
+      out[y * S + x0 + x] = src.m[sy * src.w + sx];
+    }
+  }
+  return { m: out, w: S, h: S, scale };
+}
+
+export function carveHull(views, R, extent, top) {
+  const step = extent / R;
+  const origin = -extent / 2 + step / 2;
+  const solid = new Uint8Array(R * R * R);
+  for (let z = 0; z < R; z += 1) {
+    const pz = origin + z * step;
+    for (let y = 0; y < R; y += 1) {
+      const py = origin + y * step;
+      for (let x = 0; x < R; x += 1) {
+        const px = origin + x * step;
+        let inside = true;
+        for (let k = 0; k < views.length && inside; k += 1) {
+          const v = views[k];
+          const depthAxis = px * v.sin + pz * v.cos;
+          const rightAxis = px * v.cos - pz * v.sin;
+          const u = rightAxis / extent + 0.5;
+          const t = py / extent + 0.5;
+          if (u < 0 || u > 1 || t < 0 || t > 1) { inside = false; break; }
+          const sx = Math.round(u * (v.w - 1));
+          const sy = Math.round((1 - t) * (v.h - 1));
+          if (!v.m[sy * v.w + sx]) inside = false;
+        }
+        if (inside && top) {
+          const u = px / extent + 0.5;
+          const w2 = pz / extent + 0.5;
+          if (u < 0 || u > 1 || w2 < 0 || w2 > 1) inside = false;
+          else if (!top.m[Math.round(w2 * (top.h - 1)) * top.w + Math.round(u * (top.w - 1))]) inside = false;
+        }
+        solid[(z * R + y) * R + x] = inside ? 1 : 0;
+      }
+    }
+  }
+  return { solid, R, step, origin };
+}
+
+function iou(solid, R, extent, view) {
+  const step = extent / R;
+  const origin = -extent / 2 + step / 2;
+  const W = view.w, H = view.h;
+  const proj = new Uint8Array(W * H);
+  let inter = 0, union = 0;
+  for (let z = 0; z < R; z += 1) {
+    const pz = origin + z * step;
+    for (let y = 0; y < R; y += 1) {
+      const py = origin + y * step;
+      for (let x = 0; x < R; x += 1) {
+        if (!solid[(z * R + y) * R + x]) continue;
+        const px = origin + x * step;
+        const rightAxis = px * view.cos - pz * view.sin;
+        const u = rightAxis / extent + 0.5;
+        const t = py / extent + 0.5;
+        if (u < 0 || u > 1 || t < 0 || t > 1) continue;
+        proj[Math.round((1 - t) * (H - 1)) * W + Math.round(u * (W - 1))] = 1;
+      }
+    }
+  }
+  for (let i = 0; i < W * H; i += 1) {
+    const a = proj[i], b = view.m[i];
+    if (a && b) inter += 1;
+    if (a || b) union += 1;
+  }
+  return union ? inter / union : 0;
+}
+
+// masks: normalised side views [{m,w,h}] in the order the user picked them.
+// top: optional normalised footprint (photo from above) used as a plan constraint.
+// returns { angles, scores } - angles in radians, view 0 pinned at 0.
+export function calibrateAngles(masks, top, opts = {}) {
+  const R = opts.R || 40;
+  const extent = opts.extent || 1;
+  const coarse = opts.coarse || 24;
+  const refine = opts.refine || 8;
+  const build = (angs) => masks.map((m, i) => ({ m: m.m, w: m.w, h: m.h, angle: angs[i], sin: Math.sin(angs[i]), cos: Math.cos(angs[i]) }));
+  const score = (angs) => {
+    const views = build(angs);
+    const { solid } = carveHull(views, R, extent, top);
+    let s = 0;
+    for (let i = 0; i < views.length; i += 1) s += iou(solid, R, extent, views[i]);
+    return s / views.length;
+  };
+  // coordinate descent over the relative yaw of every view except the first
+  let best = masks.map((_, i) => (i === 0 ? 0 : (i / masks.length) * Math.PI * 2));
+  let bestScore = score(best);
+  for (let pass = 0; pass < 2; pass += 1) {
+    const steps = pass === 0 ? coarse : refine;
+    const span = pass === 0 ? 24 : 8;
+    for (let i = 1; i < masks.length; i += 1) {
+      for (let d = -span; d <= span; d += steps) {
+        const cand = best.slice();
+        cand[i] = best[i] + (d * Math.PI) / 180;
+        const s = score(cand);
+        if (s > bestScore) { bestScore = s; best = cand; }
+      }
+    }
+  }
+  return { angles: best, score: bestScore };
+}
