@@ -446,14 +446,16 @@ function setModel(mesh, texCanvas, stats, blob) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
     geo.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
-    geo.setAttribute("uv", new THREE.BufferAttribute(mesh.uvs, 2));
+    const uvFlip = new Float32Array(mesh.uvs.length);
+    for (let i = 0; i < mesh.uvs.length; i += 2) { uvFlip[i] = mesh.uvs[i]; uvFlip[i + 1] = 1 - mesh.uvs[i + 1]; }
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvFlip, 2));
     geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
     geo.computeBoundingSphere();
 
     const texture = new THREE.CanvasTexture(texCanvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
-    texture.flipY = false;
+    texture.flipY = true;
     texture.needsUpdate = true;
 
     const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.86, metalness: 0.02, side: THREE.DoubleSide });
