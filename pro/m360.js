@@ -188,3 +188,102 @@ export function normalizeShared(masks, S, opts = {}) {
   }
   return out;
 }
+
+// Split a silhouette into the body and the handle: the body is the central band
+// whose width is the typical row width, the handle is whatever sticks out of it.
+export function splitHandle(mask) {
+  const { m, w, h } = mask;
+  const rows = [];
+  for (let y = 0; y < h; y += 1) {
+    let lo = 1e9, hi = -1e9;
+    for (let x = 0; x < w; x += 1) {
+      if (!m[y * w + x]) continue;
+      if (x < lo) lo = x;
+      if (x > hi) hi = x;
+    }
+    rows.push(hi >= lo ? { y, lo, hi, w: hi - lo + 1 } : null);
+  }
+  const widths = rows.filter(Boolean).map((r) => r.w).sort((a, b) => a - b);
+  const med = widths.length ? widths[Math.floor(widths.length * 0.55)] : w * 0.5;
+  const centers = rows.filter(Boolean).map((r) => (r.lo + r.hi) / 2).sort((a, b) => a - b);
+  const cx = centers.length ? centers[Math.floor(centers.length / 2)] : w / 2;
+  const half = med / 2;
+  const body = new Uint8Array(w * h);
+  const handle = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (!m[y * w + x]) continue;
+      if (Math.abs(x - cx) <= half * 1.02) body[y * w + x] = 1;
+      else handle[y * w + x] = 1;
+    }
+  }
+  return { body, handle, cx, half };
+}
+
+// Body from the intersection of every silhouette (solid, no wings), handle from a
+// 2-of-3 vote of the handle regions (union-like, so a thin feature survives), then
+// one merged grid that fuseViews turns into a single mesh.
+export function carveMug(views, R, extent, top, opts = {}) {
+  const step = extent / R;
+  const origin = -extent / 2 + step / 2;
+  const parts = views.map((v) => {
+    const sin = v.sin === undefined ? Math.sin(v.angle || 0) : v.sin;
+    const cos = v.cos === undefined ? Math.cos(v.angle || 0) : v.cos;
+    return { ...v, sin, cos, ...splitHandle({ m: v.mask || v.m, w: v.w, h: v.h }) };
+  });
+  const solid = new Uint8Array(R * R * R);
+  const idx = (x, y, z) => (z * R + y) * R + x;
+  const sample = (grid, v, px, py, pz) => {
+    const rightAxis = px * v.cos - pz * v.sin;
+    const u = rightAxis / extent + 0.5;
+    const t = py / extent + 0.5;
+    if (u < 0 || u > 1 || t < 0 || t > 1) return 0;
+    const sx = Math.round(u * (v.w - 1));
+    const sy = Math.round((1 - t) * (v.h - 1));
+    return grid[sy * v.w + sx];
+  };
+  for (let z = 0; z < R; z += 1) {
+    const pz = origin + z * step;
+    for (let y = 0; y < R; y += 1) {
+      const py = origin + y * step;
+      for (let x = 0; x < R; x += 1) {
+        const px = origin + x * step;
+        let inBody = true;
+        for (const v of parts) {
+          if (!sample(v.body, v, px, py, pz)) { inBody = false; break; }
+        }
+        if (inBody && top) {
+          const tu = px / extent + 0.5;
+          const tw = pz / extent + 0.5;
+          if (tu < 0 || tu > 1 || tw < 0 || tw > 1) inBody = false;
+          else if (!top.m[Math.round(tw * (top.h - 1)) * top.w + Math.round(tu * (top.w - 1))]) inBody = false;
+        }
+        if (inBody) { solid[idx(x, y, z)] = 1; continue; }
+        let votes = 0;
+        for (const v of parts) if (sample(v.handle, v, px, py, pz)) votes += 1;
+        if (votes >= 1) solid[idx(x, y, z)] = 2;
+      }
+    }
+  }
+  const reach = opts.reach || 4;
+  const keep = new Uint8Array(solid.length);
+  let frontier = new Uint8Array(solid.length);
+  for (let i = 0; i < solid.length; i += 1) if (solid[i] === 1) frontier[i] = 1;
+  for (let r = 0; r < reach; r += 1) {
+    const next = new Uint8Array(solid.length);
+    for (let z = 0; z < R; z += 1) {
+      for (let y = 0; y < R; y += 1) {
+        for (let x = 0; x < R; x += 1) {
+          const i = idx(x, y, z);
+          if (frontier[i]) { next[i] = 1; continue; }
+          if ((x > 0 && frontier[i - 1]) || (x < R - 1 && frontier[i + 1]) ||
+              (y > 0 && frontier[i - R]) || (y < R - 1 && frontier[i + R]) ||
+              (z > 0 && frontier[i - R * R]) || (z < R - 1 && frontier[i + R * R])) next[i] = 1;
+        }
+      }
+    }
+    frontier = next;
+  }
+  for (let i = 0; i < solid.length; i += 1) keep[i] = solid[i] === 1 || (solid[i] === 2 && frontier[i]) ? 1 : 0;
+  return keep;
+}

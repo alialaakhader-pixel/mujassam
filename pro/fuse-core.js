@@ -57,9 +57,10 @@ function fuseViews(views, opts) {
   });
 
   const solid = new Uint8Array(R * R * R);
+  if (opts.solid && opts.solid.length === solid.length) solid.set(opts.solid);
   const idx = (x, y, z) => (z * R + y) * R + x;
 
-  for (let z = 0; z < R; z += 1) {
+  for (let z = 0; z < (opts.solid ? 0 : R); z += 1) {
     const pz = origin + z * step;
     for (let y = 0; y < R; y += 1) {
       const py = origin + y * step;
