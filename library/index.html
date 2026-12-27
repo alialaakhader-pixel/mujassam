@@ -166,7 +166,7 @@ $('faces').addEventListener('change', (e) => { state.maxFaces = Number(e.target.
 $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
 
 (async () => {
-  const meta = await fetch('./data/meta.json').then((r) => r.json());
+  const meta = await fetch('./data/meta.json', { cache: 'no-store' }).then((r) => r.json());
   const chips = $('chips');
   const all = document.createElement('button');
   all.className = 'chip'; all.textContent = 'الكل'; all.setAttribute('aria-pressed', 'true');
@@ -178,12 +178,12 @@ $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
     b.addEventListener('click', () => { state.cat = c; [...chips.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b))); apply(); });
     chips.append(b);
   }
-  const first = await fetch(`./data/${meta.shards[0]}`).then((r) => r.json());
+  const first = await fetch(`./data/${meta.shards[0]}`, { cache: 'no-store' }).then((r) => r.json());
   addItems(first);
   $('meta').textContent = `جاري تحميل بقية الفهرس… (${meta.count.toLocaleString('ar-EG')} مجسم)`;
   for (const s of meta.shards.slice(1)) {
     try {
-      const part = await fetch(`./data/${s}`).then((r) => r.json());
+      const part = await fetch(`./data/${s}`, { cache: 'no-store' }).then((r) => r.json());
       addItems(part);
     } catch (err) { /* a shard failing must not break the page */ }
   }
