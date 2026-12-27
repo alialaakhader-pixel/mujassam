@@ -35,8 +35,9 @@ input[type=search]:focus,select:focus{border-color:rgba(139,92,246,.55)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;text-decoration:none;color:inherit;transition:transform .16s ease,border-color .16s}
 .card:hover{transform:translateY(-2px);border-color:rgba(139,92,246,.45)}
-.thumb{aspect-ratio:1/1;background:#0c1020 center/cover no-repeat;display:grid;place-items:center;font-weight:800;font-size:22px;letter-spacing:1px;color:rgba(233,236,245,.55);background-image:linear-gradient(140deg,rgba(59,130,246,.28),rgba(139,92,246,.30))}
-.thumb.has-img{background-image:none}
+.thumb{position:relative;aspect-ratio:1/1;display:grid;place-items:center;font-weight:800;font-size:22px;letter-spacing:1px;color:rgba(233,236,245,.5);background-image:linear-gradient(140deg,rgba(59,130,246,.26),rgba(139,92,246,.28));overflow:hidden}
+.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#0c1020}
+.thumb.has-img{color:transparent}
 .body{padding:9px 10px 11px;display:flex;flex-direction:column;gap:4px}
 .name{font-size:12.5px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:34px}
 .row{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mut)}
@@ -113,12 +114,14 @@ function card(it) {
   const initials = (it.n || '3D').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '3D';
   thumb.textContent = initials;
   if (it.t) {
-    const img = new Image();
+    const img = document.createElement('img');
     img.decoding = 'async';
     img.loading = 'lazy';
     img.alt = it.n || 'مجسم';
-    img.onload = () => { thumb.style.backgroundImage = `url("${it.t}")`; thumb.textContent = ''; thumb.classList.add('has-img'); };
+    img.addEventListener('error', () => img.remove());
+    img.addEventListener('load', () => thumb.classList.add('has-img'));
     img.src = it.t;
+    thumb.append(img);
   }
   thumb.setAttribute('role', 'img');
   thumb.setAttribute('aria-label', it.n);
