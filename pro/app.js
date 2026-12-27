@@ -309,7 +309,12 @@ async function run(file) {
     setStage(1, "done"); progress(55);
 
     setStage(2, "run");
-    const mask = depthMask(data, d.width, d.height, cfg.pct);
+    let mask;
+    try {
+      mask = await cutMask(img.canvas);
+    } catch (err) {
+      mask = depthMask(data, d.width, d.height, cfg.pct);
+    }
     const mesh = await buildInWorker({
       depth: data, dw: d.width, dh: d.height, mask,
       strength: cfg.strength, smooth: cfg.smooth, segments: cfg.segments,
@@ -730,6 +735,112 @@ async function startAr() {
   } catch {
     toast(t.arNo);
   }
+}
+
+/* ---------- object cut: u2netp, Apache-2.0, on-device ---------- */
+let cutSession = null;
+function loadOrt() {
+  if (window.ort) return Promise.resolve(window.ort);
+  return new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js";
+    s.onload = () => res(window.ort);
+    s.onerror = () => rej(new Error("ort"));
+    document.head.appendChild(s);
+  });
+}
+function largestBlob(mask, w, h) {
+  const label = new Int32Array(w * h).fill(-1);
+  const stack = [];
+  let best = -1;
+  let bestSize = 0;
+  let current = 0;
+  for (let start = 0; start < mask.length; start += 1) {
+    if (!mask[start] || label[start] !== -1) continue;
+    let size = 0;
+    label[start] = current;
+    stack.push(start);
+    while (stack.length) {
+      const index = stack.pop();
+      size += 1;
+      const x = index % w;
+      const y = (index - x) / w;
+      const neighbours = [
+        x > 0 ? index - 1 : -1,
+        x < w - 1 ? index + 1 : -1,
+        y > 0 ? index - w : -1,
+        y < h - 1 ? index + w : -1,
+      ];
+      for (const next of neighbours) {
+        if (next < 0 || !mask[next] || label[next] !== -1) continue;
+        label[next] = current;
+        stack.push(next);
+      }
+    }
+    if (size > bestSize) {
+      bestSize = size;
+      best = current;
+    }
+    current += 1;
+  }
+  if (best < 0) return mask;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < mask.length; i += 1) out[i] = label[i] === best ? 255 : 0;
+  return out;
+}
+async function cutMask(canvas) {
+  const ort = await loadOrt();
+  if (!cutSession) {
+    cutSession = await ort.InferenceSession.create("./models/u2netp.onnx", { executionProviders: ["wasm"] });
+  }
+  const S = 320;
+  const small = document.createElement("canvas");
+  small.width = S;
+  small.height = S;
+  const g = small.getContext("2d");
+  g.drawImage(canvas, 0, 0, S, S);
+  const px = g.getImageData(0, 0, S, S).data;
+  const mean = [0.485, 0.456, 0.406];
+  const std = [0.229, 0.224, 0.225];
+  const input = new Float32Array(3 * S * S);
+  for (let i = 0; i < S * S; i += 1) {
+    for (let c = 0; c < 3; c += 1) {
+      input[c * S * S + i] = (px[i * 4 + c] / 255 - mean[c]) / std[c];
+    }
+  }
+  const feeds = {};
+  feeds[cutSession.inputNames[0]] = new ort.Tensor("float32", input, [1, 3, S, S]);
+  const out = await cutSession.run(feeds);
+  const data = out[cutSession.outputNames[0]].data;
+  let mn = Infinity;
+  let mx = -Infinity;
+  for (let i = 0; i < data.length; i += 1) {
+    if (data[i] < mn) mn = data[i];
+    if (data[i] > mx) mx = data[i];
+  }
+  const span = Math.max(1e-6, mx - mn);
+  const big = document.createElement("canvas");
+  big.width = S;
+  big.height = S;
+  const bg = big.getContext("2d");
+  const img = bg.createImageData(S, S);
+  for (let i = 0; i < S * S; i += 1) {
+    const v = ((data[i] - mn) / span) * 255;
+    img.data[i * 4] = v;
+    img.data[i * 4 + 1] = v;
+    img.data[i * 4 + 2] = v;
+    img.data[i * 4 + 3] = 255;
+  }
+  bg.putImageData(img, 0, 0);
+  const full = document.createElement("canvas");
+  full.width = canvas.width;
+  full.height = canvas.height;
+  const fg = full.getContext("2d");
+  fg.drawImage(big, 0, 0, canvas.width, canvas.height);
+  const fullData = fg.getImageData(0, 0, canvas.width, canvas.height).data;
+  const mask = new Uint8Array(canvas.width * canvas.height);
+  for (let i = 0; i < mask.length; i += 1) mask[i] = fullData[i * 4] > 127 ? 255 : 0;
+  return largestBlob(mask, canvas.width, canvas.height);
 }
 
 /* ---------- wire up ---------- */
