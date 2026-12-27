@@ -302,14 +302,16 @@ async function run(file) {
 
     setStage(5, "run");
     const url = URL.createObjectURL(glb);
-    showModel(url, glb, {
+    const stats = {
       tris: mesh.indices.length / 3,
       bytes: glb.size,
       ms: performance.now() - started,
       mode: quality,
-    });
+    };
+    await showModel(url, glb, stats);
+    await setModel(mesh, img.canvas, stats, glb);
     setStage(5, "done"); progress(100);
-    await saveHistory(glb, thumb(img.canvas), file.name || "model");
+    await saveHistory(glb, thumb(img.canvas), file.name || "model", mesh, img.canvas.toDataURL("image/png"), stats);
   } catch (e) {
     const t = I18N[lang];
     $("err").textContent = /img|image|read/.test(String(e && e.message)) ? t.errImage : t.errGeneric;
@@ -322,57 +324,81 @@ async function run(file) {
   }
 }
 
-/* ---------- viewer (three.js, no external HDR) ---------- */
-const THREE_URL = "three";
-const GLTF_URL = "three/addons/loaders/GLTFLoader.js";
-const ORBIT_URL = "three/addons/controls/OrbitControls.js";
+/* ---------- viewer (three.js core only, no addons, no external HDR) ---------- */
+const THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js";
 let viewer = null;
+let threePromise = null;
+
+function loadThree() {
+  if (!threePromise) threePromise = import(THREE_URL);
+  return threePromise;
+}
 
 async function ensureViewer() {
   if (viewer) return viewer;
-  const [THREE, gltfMod, orbitMod] = await Promise.all([
-    import(THREE_URL),
-    import(GLTF_URL),
-    import(ORBIT_URL),
-  ]);
+  const THREE = await loadThree();
   const box = $("viewerBox");
   const canvas = document.createElement("canvas");
-  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
+  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none";
   box.insertBefore(canvas, box.firstChild);
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0c1020);
+  scene.background = new THREE.Color(0x10152a);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
-  camera.position.set(0, 0.05, 1.75);
 
-  const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x1a2033, 2.1);
-  scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xffffff, 2.6);
-  key.position.set(0.8, 1.1, 1.2);
+  scene.add(new THREE.HemisphereLight(0xe6eeff, 0x1b2236, 2.3));
+  const key = new THREE.DirectionalLight(0xffffff, 2.7);
+  key.position.set(0.9, 1.2, 1.3);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0x9db6ff, 1.1);
-  fill.position.set(-1.0, 0.2, 0.7);
+  const fill = new THREE.DirectionalLight(0xa8c0ff, 1.15);
+  fill.position.set(-1.1, 0.25, 0.8);
   scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xc7a6ff, 1.4);
-  rim.position.set(0.2, 0.6, -1.3);
+  const rim = new THREE.DirectionalLight(0xc9aaff, 1.5);
+  rim.position.set(0.2, 0.7, -1.4);
   scene.add(rim);
 
-  const controls = new orbitMod.OrbitControls(camera, canvas);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.minDistance = 0.6;
-  controls.maxDistance = 5;
-  controls.target.set(0, 0, 0);
-
-  const loader = new gltfMod.GLTFLoader();
-  const state = { THREE, renderer, scene, camera, controls, loader, root: null, autoRotate: true, raf: 0 };
+  const state = {
+    THREE, renderer, scene, camera, root: null, radius: 0.6,
+    yaw: 0.4, pitch: 0.12, dist: 2.6, autoRotate: true, raf: 0,
+  };
   viewer = state;
+
+  const applyCam = () => {
+    const cp = Math.cos(state.pitch);
+    camera.position.set(
+      state.dist * cp * Math.sin(state.yaw),
+      state.dist * Math.sin(state.pitch),
+      state.dist * cp * Math.cos(state.yaw)
+    );
+    camera.lookAt(0, 0, 0);
+  };
+
+  let dragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener("pointerdown", (e) => {
+    dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    state.yaw -= (e.clientX - lastX) * 0.008;
+    state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch + (e.clientY - lastY) * 0.006));
+    lastX = e.clientX; lastY = e.clientY;
+    applyCam();
+  });
+  const stop = () => { dragging = false; };
+  canvas.addEventListener("pointerup", stop);
+  canvas.addEventListener("pointercancel", stop);
+  canvas.addEventListener("pointerleave", stop);
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    state.dist = Math.max(state.radius * 1.15, Math.min(state.radius * 7, state.dist * (1 + Math.sign(e.deltaY) * 0.12)));
+    applyCam();
+  }, { passive: false });
 
   const resize = () => {
     const w = box.clientWidth || 1;
@@ -383,25 +409,21 @@ async function ensureViewer() {
   };
   resize();
   window.addEventListener("resize", resize);
+  applyCam();
 
   const tick = () => {
     state.raf = requestAnimationFrame(tick);
-    if (state.root && state.autoRotate) state.root.rotation.y += 0.006;
-    controls.update();
+    if (state.root && state.autoRotate) {
+      state.root.rotation.y += 0.006;
+    }
     renderer.render(scene, camera);
   };
   tick();
   return state;
 }
 
-async function showModel(url, blob, stats) {
-  if (current && current.url && current.url !== url) URL.revokeObjectURL(current.url);
-  current = { url, blob, stats };
-  $("empty").hidden = true;
+function setModel(mesh, texCanvas, stats, blob) {
   const t = I18N[lang];
-  $("dl").href = url;
-  $("dl").setAttribute("download", "lite3d-" + Date.now() + ".glb");
-  $("dl").removeAttribute("aria-disabled");
   const mb = (stats.bytes / 1048576).toFixed(2);
   const secs = (stats.ms / 1000).toFixed(1);
   $("meta").innerHTML = `<span><b>${Math.round(stats.tris).toLocaleString("en-US")}</b> ${t.tris}</span>`
@@ -409,33 +431,74 @@ async function showModel(url, blob, stats) {
     + `<span><b>${secs}</b> s</span>`
     + `<span>${t.quality}: <b>${stats.mode}</b></span>`;
 
-  try {
-    const v = await ensureViewer();
-    v.loader.load(url, (gltf) => {
-      if (v.root) {
-        v.scene.remove(v.root);
-        v.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-      }
-      v.root = gltf.scene;
-      const box = new v.THREE.Box3().setFromObject(v.root);
-      const sphere = box.getBoundingSphere(new v.THREE.Sphere());
-      const size = sphere.radius || 0.5;
-      v.root.position.sub(sphere.center);
-      v.camera.position.set(0, size * 0.06, size * 2.6);
-      v.camera.near = size * 0.02;
-      v.camera.far = size * 12;
-      v.camera.updateProjectionMatrix();
-      v.controls.target.set(0, 0, 0);
-      v.controls.minDistance = size * 0.7;
-      v.controls.maxDistance = size * 6;
-      v.scene.add(v.root);
-    }, undefined, () => {
-      $("empty").hidden = false;
-      $("empty").textContent = I18N[lang].errGeneric;
-    });
-  } catch (e) {
+  return ensureViewer().then((v) => {
+    const THREE = v.THREE;
+    if (v.root) {
+      v.scene.remove(v.root);
+      v.root.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          if (o.material.map) o.material.map.dispose();
+          o.material.dispose();
+        }
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(mesh.uvs, 2));
+    geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    geo.computeBoundingSphere();
+
+    const texture = new THREE.CanvasTexture(texCanvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    texture.flipY = false;
+    texture.needsUpdate = true;
+
+    const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.86, metalness: 0.02, side: THREE.DoubleSide });
+    const obj = new THREE.Mesh(geo, mat);
+    const sphere = geo.boundingSphere;
+    obj.position.sub(sphere.center);
+    const root = new THREE.Group();
+    root.add(obj);
+    v.scene.add(root);
+    v.root = root;
+    v.radius = sphere.radius || 0.6;
+    v.dist = v.radius * 2.7;
+    v.yaw = 0.45;
+    v.pitch = 0.1;
+    v.camera.near = v.radius * 0.02;
+    v.camera.far = v.radius * 20;
+    v.camera.updateProjectionMatrix();
+    v.camera.position.set(
+      v.dist * Math.cos(v.pitch) * Math.sin(v.yaw),
+      v.dist * Math.sin(v.pitch),
+      v.dist * Math.cos(v.pitch) * Math.cos(v.yaw)
+    );
+    v.camera.lookAt(0, 0, 0);
+    $("empty").hidden = true;
+    return v;
+  }).catch(() => {
     $("empty").hidden = false;
-  }
+    $("empty").textContent = I18N[lang].errGeneric;
+  });
+}
+
+async function showModel(url, blob, stats) {
+  if (current && current.url && current.url !== url) URL.revokeObjectURL(current.url);
+  current = { url, blob, stats };
+  $("empty").hidden = true;
+  $("dl").href = url;
+  $("dl").setAttribute("download", "lite3d-" + Date.now() + ".glb");
+  $("dl").removeAttribute("aria-disabled");
+  const t = I18N[lang];
+  const mb = (stats.bytes / 1048576).toFixed(2);
+  const secs = (stats.ms / 1000).toFixed(1);
+  $("meta").innerHTML = `<span><b>${Math.round(stats.tris).toLocaleString("en-US")}</b> ${t.tris}</span>`
+    + `<span><b>${mb}</b> MB</span>`
+    + `<span><b>${secs}</b> s</span>`
+    + `<span>${t.quality}: <b>${stats.mode}</b></span>`;
 }
 
 /* ---------- history (IndexedDB) ---------- */
@@ -450,11 +513,15 @@ function openDb() {
     req.onerror = () => rej(req.error);
   });
 }
-async function saveHistory(blob, thumbUrl, name) {
+async function saveHistory(blob, thumbUrl, name, mesh, texUrl, stats) {
   try {
     const db = await openDb();
     const tx = db.transaction("items", "readwrite");
-    tx.objectStore("items").add({ blob, thumb: thumbUrl, name, at: Date.now() });
+    tx.objectStore("items").add({
+      blob, thumb: thumbUrl, name, at: Date.now(),
+      positions: mesh.positions, normals: mesh.normals, uvs: mesh.uvs, indices: mesh.indices,
+      tex: texUrl, stats,
+    });
     tx.oncomplete = () => { db.close(); renderHistory(); };
   } catch { /* private mode */ }
 }
@@ -483,9 +550,17 @@ async function renderHistory() {
           t2.objectStore("items").delete(item.id);
           t2.oncomplete = () => { d2.close(); renderHistory(); };
         };
-        div.onclick = () => showModel(URL.createObjectURL(item.blob), item.blob, {
-          tris: 0, bytes: item.blob.size, ms: 0, mode: "saved",
-        });
+        div.onclick = async () => {
+          const url = URL.createObjectURL(item.blob);
+          await showModel(url, item.blob, item.stats || { tris: 0, bytes: item.blob.size, ms: 0, mode: "saved" });
+          if (item.positions) {
+            const im = await loadImage(item.tex);
+            const c = document.createElement("canvas");
+            c.width = im.width; c.height = im.height;
+            c.getContext("2d").drawImage(im, 0, 0);
+            setModel({ positions: item.positions, normals: item.normals, uvs: item.uvs, indices: item.indices }, c, item.stats || { tris: 0, bytes: item.blob.size, ms: 0, mode: "saved" }, item.blob);
+          }
+        };
         div.append(img, del);
         $("hist").appendChild(div);
       });
@@ -539,16 +614,19 @@ $("shareBtn").onclick = async () => {
 $("rotBtn").onclick = () => {
   if (!viewer) return;
   viewer.autoRotate = !viewer.autoRotate;
-  if (viewer.root) viewer.root.rotation.y = viewer.root.rotation.y;
   $("rotBtn").setAttribute("aria-pressed", String(viewer.autoRotate));
 };
 $("resetBtn").onclick = () => {
   if (!viewer) return;
   if (viewer.root) viewer.root.rotation.set(0, 0, 0);
-  viewer.camera.position.set(0, 0.05, 1.9);
-  viewer.controls.target.set(0, 0, 0);
-  viewer.controls.update();
+  viewer.yaw = 0.45; viewer.pitch = 0.1; viewer.dist = viewer.radius * 2.7;
+  viewer.camera.position.set(
+    viewer.dist * Math.cos(viewer.pitch) * Math.sin(viewer.yaw),
+    viewer.dist * Math.sin(viewer.pitch),
+    viewer.dist * Math.cos(viewer.pitch) * Math.cos(viewer.yaw)
+  );
+  viewer.camera.lookAt(0, 0, 0);
 };
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+  navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
 }
