@@ -339,10 +339,10 @@ export function handleParams(views, top, extent = 1) {
 }
 
 export function torusGeometry(p, seg = 22, tubeSeg = 10) {
-  const a = Math.max(0.06, (p.spanY / 2) * 0.95);
+  const a = Math.max(0.05, (p.spanY / 2) * 0.85);
   const r = Math.max(0.012, Math.min(a * 0.34, p.reach * 0.75));
   const ux = Math.cos(p.theta), uz = Math.sin(p.theta);
-  const cx = ux * (p.bodyRadius + a * 0.15), cz = uz * (p.bodyRadius + a * 0.15);
+  const cx = ux * (p.bodyRadius * 0.88 + a * 0.12), cz = uz * (p.bodyRadius * 0.88 + a * 0.12);
   const positions = [], normals = [], uvs = [], indices = [];
   for (let i = 0; i <= seg; i += 1) {
     const phi = (i / seg) * Math.PI * 2;
@@ -380,4 +380,46 @@ export function appendGeometry(mesh, extra) {
   idx.set(mesh.indices, 0);
   for (let i = 0; i < extra.indices.length; i += 1) idx[mesh.indices.length + i] = extra.indices[i] + base;
   return { positions: pos, normals: nor, uvs: uv, indices: idx };
+}
+
+// Handle parameters from the top-down photo alone: the footprint's bump gives the
+// direction, the median radius gives the body, the extra radius gives the reach.
+export function handleParamsFromTop(top, extent = 1) {
+  if (!top || !top.m) return { theta: 0, bodyRadius: extent * 0.18, reach: extent * 0.08, spanY: 0.6 * extent, centerY: 0 };
+  let sx = 0, sy = 0, n = 0;
+  for (let y = 0; y < top.h; y += 1) {
+    for (let x = 0; x < top.w; x += 1) {
+      if (top.m[y * top.w + x]) { sx += x; sy += y; n += 1; }
+    }
+  }
+  const cx = n ? sx / n : top.w / 2;
+  const cy = n ? sy / n : top.h / 2;
+  const bins = 72;
+  const maxR = new Float64Array(bins);
+  for (let y = 0; y < top.h; y += 1) {
+    for (let x = 0; x < top.w; x += 1) {
+      if (!top.m[y * top.w + x]) continue;
+      const dx = x - cx, dy = y - cy;
+      const r = Math.hypot(dx, dy);
+      let b = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2)) * bins);
+      if (b < 0) b = 0;
+      if (b >= bins) b = bins - 1;
+      if (r > maxR[b]) maxR[b] = r;
+    }
+  }
+  const radii = Array.from(maxR).filter((r) => r > 0).sort((a, b) => a - b);
+  if (!radii.length) return { theta: 0, bodyRadius: extent * 0.18, reach: extent * 0.08, spanY: 0.6 * extent, centerY: 0 };
+  const bodyRpx = radii[Math.floor(radii.length * 0.35)];
+  const maxRpx = radii[radii.length - 1];
+  let bestBin = 0, bestVal = -1;
+  for (let i = 0; i < bins; i += 1) if (maxR[i] > bestVal) { bestVal = maxR[i]; bestBin = i; }
+  const theta = ((bestBin + 0.5) / bins) * Math.PI * 2 - Math.PI;
+  const scale = extent / top.w;
+  return {
+    theta,
+    bodyRadius: bodyRpx * scale,
+    reach: Math.max(0.02 * extent, (maxRpx - bodyRpx) * scale),
+    spanY: 0.62 * extent,
+    centerY: 0,
+  };
 }
