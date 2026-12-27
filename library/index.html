@@ -356,7 +356,7 @@ new IntersectionObserver((entries) => {
   addItems(first);
   $('meta').textContent = `${state.view.length.toLocaleString('ar-EG')} من ${meta.count.toLocaleString('ar-EG')} — بقية الفهرس بيوصل في الخلفية…`;
   const rest = meta.shards.slice(1);
-  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 400));
+  const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 350));
   const loadNext = async () => {
     const name = rest.shift();
     if (!name) { apply(); return; }
