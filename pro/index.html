@@ -58,6 +58,13 @@ h1 span{background:linear-gradient(100deg,var(--blue),var(--purple));-webkit-bac
 .skel{position:absolute;inset:0;background:linear-gradient(100deg,#0C1020 20%,#141a2e 40%,#0C1020 60%);background-size:200% 100%;animation:sh 1.3s infinite linear}
 @keyframes sh{to{background-position:-200% 0}}
 .actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px}
+.matbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:0 12px 12px}
+.matbar .modes{margin:0;flex:1 1 240px;grid-template-columns:repeat(3,1fr)}
+.swatches{display:flex;gap:6px}
+.swatches button{width:28px;height:28px;border-radius:9px;border:1px solid var(--line);background:var(--c);cursor:pointer;padding:0}
+.swatches button[aria-pressed="true"]{box-shadow:0 0 0 2px var(--blue)}
+.viewer.fs{position:fixed;inset:0;z-index:40;aspect-ratio:auto;border-radius:0}
+.toast{position:fixed;inset-inline:0;bottom:18px;margin:auto;width:max-content;max-width:90vw;padding:11px 16px;border-radius:12px;background:rgba(20,24,38,.94);border:1px solid var(--line);color:var(--txt);font-size:12.5px;line-height:1.6;z-index:60;box-shadow:0 12px 30px rgba(0,0,0,.4)}
 .meta{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 12px;font-size:11.5px;color:var(--mut)}
 .meta b{color:var(--txt);font-weight:700}
 .hist{padding:14px}.hist h3{margin:0 0 10px;font-size:14px}
@@ -116,8 +123,19 @@ footer a{color:var(--blue)}
         <div class="actions">
           <a class="btn primary" id="dl" href="#" download="lite3d.glb" aria-disabled="true">تحميل GLB</a>
           <button class="btn ghost" id="shareBtn" type="button">مشاركة</button>
+          <button class="btn ghost" id="arBtn" type="button" hidden>AR</button>
+          <button class="btn ghost" id="fsBtn" type="button">شاشة كاملة</button>
+          <button class="btn ghost" id="optBtn" type="button">ظبّط جهازي</button>
           <button class="btn ghost" id="rotBtn" type="button" aria-pressed="true">دوران تلقائي</button>
           <button class="btn ghost" id="resetBtn" type="button">إعادة الزاوية</button>
+        </div>
+        <div class="matbar">
+          <div class="modes" id="matModes" role="group" aria-label="material">
+            <button class="mode" data-m="tex" type="button" aria-pressed="true"><b>ملوّن</b></button>
+            <button class="mode" data-m="solid" type="button" aria-pressed="false"><b>مصمت</b></button>
+            <button class="mode" data-m="wire" type="button" aria-pressed="false"><b>شبكي</b></button>
+          </div>
+          <div class="swatches" id="swatches" role="group" aria-label="background"></div>
         </div>
         <div class="meta" id="meta"></div>
         <p class="tips" id="tips">على موبايل ضعيف: اختار «سريع» واقفل باقي التطبيقات — المعالجة كلها على المعالج بتاعك.</p>

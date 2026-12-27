@@ -28,8 +28,15 @@ const I18N = {
     foot: "مجاني للأبد · الصور مش بتطلع من جهازك · Depth Anything + WebGL",
     stages: ["تحليل الصورة والإضاءة", "توليد خريطة العمق", "بناء الشكل ثلاثي الأبعاد", "تطبيق النسيج والإضاءة", "تحسين الميش للموبايل", "الضغط النهائي (GLB)"],
     errImage: "الملف ده مش صورة مقروءة. جرّب JPG أو PNG.",
+    errHeic: "صور HEIC (آيفون) مش بتتفتح على المتصفح ده. حوّلها لـ JPG من الإعدادات ← الكاميرا ← التنسيقات.",
     errGeneric: "حصلت مشكلة. جرّب تاني — لو فضلت، جرّب صورة أصغر.",
     done: "خلص", tris: "مثلث", size: "حجم", time: "وقت", quality: "جودة",
+    fs: "شاشة كاملة", fsExit: "خروج", opt: "ظبّط جهازي",
+    optFast: "جهازك على قدّه — اخترت «سريع» عشان يخلص بسرعة.",
+    optOk: "جهازك كويس — اخترت «متوازن» أحسن شكل وأداء.",
+    optHigh: "جهازك قوي — اخترت «واقعي».",
+    arNo: "الواقع المعزز محتاج كروم على أندرويد.",
+    arStart: "شغّل AR",
   },
   en: {
     dir: "ltr", lang: "AR",
@@ -47,8 +54,15 @@ const I18N = {
     foot: "Free forever · Photos never leave your device · Depth Anything + WebGL",
     stages: ["Analyzing image & lighting", "Generating depth map", "Reconstructing geometry", "Applying texture & light", "Optimizing mesh for mobile", "Final compression (GLB)"],
     errImage: "That file is not a readable image. Try JPG or PNG.",
+    errHeic: "HEIC photos (iPhone) do not open in this browser. Switch the camera format to JPG, or convert the photo first.",
     errGeneric: "Something went wrong. Try again — a smaller photo usually helps.",
     done: "done", tris: "tris", size: "size", time: "time", quality: "quality",
+    fs: "Fullscreen", fsExit: "Exit", opt: "Optimise for my device",
+    optFast: "Modest device — picked Fast to keep it quick.",
+    optOk: "Good device — picked Balanced for the best shape and speed.",
+    optHigh: "Strong device — picked Ultra.",
+    arNo: "AR needs Chrome on Android.",
+    arStart: "Start AR",
   },
 };
 
@@ -76,6 +90,10 @@ function applyLang() {
   $("shareBtn").textContent = t.share;
   $("rotBtn").textContent = t.rot;
   $("resetBtn").textContent = t.reset;
+  $("fsBtn").textContent = document.fullscreenElement || viewer && viewer.fs ? t.fsExit : t.fs;
+  $("optBtn").textContent = t.opt;
+  if (viewer && viewer.arReady) $("arBtn").hidden = false;
+  $("arBtn").textContent = t.arStart;
   $("tips").textContent = t.tips;
   $("tFoot").textContent = t.foot;
   renderStages();
@@ -264,6 +282,7 @@ async function run(file) {
 
   try {
     setStage(0, "run");
+    file = await maybeConvertHeic(file);
     const img = await prepare(file);
     setStage(0, "done"); progress(10);
 
@@ -315,7 +334,9 @@ async function run(file) {
     await saveHistory(glb, thumb(img.canvas), file.name || "model", mesh, img.canvas.toDataURL("image/png"), stats);
   } catch (e) {
     const t = I18N[lang];
-    $("err").textContent = /img|image|read/.test(String(e && e.message)) ? t.errImage : t.errGeneric;
+    $("err").textContent = /heic/i.test(String(e && e.message))
+      ? t.errHeic
+      : (/img|image|read/.test(String(e && e.message)) ? t.errImage : t.errGeneric);
     $("err").hidden = false;
     resetStages();
     progress(0);
@@ -422,7 +443,6 @@ async function ensureViewer() {
   tick();
   return state;
 }
-
 function setModel(mesh, texCanvas, stats, blob) {
   const t = I18N[lang];
   const mb = (stats.bytes / 1048576).toFixed(2);
@@ -461,6 +481,9 @@ function setModel(mesh, texCanvas, stats, blob) {
 
     const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.86, metalness: 0.02, side: THREE.DoubleSide });
     const obj = new THREE.Mesh(geo, mat);
+    v.mat = mat;
+    v.map = texture;
+    v.obj = obj;
     const sphere = geo.boundingSphere;
     obj.position.sub(sphere.center);
     const root = new THREE.Group();
@@ -480,6 +503,8 @@ function setModel(mesh, texCanvas, stats, blob) {
       v.dist * Math.cos(v.pitch) * Math.cos(v.yaw)
     );
     v.camera.lookAt(0, 0, 0);
+    applyMaterial();
+    applyBackground();
     $("empty").hidden = true;
     return v;
   }).catch(() => {
@@ -572,6 +597,137 @@ async function renderHistory() {
   } catch { /* ignore */ }
 }
 
+/* ---------- toast ---------- */
+let toastTimer = 0;
+function toast(msg) {
+  let el = $("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.className = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+/* ---------- HEIC ---------- */
+function sniffKind(bytes) {
+  if (bytes.length < 12) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "png";
+  const tag = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+  const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+  if (tag === "ftyp" && /hei|hev|mif1|msf1/.test(brand)) return "heic";
+  if (tag === "RIFF" && String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]) === "WEBP") return "webp";
+  return null;
+}
+async function maybeConvertHeic(file) {
+  let head;
+  try { head = new Uint8Array(await file.slice(0, 16).arrayBuffer()); } catch { return file; }
+  if (sniffKind(head) !== "heic") return file;
+  // Safari opens HEIC itself; everything else needs a decoder, loaded only when asked for
+  try {
+    const mod = await import("https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js");
+    const convert = mod.default || mod;
+    const out = await convert({ blob: file, toType: "image/jpeg", quality: 0.92 });
+    const blob = Array.isArray(out) ? out[0] : out;
+    return new File([blob], (file.name || "photo").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    throw new Error("heic");
+  }
+}
+
+/* ---------- material + background ---------- */
+let matMode = localStorage.getItem("l3d:mat") || "tex";
+const BGS = ["#10152a", "#07080D", "#1b2442", "#2a1d45", "#6b7280", "#eef1fa"];
+let bgColor = localStorage.getItem("l3d:bg") || BGS[0];
+
+function applyMaterial() {
+  const v = viewer;
+  document.querySelectorAll("#matModes .mode").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.m === matMode)));
+  if (!v || !v.mat) return;
+  const m = v.mat;
+  m.map = matMode === "tex" ? v.map : null;
+  m.wireframe = matMode === "wire";
+  m.color.set(matMode === "wire" ? 0x6ea8ff : (matMode === "solid" ? 0xb8bfd1 : 0xffffff));
+  m.needsUpdate = true;
+}
+function applyBackground() {
+  if (!viewer) return;
+  viewer.scene.background = new viewer.THREE.Color(bgColor);
+  document.querySelectorAll("#swatches button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.c === bgColor)));
+}
+
+/* ---------- fullscreen ---------- */
+function setFs(on) {
+  const box = $("viewerBox");
+  box.classList.toggle("fs", on);
+  $("fsBtn").textContent = on ? I18N[lang].fsExit : I18N[lang].fs;
+  if (viewer) {
+    const w = box.clientWidth || 1;
+    const h = box.clientHeight || 1;
+    viewer.renderer.setSize(w, h, false);
+    viewer.camera.aspect = w / h;
+    viewer.camera.updateProjectionMatrix();
+  }
+}
+async function toggleFs() {
+  const box = $("viewerBox");
+  try {
+    if (document.fullscreenElement) { await document.exitFullscreen(); setFs(false); return; }
+    await box.requestFullscreen();
+    setFs(true);
+  } catch {
+    setFs(!box.classList.contains("fs"));
+  }
+}
+
+/* ---------- device fit ---------- */
+function recommended() {
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 4;
+  const small = Math.min(screen.width, screen.height) < 480;
+  if (cores <= 4 || mem <= 3 || small) return "fast";
+  if (cores >= 8 && mem >= 8) return "ultra";
+  return "balanced";
+}
+
+/* ---------- AR ---------- */
+async function startAr() {
+  const v = viewer;
+  const t = I18N[lang];
+  if (!v) return;
+  try {
+    if (!navigator.xr || !(await navigator.xr.isSessionSupported("immersive-ar"))) {
+      toast(t.arNo);
+      return;
+    }
+    const { ARButton } = await import("three/addons/webxr/ARButton.js");
+    if (!v.arButton) {
+      v.arButton = ARButton.createButton(v.renderer, { requiredFeatures: ["hit-test"] });
+      v.arButton.style.display = "none";
+      document.body.appendChild(v.arButton);
+      v.renderer.xr.enabled = true;
+      v.renderer.xr.addEventListener("sessionstart", () => {
+        if (v.root) {
+          v.root.position.set(0, -0.35, -1.1);
+          v.root.scale.setScalar(0.45);
+        }
+      });
+      v.renderer.xr.addEventListener("sessionend", () => {
+        if (v.root) { v.root.position.set(0, 0, 0); v.root.scale.setScalar(1); }
+        setFs(false);
+      });
+    }
+    v.arButton.click();
+  } catch {
+    toast(t.arNo);
+  }
+}
+
 /* ---------- wire up ---------- */
 applyLang();
 applyTheme();
@@ -630,6 +786,41 @@ $("resetBtn").onclick = () => {
   );
   viewer.camera.lookAt(0, 0, 0);
 };
+$("arBtn").onclick = () => startAr();
+$("fsBtn").onclick = () => toggleFs();
+document.addEventListener("fullscreenchange", () => setFs(!!document.fullscreenElement));
+$("optBtn").onclick = () => {
+  const pick = recommended();
+  quality = pick;
+  localStorage.setItem("l3d:q", quality);
+  document.querySelectorAll(".mode[data-q]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.q === quality)));
+  const t = I18N[lang];
+  toast(pick === "fast" ? t.optFast : (pick === "ultra" ? t.optHigh : t.optOk));
+};
+document.querySelectorAll("#matModes .mode").forEach((b) => {
+  b.onclick = () => { matMode = b.dataset.m; localStorage.setItem("l3d:mat", matMode); applyMaterial(); };
+});
+BGS.forEach((c) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.c = c;
+  b.style.setProperty("--c", c);
+  b.setAttribute("aria-label", c);
+  b.setAttribute("aria-pressed", String(c === bgColor));
+  b.onclick = () => { bgColor = c; localStorage.setItem("l3d:bg", c); applyBackground(); };
+  $("swatches").appendChild(b);
+});
+applyMaterial();
+if (navigator.xr && navigator.xr.isSessionSupported) {
+  navigator.xr.isSessionSupported("immersive-ar").then((ok) => { if (ok) $("arBtn").hidden = false; }).catch(() => {});
+}
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
+  // network-first shell: an update always wins while online, the cache is only an offline fallback
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
 }

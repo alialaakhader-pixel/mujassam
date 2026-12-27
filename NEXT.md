@@ -96,9 +96,14 @@ A quick way to judge a build is the longest edge against the average edge: a rat
 
 - Publish the mesh fix and verify on the live page with a real uploaded photo (frames from
   the live viewer, not the offline renderer).
-- Spec items still missing from `/pro/`: AR view, textured/solid/wireframe toggle,
-  background colour changer, fullscreen, HEIC decoding, "optimise for my device", and a
-  safe service worker.
+- Spec items are written but **not verified on a real page yet**: AR (WebXR via
+  three/addons ARButton, model placed in front of the camera, no hit-test placement yet),
+  textured/solid/wireframe toggle, background swatches, fullscreen with an iOS fallback,
+  HEIC via a lazily loaded heic2any, "optimise for my device", and a network-first service
+  worker (`pro/sw.js`, VERSION `lite3d-v2`; bump it on every publish). They parse and the
+  module runs to the end (headless Chrome dump of the page shows the JS-built swatches),
+  but nothing has been clicked through. A headless screenshot hangs in this sandbox, so the
+  first real check has to be on the live page.
 - `ref/ImageToModel.curved-back.tsx` is gone with the old workspace. The bevel above is the
   same idea; verify it against a real upload before calling it done.
 - `/image/` still runs the old builder. Its source page is missing from `main`.

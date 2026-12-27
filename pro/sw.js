@@ -1,26 +1,47 @@
-// Lite3D Pro — app shell cache. Network-first for HTML/JS so updates land, cache for the rest.
-const CACHE = "lite3d-v1";
-const SHELL = ["./", "./index.html", "./app.js", "./mesh-core.js"];
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+// Lite3D Pro - service worker.
+// Rule: while the network is up, the network always wins. The cache is only an
+// offline fallback, so a published update can never be beaten by a stored copy.
+// Bump VERSION on every publish; activate deletes every other cache.
+const VERSION = "lite3d-v2";
+const SHELL = `l3d-shell-${VERSION}`;
+const SHELL_FILES = ["./", "./index.html", "./app.js", "./mesh-core.js"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(SHELL)
+      .then((cache) => cache.addAll(SHELL_FILES))
+      .then(() => self.skipWaiting())
+      .catch(() => self.skipWaiting())
+  );
 });
-self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
-self.addEventListener("fetch", (e) => {
-  const req = e.request;
+
+self.addEventListener("message", (event) => {
+  if (event.data === "skip-waiting") self.skipWaiting();
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  if (req.mode === "navigate" || /\.(js|css|html)$/.test(url.pathname)) {
-    e.respondWith(
-      fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+
+  event.respondWith(
+    fetch(req, { cache: "no-cache" })
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(SHELL).then((c) => c.put(req, copy)).catch(() => {});
+        }
         return res;
-      }).catch(() => caches.match(req).then((r) => r || caches.match("./index.html")))
-    );
-    return;
-  }
-  e.respondWith(caches.match(req).then((r) => r || fetch(req)));
+      })
+      .catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html")))
+  );
 });
