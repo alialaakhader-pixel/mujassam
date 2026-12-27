@@ -6,9 +6,9 @@ const MODEL = "Xenova/depth-anything-small-hf";
 const MAX_SIDE = 768;
 
 const MODES = {
-  fast: { segments: 96, strength: 0.75, smooth: 2, pct: 0.22, tex: 768, label: "~35k" },
-  balanced: { segments: 160, strength: 0.9, smooth: 2, pct: 0.22, tex: 1024, label: "~52k" },
-  ultra: { segments: 224, strength: 1.05, smooth: 2, pct: 0.2, tex: 1280, label: "~100k" },
+  fast: { segments: 96, strength: 0.55, smooth: 2, pct: 0.22, tex: 768, bevel: 0.06, frameBevel: 0.35, label: "~35k" },
+  balanced: { segments: 160, strength: 0.62, smooth: 2, pct: 0.22, tex: 1024, bevel: 0.05, frameBevel: 0.35, label: "~52k" },
+  ultra: { segments: 200, strength: 0.72, smooth: 2, pct: 0.2, tex: 1280, bevel: 0.04, frameBevel: 0.3, label: "~100k" },
 };
 
 const I18N = {
@@ -155,7 +155,7 @@ function buildInWorker(args) {
       const { coreUrl, payload } = e.data;
       const core = await import(coreUrl);
       try {
-        const mesh = core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments);
+        const mesh = core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments, payload.bevel, payload.frameBevel);
         self.postMessage({ ok: true, mesh }, [mesh.positions.buffer, mesh.normals.buffer, mesh.uvs.buffer, mesh.indices.buffer]);
       } catch (err) {
         self.postMessage({ ok: false, error: String(err && err.message || err) });
@@ -288,6 +288,7 @@ async function run(file) {
     const mesh = await buildInWorker({
       depth: data, dw: d.width, dh: d.height, mask,
       strength: cfg.strength, smooth: cfg.smooth, segments: cfg.segments,
+      bevel: cfg.bevel, frameBevel: cfg.frameBevel,
     });
     setStage(2, "done"); progress(72);
 

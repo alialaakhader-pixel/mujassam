@@ -1,0 +1,104 @@
+# NEXT — Lite3D Pro (/mujassam/pro/)
+
+Build log and handover notes. Recreated Dec 27, 2026 after the previous agent's local
+files (this file, `ref/`, `out/`) were lost. Everything here is either in the repo or
+reproducible from it.
+
+## What is where
+
+- Live: https://alialaakhader-pixel.github.io/mujassam/ — Pages serves branch `gh-pages`.
+- `gh-pages`: the built static site (`index.html`, `_next/`, and the hand-written
+  `pro/` page: `index.html`, `app.js`, `mesh-core.js`, `sw.js`).
+- `main`: Next.js source for the library (search, mint, sculpt, animated, build).
+  It does **not** contain the `/image/` page source — that page exists only as the
+  compiled Next chunk on `gh-pages`. Recreating it means writing a new page.
+- `/pro/` is plain static files. It needs no Next build: edit `pro/*` and publish those
+  three files.
+
+## Publishing
+
+There is no write tool for GitHub in the agent tool surface (the integration reads,
+plus create-issue). Publishing is done in the cloud browser on github.com, which must be
+signed in as the repo owner. As of Dec 27, 2026 the browser session is signed out, the
+vault's GitHub token cannot be placed in a page, and `git push` from either box fails on
+auth — so nothing could be published. Get a signed-in session first, then use the normal
+web UI: repo → branch `gh-pages` → "Add file → Upload files", set the path field to
+`pro/mesh-core.js` etc., commit directly to `gh-pages`.
+
+Pages takes ~1 minute to redeploy. Confirm the live file actually changed before claiming
+anything shipped (fetch the raw file from
+`https://raw.githubusercontent.com/alialaakhader-pixel/mujassam/gh-pages/pro/mesh-core.js`
+and compare, or reload the page with a cache-busting query).
+
+## The mesh bug (fixed in the working tree, not yet published)
+
+`buildMesh` in `pro/mesh-core.js` (and the same algorithm inlined in the compiled
+`/image/` chunk) used to force every vertex in a 2-cell rim band to the back plane while
+its neighbours kept real depth. With a cell ~0.006 wide and up to 0.6 of z between them,
+each boundary triangle stretched into the "wings" seen from any angle but straight on.
+
+The fix, in order of what matters:
+
+1. Rim vertices keep their own depth. No snap.
+2. A distance-transform bevel replaces the rim: `bevel` (fraction of the grid, 0.04-0.06)
+   at the mask edge, `frameBevel` (0.3-0.35) at the photo frame. Where the photo cuts the
+   subject off, the surface curls back into a thin base instead of a tall wall.
+3. Back plate sits `lip` (2% of strength) behind the deepest surface point — a thin closed
+   slab. It used to sit in the middle of the depth range, so the near half of the surface
+   poked out through the back.
+4. Explicit side-wall quads close the shell; front/back/wall windings are outward.
+   The old build had front normals facing away from the camera and the back plate's
+   facing into the object, which is why the GLB looks dark in external viewers.
+5. Vertices are compacted to the ones actually referenced: 51,842 → 34,806 at balanced.
+
+Measured (same depth map and mask, before → after, longest edge): dog 0.598 → 0.191,
+ToyCar 0.420 → 0.074, WaterBottle 0.328 → 0.195.
+
+Depth strength is now 0.55 / 0.62 / 0.72 for fast / balanced / ultra (was 0.75 / 0.9 / 1.05).
+The old values made the model deeper than it was wide, which is the other half of why the
+side view read as a slab.
+
+Still imperfect: the frame cut leaves a soft streaked band (the base bevel). It reads as a
+rounded base now, not a wing.
+
+## Verifying a change without publishing
+
+The pipeline is Depth Anything small (quantised, transformers.js 2.17.2, 768px input) →
+`depthMask(depth, w, h, pct)` → `buildMesh(...)`. To iterate offline:
+
+```bash
+npm i @xenova/transformers@2.17.2            # once, ~30s
+# decode + resize the photo to max side 768 with PIL, feed raw RGB to RawImage,
+# run pipeline('depth-estimation', 'Xenova/depth-anything-small-hf', {quantized:true}),
+# save depth as bytes + {w,h} json.
+node build.mjs                                # depthMask + buildMesh, prints edge stats
+python3 render.py mesh.json prefix_           # z-buffered textured render, 5 views
+```
+
+A quick way to judge a build is the longest edge against the average edge: a ratio over
+~15 means something is stretched. Render 3/4 and side views — the front view hides the bug.
+
+## Traps
+
+- **Do not register the service worker while publishing.** `pro/app.js` unregisters every
+  registration on load; `pro/sw.js` is network-first for HTML/JS but still a stale-build
+  risk. Only re-enable it with a version bump and a check that it cannot serve an old
+  `app.js` (the browser HTTP cache on Pages alone can serve a build up to 10 minutes old).
+- **The browser `execute-js` runner breaks on object literals and ternaries.** Use plain
+  statements, `new Object()`, `if/else`, and build files with
+  `atob → Uint8Array → File → DataTransfer` if you ever need to feed a file input.
+- **GitHub Pages serves the committed files only.** Editing the working tree does nothing
+  until it is pushed to `gh-pages`.
+- **The library page and `/pro/` are separate deliverables.** A fix in `pro/mesh-core.js`
+  does not touch `/image/`, which carries its own compiled copy.
+
+## Open
+
+- Publish the mesh fix and verify on the live page with a real uploaded photo (frames from
+  the live viewer, not the offline renderer).
+- Spec items still missing from `/pro/`: AR view, textured/solid/wireframe toggle,
+  background colour changer, fullscreen, HEIC decoding, "optimise for my device", and a
+  safe service worker.
+- `ref/ImageToModel.curved-back.tsx` is gone with the old workspace. The bevel above is the
+  same idea; verify it against a real upload before calling it done.
+- `/image/` still runs the old builder. Its source page is missing from `main`.

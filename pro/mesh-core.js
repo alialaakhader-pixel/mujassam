@@ -1,4 +1,10 @@
 // Lite3D Pro - mesh core (pure JS, runs in a Web Worker)
+//
+// A single photo becomes a closed shell: a front surface driven by the depth
+// map, a flat back plate, and a side wall that stitches the two along the
+// silhouette. Rim vertices keep their own depth (they are NOT pushed back to
+// the back plane) so the front surface stays smooth right up to the cut, and
+// the wall is a short, clean band instead of a stretched sheet.
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
@@ -160,7 +166,7 @@ function sampleField(src, sw, sh, u, v, scale = 1) {
   return (top * (1 - fy) + bottom * fy) / scale;
 }
 
-function buildMesh(depth, dw, dh, mask, strength, smooth, segments) {
+function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05, frameBevel = 0.22) {
   const N = segments;
   const size = N + 1;
   const field = new Float32Array(size * size);
@@ -179,24 +185,25 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments) {
   const inside = new Uint8Array(size * size);
   for (let i = 0; i < maskField.length; i += 1) inside[i] = maskField[i] > 0.5 ? 1 : 0;
 
-  const rim = new Uint8Array(size * size);
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const i = y * size + x;
-      if (!inside[i]) continue;
-      let edge = 0;
-      for (let d = 1; d <= 2 && !edge; d += 1) {
-        if (x - d < 0 || y - d < 0 || x + d >= size || y + d >= size) edge = 1;
-        else if (!inside[i - d] || !inside[i + d] || !inside[i - d * size] || !inside[i + d * size]) edge = 1;
-      }
-      rim[i] = edge;
+  // a cell is part of the surface only when all four corners are inside
+  const filled = new Uint8Array(N * N);
+  const used = new Uint8Array(size * size);
+  for (let y = 0; y < N; y += 1) {
+    for (let x = 0; x < N; x += 1) {
+      const a = y * size + x;
+      const b = a + 1;
+      const c = a + size;
+      const d = c + 1;
+      if (!inside[a] || !inside[b] || !inside[c] || !inside[d]) continue;
+      filled[y * N + x] = 1;
+      used[a] = 1; used[b] = 1; used[c] = 1; used[d] = 1;
     }
   }
 
   let min = Infinity;
   let max = -Infinity;
   for (let i = 0; i < blurred.length; i += 1) {
-    if (!inside[i]) continue;
+    if (!used[i]) continue;
     if (blurred[i] < min) min = blurred[i];
     if (blurred[i] > max) max = blurred[i];
   }
@@ -206,57 +213,150 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments) {
   }
   const span = max - min;
   const aspect = dw / dh;
-  const backZ = -0.1 * strength;
 
-  const zOf = (i) => {
+  // raw depth per vertex
+  const zRaw = new Float32Array(size * size);
+  let zMin = Infinity;
+  for (let i = 0; i < blurred.length; i += 1) {
+    if (!used[i]) continue;
     const value = clamp((blurred[i] - min) / span, 0, 1);
-    const z = (value - 0.5) * strength + 0.08 * strength;
-    return rim[i] ? backZ : z;
-  };
+    zRaw[i] = (value - 0.5) * strength + 0.08 * strength;
+    if (zRaw[i] < zMin) zMin = zRaw[i];
+  }
+  if (!Number.isFinite(zMin)) zMin = 0;
+  const lip = Math.max(0.02 * strength, 0.006);
+  // back plate sits just behind the lowest point of the surface: a thin, solid slab
+  const backZ = zMin - lip;
 
-  // front grid
-  const positions = [];
-  const uvs = [];
+  // Distance (in cells) from the silhouette. Where the photo cuts the subject
+  // off (frame edge, a hard depth step) the surface curls back into the base
+  // over a few cells instead of dropping as a single tall wall.
+  const K = Math.max(3, Math.round(N * bevel));
+  const KF = Math.max(K, Math.round(N * frameBevel));
+  const dist = new Int32Array(size * size).fill(-1);
+  const queue = [];
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
       const i = y * size + x;
-      positions.push((x / N - 0.5) * aspect, y / N - 0.5, zOf(i));
-      uvs.push(x / N, y / N);
+      if (!used[i]) continue;
+      const edge =
+        x === 0 || y === 0 || x === size - 1 || y === size - 1 ||
+        !used[i - 1] || !used[i + 1] || !used[i - size] || !used[i + size];
+      if (edge) {
+        dist[i] = 0;
+        queue.push(i);
+      }
     }
   }
+  // distance from the photo frame, where the subject is cut off rather than
+  // ending on its own silhouette
+  const frameDist = new Int32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      frameDist[y * size + x] = Math.min(x, y, size - 1 - x, size - 1 - y);
+    }
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const i = queue[head];
+    const d = dist[i];
+    if (d >= K) continue;
+    const x = i % size;
+    const y = (i - x) / size;
+    const neighbours = [
+      x > 0 ? i - 1 : -1,
+      x < size - 1 ? i + 1 : -1,
+      y > 0 ? i - size : -1,
+      y < size - 1 ? i + size : -1,
+    ];
+    for (const next of neighbours) {
+      if (next < 0 || !used[next] || dist[next] !== -1) continue;
+      dist[next] = d + 1;
+      queue.push(next);
+    }
+  }
+
+  const zf = new Float32Array(size * size);
+  for (let i = 0; i < zRaw.length; i += 1) {
+    if (!used[i]) continue;
+    const d = dist[i] < 0 ? K : dist[i];
+    const tMask = clamp(d / K, 0, 1);
+    const tFrame = clamp(frameDist[i] / KF, 0, 1);
+    const t = Math.min(tMask, tFrame);
+    const s = t * t * (3 - 2 * t);
+    zf[i] = zMin * (1 - s) + zRaw[i] * s;
+  }
+
+  const positions = [];
+  const uvs = [];
+  const frontMap = new Int32Array(size * size).fill(-1);
+  const backMap = new Int32Array(size * size).fill(-1);
+  const vertex = (map, i, z) => {
+    if (map[i] < 0) {
+      const x = i % size;
+      const y = (i - x) / size;
+      map[i] = positions.length / 3;
+      positions.push((x / N - 0.5) * aspect, y / N - 0.5, z);
+      uvs.push(x / N, y / N);
+    }
+    return map[i];
+  };
+
   const indices = [];
+
+  // front surface (+Z)
   for (let y = 0; y < N; y += 1) {
     for (let x = 0; x < N; x += 1) {
+      if (!filled[y * N + x]) continue;
       const a = y * size + x;
       const b = a + 1;
       const c = a + size;
       const d = c + 1;
-      if (!inside[a] || !inside[b] || !inside[c] || !inside[d]) continue;
-      indices.push(a, c, b, b, c, d);
+      const ia = vertex(frontMap, a, zf[a]);
+      const ib = vertex(frontMap, b, zf[b]);
+      const ic = vertex(frontMap, c, zf[c]);
+      const id = vertex(frontMap, d, zf[d]);
+      indices.push(ia, ib, ic, ib, id, ic);
     }
   }
 
-  // back plate (same footprint, flat), reversed winding
-  const base = positions.length / 3;
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      positions.push((x / N - 0.5) * aspect, y / N - 0.5, backZ - 0.001);
-      uvs.push(x / N, y / N);
-    }
-  }
+  // back plate (-Z)
   for (let y = 0; y < N; y += 1) {
     for (let x = 0; x < N; x += 1) {
-      const a = base + y * size + x;
+      if (!filled[y * N + x]) continue;
+      const a = y * size + x;
       const b = a + 1;
       const c = a + size;
       const d = c + 1;
-      const i0 = y * size + x;
-      if (!inside[i0] || !inside[i0 + 1] || !inside[i0 + size] || !inside[i0 + size + 1]) continue;
-      indices.push(a, b, c, b, d, c);
+      const ia = vertex(backMap, a, backZ);
+      const ib = vertex(backMap, b, backZ);
+      const ic = vertex(backMap, c, backZ);
+      const id = vertex(backMap, d, backZ);
+      indices.push(ia, ic, ib, ib, ic, id);
     }
   }
 
-  // normals
+  // side wall: every cell edge whose neighbour cell is empty
+  const isFilled = (x, y) => x >= 0 && y >= 0 && x < N && y < N && filled[y * N + x] === 1;
+  const quad = (g0, g1, flip) => {
+    const f0 = vertex(frontMap, g0, zf[g0]);
+    const f1 = vertex(frontMap, g1, zf[g1]);
+    const b0 = vertex(backMap, g0, backZ);
+    const b1 = vertex(backMap, g1, backZ);
+    if (flip) indices.push(f0, b1, f1, f0, b0, b1);
+    else indices.push(f0, f1, b1, f0, b1, b0);
+  };
+  for (let y = 0; y < N; y += 1) {
+    for (let x = 0; x < N; x += 1) {
+      if (!filled[y * N + x]) continue;
+      const a = y * size + x;
+      if (!isFilled(x, y + 1)) quad(a + size, a + size + 1, false); // top edge, +Y
+      if (!isFilled(x, y - 1)) quad(a, a + 1, true); // bottom edge, -Y
+      if (!isFilled(x - 1, y)) quad(a, a + size, false); // left edge, -X
+      if (!isFilled(x + 1, y)) quad(a + 1, a + size + 1, true); // right edge, +X
+    }
+  }
+
+  // normals (area weighted)
   const normals = new Float32Array(positions.length);
   for (let t = 0; t < indices.length; t += 3) {
     const ia = indices[t] * 3;
@@ -265,16 +365,14 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments) {
     const ax = positions[ia], ay = positions[ia + 1], az = positions[ia + 2];
     const bx = positions[ib], by = positions[ib + 1], bz = positions[ib + 2];
     const cx = positions[ic], cy = positions[ic + 1], cz = positions[ic + 2];
-    const e1 = [bx - ax, by - ay, bz - az];
-    const e2 = [cx - ax, cy - ay, cz - az];
-    const nx = e1[1] * e2[2] - e1[2] * e2[1];
-    const ny = e1[2] * e2[0] - e1[0] * e2[2];
-    const nz = e1[0] * e2[1] - e1[1] * e2[0];
-    for (const index of [indices[t], indices[t + 1], indices[t + 2]]) {
-      normals[index * 3] += nx;
-      normals[index * 3 + 1] += ny;
-      normals[index * 3 + 2] += nz;
-    }
+    const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+    const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+    normals[ia] += nx; normals[ia + 1] += ny; normals[ia + 2] += nz;
+    normals[ib] += nx; normals[ib + 1] += ny; normals[ib + 2] += nz;
+    normals[ic] += nx; normals[ic + 1] += ny; normals[ic + 2] += nz;
   }
   for (let i = 0; i < normals.length; i += 3) {
     const length = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
