@@ -261,7 +261,7 @@ export function carveMug(views, R, extent, top, opts = {}) {
         if (inBody) { solid[idx(x, y, z)] = 1; continue; }
         let votes = 0;
         for (const v of parts) if (sample(v.handle, v, px, py, pz)) votes += 1;
-        if (votes >= 1) solid[idx(x, y, z)] = 2;
+        if (votes >= (opts.votes || 2)) solid[idx(x, y, z)] = 2;
       }
     }
   }
@@ -286,4 +286,98 @@ export function carveMug(views, R, extent, top, opts = {}) {
   }
   for (let i = 0; i < solid.length; i += 1) keep[i] = solid[i] === 1 || (solid[i] === 2 && frontier[i]) ? 1 : 0;
   return keep;
+}
+
+// The handle is a thin loop: at voxel resolution the mask union turns it into a
+// blob, so build it as real geometry instead. Its direction comes from the top-down
+// footprint's bump, its height span and reach from the side views' handle masks.
+export function handleParams(views, top, extent = 1) {
+  const sp = views.map((v) => splitHandle({ m: v.mask || v.m, w: v.w, h: v.h }));
+  let minY = 1e9, maxY = -1e9, reach = 0;
+  views.forEach((v, i) => {
+    const h = sp[i].handle;
+    for (let y = 0; y < v.h; y += 1) {
+      for (let x = 0; x < v.w; x += 1) {
+        if (!h[y * v.w + x]) continue;
+        const wy = (1 - y / (v.h - 1) - 0.5) * extent;
+        if (wy < minY) minY = wy;
+        if (wy > maxY) maxY = wy;
+        const dx = (x / (v.w - 1) - 0.5) * extent;
+        const d = Math.abs(dx) - (sp[i].half / v.w) * extent;
+        if (d > reach) reach = d;
+      }
+    }
+  });
+  let theta = 0;
+  if (top) {
+    let sx = 0, sy = 0, n = 0;
+    for (let y = 0; y < top.h; y += 1) {
+      for (let x = 0; x < top.w; x += 1) {
+        if (top.m[y * top.w + x]) { sx += x; sy += y; n += 1; }
+      }
+    }
+    const cx = n ? sx / n : top.w / 2;
+    const cy = n ? sy / n : top.h / 2;
+    let best = -1, bx = cx, by = cy;
+    for (let y = 0; y < top.h; y += 1) {
+      for (let x = 0; x < top.w; x += 1) {
+        if (!top.m[y * top.w + x]) continue;
+        const d = (x - cx) ** 2 + (y - cy) ** 2;
+        if (d > best) { best = d; bx = x; by = y; }
+      }
+    }
+    theta = Math.atan2(by - cy, bx - cx);
+  }
+  const bodyHalf = sp.reduce((a, s) => a + s.half / s.w, 0) / sp.length * extent;
+  return {
+    theta,
+    bodyRadius: bodyHalf,
+    reach: Math.max(0.03, reach),
+    spanY: Math.max(0.08, maxY - minY),
+    centerY: (minY + maxY) / 2,
+  };
+}
+
+export function torusGeometry(p, seg = 22, tubeSeg = 10) {
+  const a = Math.max(0.06, (p.spanY / 2) * 0.95);
+  const r = Math.max(0.012, Math.min(a * 0.34, p.reach * 0.75));
+  const ux = Math.cos(p.theta), uz = Math.sin(p.theta);
+  const cx = ux * (p.bodyRadius + a * 0.15), cz = uz * (p.bodyRadius + a * 0.15);
+  const positions = [], normals = [], uvs = [], indices = [];
+  for (let i = 0; i <= seg; i += 1) {
+    const phi = (i / seg) * Math.PI * 2;
+    const ox = Math.cos(phi), oy = Math.sin(phi);
+    for (let j = 0; j <= tubeSeg; j += 1) {
+      const psi = (j / tubeSeg) * Math.PI * 2;
+      positions.push(
+        cx + ux * a * ox + ux * r * Math.cos(psi),
+        p.centerY + a * oy + r * Math.sin(psi),
+        cz + uz * a * ox + uz * r * Math.cos(psi)
+      );
+      normals.push(ux * ox * Math.cos(psi), Math.sin(psi), uz * ox * Math.cos(psi));
+      uvs.push(i / seg, j / tubeSeg);
+    }
+  }
+  const row = tubeSeg + 1;
+  for (let i = 0; i < seg; i += 1) {
+    for (let j = 0; j < tubeSeg; j += 1) {
+      const a0 = i * row + j, b0 = (i + 1) * row + j;
+      indices.push(a0, b0, a0 + 1, b0, b0 + 1, a0 + 1);
+    }
+  }
+  return { positions: new Float32Array(positions), normals: new Float32Array(normals), uvs: new Float32Array(uvs), indices };
+}
+
+export function appendGeometry(mesh, extra) {
+  const pos = new Float32Array(mesh.positions.length + extra.positions.length);
+  pos.set(mesh.positions, 0); pos.set(extra.positions, mesh.positions.length);
+  const nor = new Float32Array(mesh.normals.length + extra.normals.length);
+  nor.set(mesh.normals, 0); nor.set(extra.normals, mesh.normals.length);
+  const uv = new Float32Array(mesh.uvs.length + extra.uvs.length);
+  uv.set(mesh.uvs, 0); uv.set(extra.uvs, mesh.uvs.length);
+  const base = mesh.positions.length / 3;
+  const idx = new Uint32Array(mesh.indices.length + extra.indices.length);
+  idx.set(mesh.indices, 0);
+  for (let i = 0; i < extra.indices.length; i += 1) idx[mesh.indices.length + i] = extra.indices[i] + base;
+  return { positions: pos, normals: nor, uvs: uv, indices: idx };
 }
