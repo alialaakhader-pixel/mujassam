@@ -71,6 +71,18 @@ export function carveHull(views, R, extent, top) {
   return { solid, R, step, origin };
 }
 
+function lowResMask(view, R) {
+  const out = new Uint8Array(R * R);
+  for (let y = 0; y < R; y += 1) {
+    const sy = Math.min(view.h - 1, Math.round((y + 0.5) / R * view.h));
+    for (let x = 0; x < R; x += 1) {
+      const sx = Math.min(view.w - 1, Math.round((x + 0.5) / R * view.w));
+      out[y * R + x] = view.m[sy * view.w + sx];
+    }
+  }
+  return out;
+}
+
 function iou(solid, R, extent, view) {
   const step = extent / R;
   const origin = -extent / 2 + step / 2;
@@ -92,10 +104,14 @@ function iou(solid, R, extent, view) {
       }
     }
   }
-  for (let i = 0; i < W * H; i += 1) {
-    const a = proj[i], b = view.m[i];
-    if (a && b) inter += 1;
-    if (a || b) union += 1;
+  const ref = lowResMask(view, R);
+  for (let y = 0; y < R; y += 1) {
+    for (let x = 0; x < R; x += 1) {
+      const a = proj[Math.round((y + 0.5) / R * (H - 1)) * W + Math.round((x + 0.5) / R * (W - 1))];
+      const b = ref[y * R + x];
+      if (a && b) inter += 1;
+      if (a || b) union += 1;
+    }
   }
   return union ? inter / union : 0;
 }
@@ -132,4 +148,43 @@ export function calibrateAngles(masks, top, opts = {}) {
     }
   }
   return { angles: best, score: bestScore };
+}
+
+export function normalizeShared(masks, S, opts = {}) {
+  const targetW = opts.targetW || Math.round(S * 0.72);
+  const stats = masks.map((src) => {
+    let maxy = -1, maxW = 0;
+    const rows = [];
+    for (let y = 0; y < src.h; y += 1) {
+      let lo = 1e9, hi = -1e9;
+      for (let x = 0; x < src.w; x += 1) {
+        if (!src.m[y * src.w + x]) continue;
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+      }
+      const w = hi >= lo ? hi - lo + 1 : 0;
+      rows.push(w ? [lo, hi, (lo + hi) / 2, w] : null);
+      if (w) { if (y > maxy) maxy = y; if (w > maxW) maxW = w; }
+    }
+    const mid = rows.slice(Math.floor(rows.length * 0.35), Math.floor(rows.length * 0.7)).filter(Boolean);
+    const cx = mid.length ? mid.reduce((a, r) => a + r[2], 0) / mid.length : src.w / 2;
+    return { maxy, maxW: Math.max(1, maxW), cx };
+  });
+  const scale = targetW / (stats.reduce((a, s) => a + s.maxW, 0) / stats.length);
+  const out = [];
+  for (let i = 0; i < masks.length; i += 1) {
+    const src = masks[i], st = stats[i];
+    const m = new Uint8Array(S * S);
+    for (let y = 0; y < S; y += 1) {
+      const sy = Math.round(st.maxy - (S - 1 - y) / scale);
+      if (sy < 0 || sy >= src.h) continue;
+      for (let x = 0; x < S; x += 1) {
+        const sx = Math.round(st.cx + (x - S / 2) / scale);
+        if (sx < 0 || sx >= src.w) continue;
+        m[y * S + x] = src.m[sy * src.w + sx];
+      }
+    }
+    out.push({ m, w: S, h: S, scale });
+  }
+  return out;
 }
