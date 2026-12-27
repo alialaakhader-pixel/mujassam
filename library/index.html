@@ -60,6 +60,26 @@ dialog .actions .primary{background:linear-gradient(100deg,var(--blue),var(--pur
 .more{display:block;margin:18px auto 0;padding:12px 22px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit;font-weight:800;cursor:pointer}
 footer{margin-top:26px;color:var(--mut);font-size:12px;line-height:1.8;border-top:1px solid var(--line);padding-top:14px}
 footer a{color:#9DB4FF}
+@media (max-width:430px){
+ .wrap{padding:12px 10px 48px}
+ header.top{gap:6px;padding:4px 0 10px;flex-wrap:wrap}
+ header.top .spacer{display:none}
+ .brand{flex:1 1 100%;font-size:13.5px}
+ .brand small{display:none}
+ .logo{width:30px;height:30px;border-radius:9px}
+ header.top .btn{padding:7px 10px;font-size:11.5px;border-radius:10px}
+ h1{font-size:20px;margin:2px 0 4px}
+ .sub{font-size:12.5px;line-height:1.65}
+ input[type=search],select{padding:9px 12px;font-size:13px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .name{font-size:11.5px;min-height:31px}
+ .row{font-size:10px}
+ .foot{padding:0 8px 9px;gap:4px}
+ .fmt{font-size:9.5px;padding:2px 6px}
+ .dlbtn{min-width:58px;font-size:10.5px;padding:5px 7px}
+ dialog{margin:auto 10px;padding:15px}
+}
+html,body{max-width:100%;overflow-x:hidden}
 </style>
 </head>
 <body>
