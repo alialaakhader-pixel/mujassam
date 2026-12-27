@@ -33,7 +33,7 @@ input[type=search]:focus,select:focus{border-color:rgba(139,92,246,.55)}
 .chip[aria-pressed=true]{background:linear-gradient(100deg,rgba(59,130,246,.25),rgba(139,92,246,.25));color:var(--txt);border-color:rgba(139,92,246,.5)}
 .meta{color:var(--mut);font-size:12px;margin:8px 0 14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;text-decoration:none;color:inherit;transition:transform .16s ease,border-color .16s}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;text-decoration:none;color:inherit;transition:transform .16s ease,border-color .16s;content-visibility:auto;contain-intrinsic-size:168px 260px}
 .card:hover{transform:translateY(-2px);border-color:rgba(139,92,246,.45)}
 .thumb{position:relative;aspect-ratio:1/1;display:grid;place-items:center;font-weight:800;font-size:22px;letter-spacing:1px;color:rgba(233,236,245,.5);background-image:linear-gradient(140deg,rgba(59,130,246,.26),rgba(139,92,246,.28));overflow:hidden}
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#0c1020}
@@ -92,7 +92,7 @@ footer a{color:#9DB4FF}
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const state = { items: [], view: [], shown: 0, cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0 };
-const PAGE = 60;
+const PAGE = 48;
 const AR_CATS = {
   'science-technology': 'علوم وتقنية', 'cultural-heritage-history': 'تراث وتاريخ', 'animals-pets': 'حيوانات',
   'nature-plants': 'طبيعة ونباتات', 'art-abstract': 'فن وتجريد', 'cars-vehicles': 'سيارات ومركبات',
@@ -173,10 +173,24 @@ function addItems(list) {
   apply();
 }
 
-$('q').addEventListener('input', (e) => { state.q = e.target.value; apply(); });
+let searchTimer = 0;
+$('q').addEventListener('input', (e) => {
+  clearTimeout(searchTimer);
+  const v = e.target.value;
+  searchTimer = setTimeout(() => { state.q = v; apply(); }, 160);
+});
 $('sort').addEventListener('change', (e) => { state.sort = e.target.value; apply(); });
 $('faces').addEventListener('change', (e) => { state.maxFaces = Number(e.target.value); apply(); });
 $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
+const sentinel = document.createElement('div');
+sentinel.style.height = '1px';
+$('more').after(sentinel);
+new IntersectionObserver((entries) => {
+  if (entries.some((e) => e.isIntersecting) && state.shown < state.view.length) {
+    state.shown += PAGE;
+    render();
+  }
+}, { rootMargin: '600px' }).observe(sentinel);
 
 (async () => {
   const meta = await fetch('./data/meta.json', { cache: 'no-store' }).then((r) => r.json());
@@ -193,14 +207,19 @@ $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
   }
   const first = await fetch(`./data/${meta.shards[0]}`, { cache: 'no-store' }).then((r) => r.json());
   addItems(first);
-  $('meta').textContent = `جاري تحميل بقية الفهرس… (${meta.count.toLocaleString('ar-EG')} مجسم)`;
-  for (const s of meta.shards.slice(1)) {
+  $('meta').textContent = `${state.view.length.toLocaleString('ar-EG')} من ${meta.count.toLocaleString('ar-EG')} — بقية الفهرس بيوصل في الخلفية…`;
+  const rest = meta.shards.slice(1);
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 400));
+  const loadNext = async () => {
+    const name = rest.shift();
+    if (!name) { apply(); return; }
     try {
-      const part = await fetch(`./data/${s}`, { cache: 'no-store' }).then((r) => r.json());
+      const part = await fetch(`./data/${name}`, { cache: 'no-store' }).then((r) => r.json());
       addItems(part);
     } catch (err) { /* a shard failing must not break the page */ }
-  }
-  apply();
+    idle(loadNext);
+  };
+  idle(loadNext);
 })();
 </script>
 </body>
