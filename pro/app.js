@@ -312,7 +312,11 @@ async function run(file) {
     let mask;
     try {
       mask = await cutMask(img.canvas, d.width, d.height);
+      let on = 0;
+      for (let i = 0; i < mask.length; i += 1) if (mask[i]) on += 1;
+      window.__cutDbg = "cut cov=" + (on / mask.length * 100).toFixed(1) + "% depth=" + d.width + "x" + d.height + " canvas=" + img.canvas.width + "x" + img.canvas.height;
     } catch (err) {
+      window.__cutDbg = "fallback " + (err && err.message);
       mask = depthMask(data, d.width, d.height, cfg.pct);
     }
     const mesh = await buildInWorker({
