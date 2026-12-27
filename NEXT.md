@@ -127,3 +127,33 @@ Still to do: multi-file input with add/remove/reorder and an angle guide, runnin
 depth pass per photo, the atlas texture in the viewer, and a resolution that stays light
 on a weak Android. Test data so far is synthetic (4 renders of the single-photo relief),
 so nothing here is evidence about real photos.
+
+## 2026-12-27 evening — object cut + multi-view state
+
+**Cut model (branch `cut-wip`, commit 2791e28; not live).**
+- `pro/models/u2netp.onnx` (U2Netp, Apache-2.0, 4.5 MB, from danielgatis/rembg releases).
+- Loaded lazily in `pro/app.js`: `cutMask()` injects `onnxruntime-web@1.19.2` from jsDelivr,
+  creates the session on first upload, runs 320x320 ImageNet-normalised, min-max normalises
+  output[0], thresholds 0.5, keeps the largest blob, and **resamples the mask to the depth
+  map's dims** (`d.width`/`d.height`) because `buildMesh` samples the mask in depth space.
+- Measured in the browser: 1.5 s inference, 18.5% coverage on the front mug photo.
+- Coverage on his four photos: top-down 21.9%, three-quarter 14.4%, side 8.8%, front 18.7%.
+  Front and side are clean; the three-quarter view keeps floating blobs; top-down is partial.
+
+**Why the cut build is not live.** The cut itself is correct: rebuilding the same mesh offline
+(`/workspace/repro/mug_cut.mjs 3 0.62` then `python3 render2.py mug_cut_3.json`) gives the mug,
+cleanly cut, no table. It reads as a flat card because the mug is clear glass and the depth model
+cannot see through it. Reverted the live site to `bead70b` (the verified build) for that reason.
+
+**Trap: the service worker serves a stale build.** After a push, the live page kept running the
+old `app.js` (identical triangle counts gave it away). Before any live test: unregister all
+service workers and delete all caches via execute-js, then reload. Fix the SW before publishing
+anything real.
+
+**Multi-view.** Silhouette-only visual hull is the right shape source for glass (depth is useless
+inside the object). `/workspace/repro/mug_hull2.mjs 3:0 2:-1.5708 1:-0.7` crops each u2 mask to
+its bbox, stretches it to 256x256, and carves at 96^3 with `tolerance: 5` (depth test disabled).
+Result: 135k triangles, but the intersection blows up into a blob — the three photos are shot from
+different distances, so the silhouettes are not in a common scale. Next step is per-view scale and
+offset alignment (mask bbox + a shared object height), or an angle guide that also records distance.
+`/workspace/repro/mug/atlas.png` is stale for this path; the atlas must be rebuilt per view set.
