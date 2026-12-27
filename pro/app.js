@@ -205,7 +205,13 @@ function writeGlb(mesh, pngBytes) {
   };
   const pos = addView(mesh.positions);
   const nrm = addView(mesh.normals);
-  const uv = addView(mesh.uvs);
+  // glTF puts v=0 at the top of the image, three.js puts it at the bottom: flip on export only
+  const uvFlip = new Float32Array(mesh.uvs.length);
+  for (let i = 0; i < mesh.uvs.length; i += 2) {
+    uvFlip[i] = mesh.uvs[i];
+    uvFlip[i + 1] = 1 - mesh.uvs[i + 1];
+  }
+  const uv = addView(uvFlip);
   const idx = addView(mesh.indices);
   const img = addView(pngBytes);
 
@@ -467,9 +473,7 @@ function setModel(mesh, texCanvas, stats, blob) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
     geo.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
-    const uvFlip = new Float32Array(mesh.uvs.length);
-    for (let i = 0; i < mesh.uvs.length; i += 2) { uvFlip[i] = mesh.uvs[i]; uvFlip[i + 1] = 1 - mesh.uvs[i + 1]; }
-    geo.setAttribute("uv", new THREE.BufferAttribute(uvFlip, 2));
+    geo.setAttribute("uv", new THREE.BufferAttribute(mesh.uvs, 2));
     geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
     geo.computeBoundingSphere();
 
