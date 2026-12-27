@@ -19,7 +19,7 @@ header.top{display:flex;align-items:center;gap:10px;padding:6px 2px 14px}
 .logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(140deg,var(--blue),var(--purple));display:grid;place-items:center}
 .brand small{display:block;font-size:10px;font-weight:600;color:var(--mut);letter-spacing:2px}
 .spacer{flex:1}
-a.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--txt);text-decoration:none;font-weight:700;font-size:13px}
+a.btn,button.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--txt);text-decoration:none;font-weight:700;font-size:13px}
 h1{font-size:clamp(22px,4.4vw,34px);margin:4px 0 6px;font-weight:800;line-height:1.2}
 h1 span{background:linear-gradient(100deg,var(--blue),var(--purple));-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{color:var(--mut);font-size:14px;line-height:1.7;margin:0 0 14px;max-width:70ch}
@@ -35,6 +35,21 @@ input[type=search]:focus,select:focus{border-color:rgba(139,92,246,.55)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;text-decoration:none;color:inherit;transition:transform .16s ease,border-color .16s;content-visibility:auto;contain-intrinsic-size:168px 260px}
 .card:hover{transform:translateY(-2px);border-color:rgba(139,92,246,.45)}
+.hit{display:flex;flex-direction:column;text-decoration:none;color:inherit;flex:1}
+.foot{display:flex;align-items:center;gap:6px;padding:0 10px 10px}
+.fmt{font-size:10.5px;color:var(--mut);font-weight:700;background:rgba(122,150,255,.10);border-radius:999px;padding:3px 8px;white-space:nowrap}
+.dlbtn{margin-inline-start:auto;border:1px solid rgba(139,92,246,.45);background:linear-gradient(100deg,rgba(59,130,246,.22),rgba(139,92,246,.28));color:var(--txt);font:inherit;font-size:11.5px;font-weight:800;border-radius:10px;padding:6px 10px;cursor:pointer;min-width:76px}
+.dlbtn[disabled]{opacity:.8;cursor:progress}
+.dlbtn.lock{border-color:var(--line);background:transparent;color:var(--mut)}
+.dlbtn.ok{border-color:rgba(52,211,153,.55);color:#6EE7B7}
+dialog{border:1px solid var(--line);background:#0b1020;color:var(--txt);border-radius:16px;max-width:430px;padding:18px;font:inherit}
+dialog::backdrop{background:rgba(3,5,12,.74)}
+dialog h3{margin:0 0 8px;font-size:16px}
+dialog input{width:100%;background:var(--card);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:11px 14px;font:inherit;font-size:13px;margin:10px 0;outline:none}
+dialog .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+dialog .actions button{padding:9px 14px;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit;font-weight:700;cursor:pointer}
+dialog .actions .primary{background:linear-gradient(100deg,var(--blue),var(--purple));border:0}
+.hint{font-size:11.5px;color:var(--mut);line-height:1.75;margin:6px 0}
 .thumb{position:relative;aspect-ratio:1/1;display:grid;place-items:center;font-weight:800;font-size:22px;letter-spacing:1px;color:rgba(233,236,245,.5);background-image:linear-gradient(140deg,rgba(59,130,246,.26),rgba(139,92,246,.28));overflow:hidden}
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#0c1020}
 .thumb.has-img{color:transparent}
@@ -55,6 +70,7 @@ footer a{color:#9DB4FF}
       <span>مكتبة المجسمات<small>MODEL LIBRARY</small></span>
     </div>
     <span class="spacer"></span>
+    <button class="btn" id="keyBtn" type="button" title="مفتاح Sketchfab المجاني">مفتاح التحميل</button>
     <a class="btn" href="../pro/">حوّل صورتك لمجسم</a>
     <a class="btn" href="../">الرئيسية</a>
   </header>
@@ -78,20 +94,29 @@ footer a{color:#9DB4FF}
     </select>
   </div>
   <div class="chips" id="chips"></div>
+  <div class="chips"><button class="chip" id="dlOnly" aria-pressed="false">قابل للتحميل فورًا فقط</button></div>
   <div class="meta" id="meta">جاري التحميل…</div>
   <div class="grid" id="grid"></div>
   <button class="more" id="more" hidden>عرض المزيد</button>
 
+  <dialog id="keyDlg">
+    <h3>مفتاح Sketchfab المجاني</h3>
+    <p class="hint">التنزيل من Sketchfab بيحتاج مفتاح حساب مجاني (API token). المفتاح بيتخزن في متصفحك بس، ومش بيتبعت لأي سيرفر بتاعنا.</p>
+    <p class="hint">من حسابك: Settings ← Password &amp; API ← API token، وانسخ المفتاح هنا.</p>
+    <input id="keyInput" type="password" placeholder="الصق المفتاح هنا" autocomplete="off" />
+    <p class="hint" id="keyMsg"></p>
+    <div class="actions"><button id="keyCancel" type="button">إلغاء</button><button class="primary" id="keySave" type="button">حفظ</button></div>
+  </dialog>
   <footer>
-    المصدر: <a href="https://sketchfab.com" target="_blank" rel="noopener">Sketchfab</a> — النماذج المفلترة على ترخيص <strong>CC0 (ملكية عامة)</strong> والقابلة للتنزيل.
+    المصادر: <a href="https://sketchfab.com" target="_blank" rel="noopener">Sketchfab</a> (CC0 قابل للتنزيل) و<a href="https://github.com/nasa/NASA-3D-Resources" target="_blank" rel="noopener">NASA 3D Resources</a> (ملكية عامة).
     الصور المصغرة تُعرض من خوادم Sketchfab وتعود لمؤلفيها. اسم المؤلف ورابط النموذج ظاهر على كل بطاقة.
-    هذه المكتبة فهرس ثابت؛ التنزيل يتم من صفحة النموذج الأصلية بعد قراءة شروطه.
+    التنزيل من NASA مباشر من الصفحة دي (GLB). نماذج Sketchfab تحتاج مفتاح مجاني بيتخزن في متصفحك؛ الملف بيتحمّل من غير أي سيرفر بتاعنا.
   </footer>
 </div>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const state = { items: [], view: [], shown: 0, cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0 };
+const state = { items: [], view: [], shown: 0, cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false };
 const PAGE = 48;
 const AR_CATS = {
   'science-technology': 'علوم وتقنية', 'cultural-heritage-history': 'تراث وتاريخ', 'animals-pets': 'حيوانات',
@@ -103,9 +128,80 @@ const AR_CATS = {
 };
 const catLabel = (c) => AR_CATS[c] || c;
 
-function card(it) {
+const fmtSize = (b) => !b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+const safeName = (n) => (n || 'model').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'model';
+function saveBlob(blob, name) {
   const a = document.createElement('a');
-  a.className = 'card';
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 40000);
+}
+async function fetchToBlob(url, onProgress, headers) {
+  const r = await fetch(url, headers ? { headers } : undefined);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const total = Number(r.headers.get('content-length')) || 0;
+  if (!r.body || !r.body.getReader) return { blob: await r.blob(), total };
+  const reader = r.body.getReader(); const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    if (onProgress) onProgress(got, total);
+  }
+  return { blob: new Blob(chunks, { type: 'application/octet-stream' }), total: total || got };
+}
+async function directDownload(it, btn) {
+  btn.disabled = true; btn.textContent = 'جارٍ…';
+  try {
+    const { blob } = await fetchToBlob(it.dl.u, (got, total) => {
+      btn.textContent = total ? 'جارٍ ' + Math.min(99, Math.round(got / total * 100)) + '٪' : 'جارٍ ' + (got / 1048576).toFixed(1) + 'MB';
+    });
+    saveBlob(blob, safeName(it.n) + '.' + (it.dl.fmt || 'glb'));
+    btn.textContent = 'تم ✓'; btn.classList.add('ok');
+    setTimeout(() => { btn.textContent = 'تحميل'; btn.classList.remove('ok'); btn.disabled = false; }, 2600);
+    return;
+  } catch (e) {
+    btn.textContent = 'فشل'; btn.title = e.message;
+    setTimeout(() => { btn.textContent = 'تحميل'; btn.disabled = false; }, 2600);
+  }
+}
+async function sketchfabDownload(it, btn) {
+  const tok = localStorage.getItem('sfToken');
+  if (!tok) { openKeyDialog(it, btn); return; }
+  btn.disabled = true; btn.textContent = 'جارٍ…';
+  try {
+    const r = await fetch('https://api.sketchfab.com/v3/models/' + it.id + '/download', { headers: { Authorization: 'Token ' + tok } });
+    if (r.status === 401 || r.status === 403) throw new Error('المفتاح مرفوض');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const pick = j.glb || j.gltf || j.source;
+    if (!pick || !pick.url) throw new Error('مفيش ملف قابل للتنزيل');
+    const { blob } = await fetchToBlob(pick.url, (got, total) => {
+      btn.textContent = total ? 'جارٍ ' + Math.min(99, Math.round(got / total * 100)) + '٪' : 'جارٍ ' + (got / 1048576).toFixed(1) + 'MB';
+    });
+    saveBlob(blob, safeName(it.n) + '.' + (pick === j.glb ? 'glb' : pick === j.gltf ? 'gltf' : 'zip'));
+    btn.textContent = 'تم ✓'; btn.classList.add('ok');
+    setTimeout(() => { btn.textContent = 'تحميل'; btn.classList.remove('ok'); btn.disabled = false; }, 2600);
+  } catch (e) {
+    btn.textContent = 'المفتاح/المتصفح'; btn.title = e.message;
+    const msg = document.getElementById('keyMsg');
+    if (msg) msg.textContent = 'آخر محاولة: ' + e.message + ' — تقدر تحمّل من صفحة النموذج الأصلية.';
+    setTimeout(() => { btn.textContent = 'تحميل'; btn.disabled = false; }, 3000);
+  }
+}
+let pendingDl = null;
+function openKeyDialog(it, btn) {
+  pendingDl = { it, btn };
+  const d = document.getElementById('keyDlg');
+  document.getElementById('keyInput').value = localStorage.getItem('sfToken') || '';
+  document.getElementById('keyMsg').textContent = it ? 'ده المفتاح المطلوب لتحميل: ' + (it.n || '') : '';
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+function card(it) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  const a = document.createElement('a');
+  a.className = 'hit';
   a.href = it.u || '#';
   a.target = '_blank';
   a.rel = 'noopener';
@@ -133,13 +229,29 @@ function card(it) {
   const row = document.createElement('div');
   row.className = 'row';
   const faces = it.f ? `${(it.f).toLocaleString('ar-EG')} مثلث` : 'حجم غير معروف';
-  row.innerHTML = `<span class="badge">CC0</span><span>${faces}</span>`;
+  row.innerHTML = `<span class="badge">${it.lic === 'pd' ? 'PD' : 'CC0'}</span><span>${faces}</span>`;
   const author = document.createElement('div');
   author.className = 'row';
   author.textContent = it.a ? `بواسطة ${it.a}` : '';
   body.append(name, row, author);
   a.append(thumb, body);
-  return a;
+  const foot = document.createElement('div');
+  foot.className = 'foot';
+  const fmt = document.createElement('span');
+  fmt.className = 'fmt';
+  fmt.textContent = it.dl ? `${(it.dl.fmt || 'glb').toUpperCase()} · ${fmtSize(it.dl.s)}` : 'GLB · يحتاج مفتاح';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'dlbtn' + (it.dl ? '' : ' lock');
+  btn.textContent = 'تحميل';
+  btn.setAttribute('aria-label', 'تحميل ' + (it.n || 'المجسم'));
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (it.dl) directDownload(it, btn); else sketchfabDownload(it, btn);
+  });
+  foot.append(fmt, btn);
+  el.append(a, foot);
+  return el;
 }
 
 function render() {
@@ -156,6 +268,7 @@ function apply() {
   let v = state.items.filter((it) => {
     if (state.cat && !(it.c || []).includes(state.cat)) return false;
     if (state.maxFaces && (it.f || 0) > state.maxFaces) return false;
+    if (state.dlOnly && !it.dl) return false;
     if (q && !((it.n || '').toLowerCase().includes(q) || (it.a || '').toLowerCase().includes(q))) return false;
     return true;
   });
@@ -181,6 +294,20 @@ $('q').addEventListener('input', (e) => {
 });
 $('sort').addEventListener('change', (e) => { state.sort = e.target.value; apply(); });
 $('faces').addEventListener('change', (e) => { state.maxFaces = Number(e.target.value); apply(); });
+$('dlOnly').addEventListener('click', (e) => {
+  state.dlOnly = !state.dlOnly;
+  e.currentTarget.setAttribute('aria-pressed', String(state.dlOnly));
+  apply();
+});
+$('keyBtn').addEventListener('click', () => openKeyDialog(null, null));
+$('keyCancel').addEventListener('click', () => { const d = $('keyDlg'); d.close ? d.close() : d.removeAttribute('open'); pendingDl = null; });
+$('keySave').addEventListener('click', () => {
+  const v = $('keyInput').value.trim();
+  if (v) localStorage.setItem('sfToken', v); else localStorage.removeItem('sfToken');
+  const d = $('keyDlg'); d.close ? d.close() : d.removeAttribute('open');
+  const p = pendingDl; pendingDl = null;
+  if (p && v) sketchfabDownload(p.it, p.btn);
+});
 $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
 const sentinel = document.createElement('div');
 sentinel.style.height = '1px';
