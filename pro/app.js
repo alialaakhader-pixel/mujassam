@@ -322,27 +322,82 @@ async function run(file) {
   }
 }
 
-function showModel(url, blob, stats) {
-  if (current && current.url) URL.revokeObjectURL(current.url);
-  current = { url, blob, stats };
+/* ---------- viewer (three.js, no external HDR) ---------- */
+const THREE_URL = "three";
+const GLTF_URL = "three/addons/loaders/GLTFLoader.js";
+const ORBIT_URL = "three/addons/controls/OrbitControls.js";
+let viewer = null;
+
+async function ensureViewer() {
+  if (viewer) return viewer;
+  const [THREE, gltfMod, orbitMod] = await Promise.all([
+    import(THREE_URL),
+    import(GLTF_URL),
+    import(ORBIT_URL),
+  ]);
   const box = $("viewerBox");
-  let mv = box.querySelector("model-viewer");
-  if (!mv) {
-    mv = document.createElement("model-viewer");
-    mv.setAttribute("camera-controls", "");
-    mv.setAttribute("auto-rotate", "");
-    mv.setAttribute("auto-rotate-delay", "0");
-    mv.setAttribute("rotation-per-second", "24deg");
-    mv.setAttribute("shadow-intensity", "1");
-    mv.setAttribute("shadow-softness", "0.9");
-    mv.setAttribute("environment-image", "neutral");
-    mv.setAttribute("exposure", "1.05");
-    mv.setAttribute("touch-action", "pan-y");
-    mv.setAttribute("interaction-prompt", "none");
-    box.insertBefore(mv, box.firstChild);
-  }
+  const canvas = document.createElement("canvas");
+  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
+  box.insertBefore(canvas, box.firstChild);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0c1020);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
+  camera.position.set(0, 0.05, 1.75);
+
+  const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x1a2033, 2.1);
+  scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xffffff, 2.6);
+  key.position.set(0.8, 1.1, 1.2);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0x9db6ff, 1.1);
+  fill.position.set(-1.0, 0.2, 0.7);
+  scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xc7a6ff, 1.4);
+  rim.position.set(0.2, 0.6, -1.3);
+  scene.add(rim);
+
+  const controls = new orbitMod.OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 0.6;
+  controls.maxDistance = 5;
+  controls.target.set(0, 0, 0);
+
+  const loader = new gltfMod.GLTFLoader();
+  const state = { THREE, renderer, scene, camera, controls, loader, root: null, autoRotate: true, raf: 0 };
+  viewer = state;
+
+  const resize = () => {
+    const w = box.clientWidth || 1;
+    const h = box.clientHeight || 1;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  resize();
+  window.addEventListener("resize", resize);
+
+  const tick = () => {
+    state.raf = requestAnimationFrame(tick);
+    if (state.root && state.autoRotate) state.root.rotation.y += 0.006;
+    controls.update();
+    renderer.render(scene, camera);
+  };
+  tick();
+  return state;
+}
+
+async function showModel(url, blob, stats) {
+  if (current && current.url && current.url !== url) URL.revokeObjectURL(current.url);
+  current = { url, blob, stats };
   $("empty").hidden = true;
-  mv.src = url;
   const t = I18N[lang];
   $("dl").href = url;
   $("dl").setAttribute("download", "lite3d-" + Date.now() + ".glb");
@@ -353,6 +408,34 @@ function showModel(url, blob, stats) {
     + `<span><b>${mb}</b> MB</span>`
     + `<span><b>${secs}</b> s</span>`
     + `<span>${t.quality}: <b>${stats.mode}</b></span>`;
+
+  try {
+    const v = await ensureViewer();
+    v.loader.load(url, (gltf) => {
+      if (v.root) {
+        v.scene.remove(v.root);
+        v.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      }
+      v.root = gltf.scene;
+      const box = new v.THREE.Box3().setFromObject(v.root);
+      const sphere = box.getBoundingSphere(new v.THREE.Sphere());
+      const size = sphere.radius || 0.5;
+      v.root.position.sub(sphere.center);
+      v.camera.position.set(0, size * 0.06, size * 2.6);
+      v.camera.near = size * 0.02;
+      v.camera.far = size * 12;
+      v.camera.updateProjectionMatrix();
+      v.controls.target.set(0, 0, 0);
+      v.controls.minDistance = size * 0.7;
+      v.controls.maxDistance = size * 6;
+      v.scene.add(v.root);
+    }, undefined, () => {
+      $("empty").hidden = false;
+      $("empty").textContent = I18N[lang].errGeneric;
+    });
+  } catch (e) {
+    $("empty").hidden = false;
+  }
 }
 
 /* ---------- history (IndexedDB) ---------- */
@@ -454,18 +537,17 @@ $("shareBtn").onclick = async () => {
   }
 };
 $("rotBtn").onclick = () => {
-  const mv = $("viewerBox").querySelector("model-viewer");
-  if (!mv) return;
-  const on = mv.hasAttribute("auto-rotate");
-  if (on) mv.removeAttribute("auto-rotate"); else mv.setAttribute("auto-rotate", "");
-  $("rotBtn").setAttribute("aria-pressed", String(!on));
+  if (!viewer) return;
+  viewer.autoRotate = !viewer.autoRotate;
+  if (viewer.root) viewer.root.rotation.y = viewer.root.rotation.y;
+  $("rotBtn").setAttribute("aria-pressed", String(viewer.autoRotate));
 };
 $("resetBtn").onclick = () => {
-  const mv = $("viewerBox").querySelector("model-viewer");
-  if (mv && mv.cameraOrbit !== undefined) {
-    mv.cameraOrbit = "0deg 75deg auto";
-    mv.fieldOfView = "30deg";
-  }
+  if (!viewer) return;
+  if (viewer.root) viewer.root.rotation.set(0, 0, 0);
+  viewer.camera.position.set(0, 0.05, 1.9);
+  viewer.controls.target.set(0, 0, 0);
+  viewer.controls.update();
 };
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
