@@ -280,7 +280,8 @@ function render() {
   grid.replaceChildren(...slice.map(card));
   $('more').hidden = state.shown >= state.view.length;
   if (!state.view.length && state.loading) { $('meta').textContent = 'لسه بنحمّل الفهرس… جرّب بعد ثانية'; return; }
-  const shownTxt = state.view.length ? `عرض ${state.shown.toLocaleString('ar-EG')} من ${state.view.length.toLocaleString('ar-EG')}` : 'لا نتائج';
+  const shownN = Math.min(state.shown, state.view.length);
+  const shownTxt = state.view.length ? `عرض ${shownN.toLocaleString('ar-EG')} من ${state.view.length.toLocaleString('ar-EG')}` : 'لا نتائج';
   $('meta').textContent = `${shownTxt} — إجمالي المفهرس ${state.loaded.toLocaleString('ar-EG')} مجسم`;
 }
 
