@@ -335,9 +335,12 @@ const sentinel = document.createElement('div');
 sentinel.style.height = '1px';
 $('more').after(sentinel);
 new IntersectionObserver((entries) => {
-  if (entries.some((e) => e.isIntersecting) && state.shown < state.view.length) {
+  if (!entries.some((e) => e.isIntersecting)) return;
+  if (state.shown < state.view.length) {
     state.shown += PAGE;
     render();
+  } else if (window.__libLoadAll) {
+    window.__libLoadAll();
   }
 }, { rootMargin: '600px' }).observe(sentinel);
 
@@ -356,19 +359,33 @@ new IntersectionObserver((entries) => {
   }
   const first = await fetch(`./data/${meta.shards[0]}`, { cache: 'no-store' }).then((r) => r.json());
   addItems(first);
-  $('meta').textContent = `${state.view.length.toLocaleString('ar-EG')} من ${meta.count.toLocaleString('ar-EG')} — بقية الفهرس بيوصل في الخلفية…`;
+  $('meta').textContent = `${state.view.length.toLocaleString('ar-EG')} من ${meta.count.toLocaleString('ar-EG')} — بقية الفهرس بتتحمّل لما تبحث أو تنزل لتحت…`;
   const rest = meta.shards.slice(1);
-  const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 350));
-  const loadNext = async () => {
-    const name = rest.shift();
-    if (!name) { state.loading = false; apply(); return; }
-    try {
-      const part = await fetch(`./data/${name}`, { cache: 'no-store' }).then((r) => r.json());
-      addItems(part);
-    } catch (err) { /* a shard failing must not break the page */ }
-    idle(loadNext);
+  let busy = false;
+  const ensureLoaded = async (want) => {
+    if (busy || !rest.length) return;
+    busy = true;
+    state.loading = true;
+    const target = Math.min(want, rest.length);
+    for (let k = 0; k < target; k += 1) {
+      const name = rest.shift();
+      try {
+        const part = await fetch(`./data/${name}`, { cache: 'no-store' }).then((r) => r.json());
+        addItems(part);
+      } catch (err) { /* one bad shard must not break the page */ }
+      state.loading = rest.length > 0;
+      apply();
+    }
+    busy = false;
   };
-  idle(loadNext);
+  const loadAll = () => ensureLoaded(999);
+  window.__libLoadAll = loadAll;
+  $('q').addEventListener('input', loadAll);
+  $('sort').addEventListener('change', loadAll);
+  $('faces').addEventListener('change', loadAll);
+  $('dlOnly').addEventListener('click', loadAll);
+  chips.addEventListener('click', (e) => { if (e.target.classList.contains('chip')) loadAll(); });
+  state.loading = true;
 })();
 </script>
 </body>
