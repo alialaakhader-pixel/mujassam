@@ -311,7 +311,7 @@ async function run(file) {
     setStage(2, "run");
     let mask;
     try {
-      mask = await cutMask(img.canvas);
+      mask = await cutMask(img.canvas, d.width, d.height);
     } catch (err) {
       mask = depthMask(data, d.width, d.height, cfg.pct);
     }
@@ -788,7 +788,7 @@ function largestBlob(mask, w, h) {
   for (let i = 0; i < mask.length; i += 1) out[i] = label[i] === best ? 255 : 0;
   return out;
 }
-async function cutMask(canvas) {
+async function cutMask(canvas, W, H) {
   const ort = await loadOrt();
   if (!cutSession) {
     cutSession = await ort.InferenceSession.create("./models/u2netp.onnx", { executionProviders: ["wasm"] });
@@ -833,14 +833,14 @@ async function cutMask(canvas) {
   }
   bg.putImageData(img, 0, 0);
   const full = document.createElement("canvas");
-  full.width = canvas.width;
-  full.height = canvas.height;
+  full.width = W;
+  full.height = H;
   const fg = full.getContext("2d");
-  fg.drawImage(big, 0, 0, canvas.width, canvas.height);
-  const fullData = fg.getImageData(0, 0, canvas.width, canvas.height).data;
-  const mask = new Uint8Array(canvas.width * canvas.height);
+  fg.drawImage(big, 0, 0, W, H);
+  const fullData = fg.getImageData(0, 0, W, H).data;
+  const mask = new Uint8Array(W * H);
   for (let i = 0; i < mask.length; i += 1) mask[i] = fullData[i * 4] > 127 ? 255 : 0;
-  return largestBlob(mask, canvas.width, canvas.height);
+  return largestBlob(mask, W, H);
 }
 
 /* ---------- wire up ---------- */
