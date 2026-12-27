@@ -107,3 +107,23 @@ A quick way to judge a build is the longest edge against the average edge: a rat
 - `ref/ImageToModel.curved-back.tsx` is gone with the old workspace. The bevel above is the
   same idea; verify it against a real upload before calling it done.
 - `/image/` still runs the old builder. Its source page is missing from `main`.
+
+## Multi-view (360) work in progress
+
+`pro/fuse-core.js` (not wired into the page, not published): visual-hull carving on a
+voxel grid with a depth test per view, surface nets for the mesh, and per-vertex UVs into
+a single atlas of the photos. 4 views at 64³ take ~95 ms and give ~28k triangles.
+
+Two things the offline test already caught:
+
+- A view whose depth has almost no variation (a flat face) must carve on its silhouette
+  only. Normalising it stretched the flat face across the whole depth range and sliced the
+  object to a sliver. Views with a depth span under ~6 levels are now silhouette-only.
+- Depth Anything's output is relative per photo, so the views need a common scale. Each
+  view is currently scaled to its own silhouette width (an object is roughly as deep as
+  it is wide). That is a heuristic and it is the first thing to check against real photos.
+
+Still to do: multi-file input with add/remove/reorder and an angle guide, running one
+depth pass per photo, the atlas texture in the viewer, and a resolution that stays light
+on a weak Android. Test data so far is synthetic (4 renders of the single-photo relief),
+so nothing here is evidence about real photos.
