@@ -1359,7 +1359,7 @@ async function run(file) {
       mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
       const meas = personMeasure({ m: mask, w: d.width, h: d.height }, 160);
       if (meas) {
-        meas.proj = false; // photo projection stays available; the banded atlas reads better today
+        meas.proj = true; // the photo itself on the front, mirrored on the back
         const pm = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
         pm.person = true;
         pm.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
