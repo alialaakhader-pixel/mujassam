@@ -1072,6 +1072,61 @@ function shapeDepth(mesh, ratio) {
   return { positions: P, normals: NN, uvs: mesh.uvs, indices: I };
 }
 
+// A shadow at the object's edge eats a bite out of the mask, and the mesh then
+// wears that bite as a torn outline. Closing (dilate, then erode) bridges bites
+// narrower than the window without growing the object, and fills pinholes.
+function closeMask(mask, w, h, r) {
+  const pass = (src, win, takeMax) => {
+    const tmp = new Uint8Array(w * h);
+    const out = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        let v = takeMax ? 0 : 255;
+        for (let k = -win; k <= win; k += 1) {
+          const xx = x + k;
+          if (xx < 0 || xx >= w) continue;
+          const s = src[y * w + xx];
+          if (takeMax) { if (s > v) v = s; } else if (s < v) v = s;
+        }
+        tmp[y * w + x] = v;
+      }
+    }
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        let v = takeMax ? 0 : 255;
+        for (let k = -win; k <= win; k += 1) {
+          const yy = y + k;
+          if (yy < 0 || yy >= h) continue;
+          const s = tmp[yy * w + x];
+          if (takeMax) { if (s > v) v = s; } else if (s < v) v = s;
+        }
+        out[y * w + x] = v;
+      }
+    }
+    return out;
+  };
+  const dil = pass(pass(mask, r, true), r, true);
+  const clo = pass(pass(dil, r, false), r, false);
+  // a hole fully inside the object is a gap in the mask, not a shape
+  const seen = new Uint8Array(w * h);
+  const st = [];
+  for (let x = 0; x < w; x += 1) { if (!clo[x]) { seen[x] = 1; st.push(x); } if (!clo[(h - 1) * w + x]) { const i = (h - 1) * w + x; if (!seen[i]) { seen[i] = 1; st.push(i); } } }
+  for (let y = 0; y < h; y += 1) { const i = y * w; if (!clo[i] && !seen[i]) { seen[i] = 1; st.push(i); } const j = y * w + w - 1; if (!clo[j] && !seen[j]) { seen[j] = 1; st.push(j); } }
+  while (st.length) {
+    const i = st.pop();
+    const x = i % w;
+    const y = (i - x) / w;
+    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+    for (const j of nb) {
+      if (j < 0 || seen[j] || clo[j]) continue;
+      seen[j] = 1;
+      st.push(j);
+    }
+  }
+  for (let i = 0; i < w * h; i += 1) if (!clo[i] && !seen[i]) clo[i] = 255;
+  return clo;
+}
+
 // A light backdrop and a photo card's white margin end up inside the mask, and
 // every colour band then samples paper. Flood the border through pixels close to
 // the border's own colour and drop what it reaches, but never most of the subject.
@@ -1169,6 +1224,7 @@ async function run(file) {
         mc.width = d.width; mc.height = d.height;
         mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
         mask = cutBackground(mc, mask, d.width, d.height);
+        mask = closeMask(mask, d.width, d.height, Math.max(2, Math.round(d.width * 0.008)));
       } catch (e) { /* the cut is an improvement, never a blocker */ }
       shape = reliefField(data, mask, d.width, d.height, 0.16);
       let on = 0;
