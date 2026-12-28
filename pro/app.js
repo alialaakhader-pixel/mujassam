@@ -691,6 +691,25 @@ function personFromBase(base, m) {
     U[i * 2] = z >= 0 ? 0.25 * (1 + xn) : 0.75 - 0.25 * xn;
     U[i * 2 + 1] = vv;
   }
+  // MakeHuman's base stands with its arms out. The photo has them down, and an
+  // A-pose reads as a mannequin: swing the arm vertices about the shoulder.
+  {
+    const shY = 0.80 * H;
+    const shX = Math.max(0.09 * H, (m.shoulderW || 0.3) * 0.42);
+    const ang = 0.42; // radians toward the body
+    for (let i = 0; i < n; i += 1) {
+      const x = P[i * 3]; const y = P[i * 3 + 1];
+      if (Math.abs(x) < shX * 0.92 || y > shY + 0.02 * H) continue;
+      const sgn = x >= 0 ? 1 : -1;
+      const dx = x - sgn * shX; const dy = y - shY;
+      const r = Math.hypot(dx, dy);
+      if (r < 1e-6 || r > 0.95 * H) continue;
+      const a0 = Math.atan2(dy, dx);
+      const a1 = a0 - sgn * ang;
+      P[i * 3] = sgn * shX + Math.cos(a1) * r;
+      P[i * 3 + 1] = shY + Math.sin(a1) * r;
+    }
+  }
   const N = new Float32Array(P.length);
   const I = base.indices;
   for (let t = 0; t < I.length; t += 3) {
@@ -994,8 +1013,14 @@ function personPhotoAtlas(p) {
   const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
   const half = W / 2;
   g.drawImage(p.canvas, x0, y0, bw, bh, 0, 0, half, HH);
-  g.save(); g.translate(W, 0); g.scale(-1, 1);
+  // the back is the same cloth seen from behind, not the same photo mirrored: a
+  // mirror puts a second face on the back of the head. Blurred and slightly darker,
+  // the colours still belong to the object and no feature survives the trip.
+  g.save();
+  g.translate(W, 0); g.scale(-1, 1);
+  try { g.filter = "blur(22px) brightness(0.88)"; } catch (e) { /* older canvas */ }
   g.drawImage(p.canvas, x0, y0, bw, bh, 0, 0, half, HH);
+  try { g.filter = "none"; } catch (e) { /* older canvas */ }
   g.restore();
   return cv;
 }
