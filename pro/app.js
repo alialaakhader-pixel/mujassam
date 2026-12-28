@@ -1004,6 +1004,29 @@ function personMeasure(p, S) {
   };
 }
 
+// One photo cannot measure depth, so the thickness comes from what the object
+// looks like in silhouette. A filled rectangle taller than it is wide is a phone
+// or a book: thin. A filled square is a box. Everything else gets a middle value.
+function depthFor(mask, w, h) {
+  let x0 = w; let x1 = -1; let y0 = h; let y1 = -1; let area = 0;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (!mask[y * w + x]) continue;
+      area += 1;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < x0 || y1 < y0 || !area) return { ratio: 0.35, kind: "thing" };
+  const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+  const fill = area / (bw * bh);
+  const aspect = bh / bw;
+  if (fill > 0.80 && aspect >= 1.25 && aspect <= 2.4) return { ratio: 0.16, kind: "flat" };
+  if (fill > 0.86 && aspect > 0.7 && aspect < 1.25) return { ratio: 0.40, kind: "box" };
+  if (aspect > 1.6) return { ratio: 0.30, kind: "tall" };
+  return { ratio: 0.35, kind: "thing" };
+}
+
 // one photo cannot measure depth. Give the mirrored shell a thickness that is a
 // real fraction of the object's own width, then rebuild the normals (scaling z
 // changes every face angle, and stale normals shade flat).
@@ -1181,8 +1204,14 @@ async function run(file) {
         bevel: cfg.bevel, frameBevel: cfg.frameBevel,
         mirror: true,
       });
-      mesh = shapeDepth(mesh, 0.45);
+      const dp = depthFor(mask, d.width, d.height);
+      window.__depthKind = dp.kind;
+      mesh = shapeDepth(mesh, dp.ratio);
       if (window.__m360) window.__m360.method = "mirror";
+      window.__m360 = window.__m360 || {};
+      window.__m360.method = "mirror";
+      window.__m360.depthKind = dp.kind;
+      window.__m360.tris = mesh.indices.length / 3;
     }
     setStage(2, "done"); progress(72);
 

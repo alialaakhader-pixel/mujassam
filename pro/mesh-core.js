@@ -200,6 +200,77 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05
     }
   }
 
+  // Thin structures are shards, not shape: a mask edge a couple of cells wide
+  // mirrors into a fan of flying slivers. Erode anything thinner than 2% of the
+  // grid, then drop islands smaller than 2% of the main body.
+  {
+    const dist = new Int32Array(size * size).fill(-1);
+    const q = [];
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const i = y * size + x;
+        if (!used[i]) { dist[i] = 0; q.push(i); }
+      }
+    }
+    for (let head = 0; head < q.length; head += 1) {
+      const i = q[head];
+      const x = i % size;
+      const y = (i - x) / size;
+      const nb = [x > 0 ? i - 1 : -1, x < size - 1 ? i + 1 : -1, y > 0 ? i - size : -1, y < size - 1 ? i + size : -1];
+      for (const nx of nb) {
+        if (nx < 0 || dist[nx] !== -1) continue;
+        dist[nx] = dist[i] + 1;
+        q.push(nx);
+      }
+    }
+    const minThick = Math.max(1, Math.round(size * 0.02));
+    for (let y = 0; y < N; y += 1) {
+      for (let x = 0; x < N; x += 1) {
+        if (!filled[y * N + x]) continue;
+        const a = y * size + x; const b = a + 1; const c = a + size; const d = c + 1;
+        const thick = Math.min(dist[a], dist[b], dist[c], dist[d]);
+        if (thick < minThick) filled[y * N + x] = 0;
+      }
+    }
+    // largest connected body only, plus anything at least 2% of it
+    const comp = new Int32Array(N * N).fill(-1);
+    const sizes = [];
+    for (let start = 0; start < N * N; start += 1) {
+      if (!filled[start] || comp[start] !== -1) continue;
+      const id = sizes.length;
+      let n2 = 0;
+      const st2 = [start];
+      comp[start] = id;
+      while (st2.length) {
+        const i = st2.pop();
+        n2 += 1;
+        const x = i % N;
+        const y = (i - x) / N;
+        const nb = [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, y > 0 ? i - N : -1, y < N - 1 ? i + N : -1];
+        for (const j of nb) {
+          if (j < 0 || !filled[j] || comp[j] !== -1) continue;
+          comp[j] = id;
+          st2.push(j);
+        }
+      }
+      sizes.push(n2);
+    }
+    const biggest = sizes.length ? Math.max(...sizes) : 0;
+    for (let i = 0; i < N * N; i += 1) {
+      if (!filled[i]) continue;
+      if (sizes[comp[i]] < biggest * 0.02) filled[i] = 0;
+    }
+    // a cell needs four filled corners to survive
+    used.fill(0);
+    for (let y = 0; y < N; y += 1) {
+      for (let x = 0; x < N; x += 1) {
+        if (!filled[y * N + x]) continue;
+        const a = y * size + x;
+        used[a] = 1; used[a + 1] = 1; used[a + size] = 1; used[a + size + 1] = 1;
+      }
+    }
+  }
+
   let min = Infinity;
   let max = -Infinity;
   for (let i = 0; i < blurred.length; i += 1) {
