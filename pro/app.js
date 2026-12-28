@@ -1058,9 +1058,9 @@ function personPhotoAtlas(p) {
   // the head band compressed into the top of the atlas, the body below it.
   {
     const headFrac = 0.155;               // of the figure, in the photo
-    const destHead = HH * 0.135;          // of the mesh, in the atlas
-    const hairFrac = 0.45;                // of the photo's head band
-    const hairDest = destHead * 0.70;
+    const destHead = HH * 0.150;          // of the mesh, in the atlas
+    const hairFrac = 0.58;                // of the photo's head band
+    const hairDest = destHead * 0.62;
     g.drawImage(p.canvas, x0, y0 + bh * headFrac, bw, bh * (1 - headFrac), 0, destHead, half, HH - destHead);
     g.drawImage(p.canvas, x0, y0, bw, bh * headFrac * hairFrac, 0, 0, half, hairDest);
     g.drawImage(p.canvas, x0, y0 + bh * headFrac * hairFrac, bw, bh * headFrac * (1 - hairFrac), 0, hairDest, half, destHead - hairDest);
