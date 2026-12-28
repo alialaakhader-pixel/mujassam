@@ -1322,7 +1322,36 @@ async function run(file) {
       try {
         const BUILD2 = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
         const m3 = await import("./m360.js?v=" + BUILD2);
-        const g = m3.latheBody({ m: mask, w: d.width, h: d.height }, { segments: 96, extent: 1 });
+        // a photo taken from above shows the opening, not the height. Revolving that
+        // wide silhouette makes a pot. When the shape is round and about as wide as
+        // it is tall, read it as a plan view: turn a cylinder whose height is
+        // estimated from its own diameter, which is what a cup roughly is.
+        let x0 = d.width; let x1 = -1; let y0 = d.height; let y1 = -1;
+        for (let y = 0; y < d.height; y += 1) {
+          for (let x = 0; x < d.width; x += 1) {
+            if (!mask[y * d.width + x]) continue;
+            if (x < x0) x0 = x; if (x > x1) x1 = x;
+            if (y < y0) y0 = y; if (y > y1) y1 = y;
+          }
+        }
+        let useMask = { m: mask, w: d.width, h: d.height };
+        let latheH = d.height;
+        const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+        if (bw > 8 && bh > 8 && bh / bw > 0.75 && bh / bw < 1.35) {
+          const dia = Math.max(bw, bh);
+          const hh = Math.round(dia * 0.8);
+          const synth = new Uint8Array(dia * hh);
+          for (let y = 0; y < hh; y += 1) {
+            for (let x = 0; x < dia; x += 1) {
+              const dx = x - dia / 2; const dy = y - hh / 2;
+              if (Math.hypot(dx / (dia / 2), dy / (hh / 2)) <= 1) synth[y * dia + x] = 255;
+            }
+          }
+          useMask = { m: synth, w: dia, h: hh };
+          latheH = hh;
+          window.__cupPlan = true;
+        }
+        const g = m3.latheBody(useMask, { segments: 96, extent: 1 });
         if (g && g.indices && g.indices.length > 300) {
           // wrap the photo once across the front and mirror it on the back, the
           // way the body does. A plain 0..1 wrap smears the print into ghosts.
