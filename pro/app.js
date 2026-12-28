@@ -268,7 +268,7 @@ function buildInWorker(args) {
       const { coreUrl, payload } = e.data;
       const core = await import(coreUrl);
       try {
-        const mesh = core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments, payload.bevel, payload.frameBevel);
+        const mesh = core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments, payload.bevel, payload.frameBevel, payload.mirror);
         self.postMessage({ ok: true, mesh }, [mesh.positions.buffer, mesh.normals.buffer, mesh.uvs.buffer, mesh.indices.buffer]);
       } catch (err) {
         self.postMessage({ ok: false, error: String(err && err.message || err) });
@@ -971,6 +971,91 @@ function personMeasure(p, S) {
   };
 }
 
+// one photo cannot measure depth. Give the mirrored shell a thickness that is a
+// real fraction of the object's own width, then rebuild the normals (scaling z
+// changes every face angle, and stale normals shade flat).
+function shapeDepth(mesh, ratio) {
+  const P = mesh.positions;
+  let x0 = 1e9; let x1 = -1e9; let z0 = 1e9; let z1 = -1e9;
+  for (let i = 0; i < P.length; i += 3) {
+    if (P[i] < x0) x0 = P[i]; if (P[i] > x1) x1 = P[i];
+    if (P[i + 2] < z0) z0 = P[i + 2]; if (P[i + 2] > z1) z1 = P[i + 2];
+  }
+  const wX = x1 - x0; const wZ = z1 - z0;
+  if (!(wX > 1e-4) || !(wZ > 1e-4)) return mesh;
+  const want = Math.max(0.10, Math.min(0.95, wX * ratio));
+  const k = want / wZ;
+  for (let i = 2; i < P.length; i += 3) P[i] *= k;
+  const I = mesh.indices;
+  const NN = new Float32Array(P.length);
+  for (let t = 0; t < I.length; t += 3) {
+    const ia = I[t] * 3; const ib = I[t + 1] * 3; const ic = I[t + 2] * 3;
+    const e1x = P[ib] - P[ia]; const e1y = P[ib + 1] - P[ia + 1]; const e1z = P[ib + 2] - P[ia + 2];
+    const e2x = P[ic] - P[ia]; const e2y = P[ic + 1] - P[ia + 1]; const e2z = P[ic + 2] - P[ia + 2];
+    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
+    NN[ia] += nx; NN[ia + 1] += ny; NN[ia + 2] += nz;
+    NN[ib] += nx; NN[ib + 1] += ny; NN[ib + 2] += nz;
+    NN[ic] += nx; NN[ic + 1] += ny; NN[ic + 2] += nz;
+  }
+  for (let i = 0; i < NN.length; i += 3) {
+    const l = Math.hypot(NN[i], NN[i + 1], NN[i + 2]) || 1;
+    NN[i] /= l; NN[i + 1] /= l; NN[i + 2] /= l;
+  }
+  if (window.__m360) window.__m360.depthRatio = +(want / wX).toFixed(2);
+  return { positions: P, normals: NN, uvs: mesh.uvs, indices: I };
+}
+
+// A light backdrop and a photo card's white margin end up inside the mask, and
+// every colour band then samples paper. Flood the border through pixels close to
+// the border's own colour and drop what it reaches, but never most of the subject.
+function cutBackground(canvas, mask, w, h) {
+  let dat = null;
+  try { dat = canvas.getContext("2d").getImageData(0, 0, w, h).data; } catch (e) { return mask; }
+  let r = 0; let g = 0; let b = 0; let n = 0;
+  const ring = (x, y) => {
+    const k = (y * w + x) * 4;
+    if (dat[k + 3] < 200) return;
+    r += dat[k]; g += dat[k + 1]; b += dat[k + 2]; n += 1;
+  };
+  for (let x = 0; x < w; x += 1) { ring(x, 0); ring(x, 1); ring(x, h - 1); ring(x, h - 2); }
+  for (let y = 0; y < h; y += 1) { ring(0, y); ring(1, y); ring(w - 1, y); ring(w - 2, y); }
+  if (n < 20) return mask;
+  const br = r / n; const bg = g / n; const bb = b / n;
+  const tol = 120;
+  const near = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i += 1) {
+    const k = i * 4;
+    if (dat[k + 3] < 200) { near[i] = 1; continue; }
+    const d = Math.abs(dat[k] - br) + Math.abs(dat[k + 1] - bg) + Math.abs(dat[k + 2] - bb);
+    near[i] = d < tol ? 1 : 0;
+  }
+  const bgm = new Uint8Array(w * h);
+  const st = [];
+  const seed = (i) => { if (near[i] && !bgm[i]) { bgm[i] = 1; st.push(i); } };
+  for (let x = 0; x < w; x += 1) { seed(x); seed((h - 1) * w + x); }
+  for (let y = 0; y < h; y += 1) { seed(y * w); seed(y * w + w - 1); }
+  while (st.length) {
+    const i = st.pop();
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x > 0) seed(i - 1);
+    if (x < w - 1) seed(i + 1);
+    if (y > 0) seed(i - w);
+    if (y < h - 1) seed(i + w);
+  }
+  let kept = 0; let was = 0; let removed = 0;
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) {
+    if (!mask[i]) continue;
+    was += 1;
+    if (bgm[i]) { removed += 1; continue; }
+    out[i] = 1; kept += 1;
+  }
+  window.__bgCut = { was, removed, kept };
+  if (was > 200 && kept < was * 0.4) return mask;
+  return out;
+}
+
 async function run(file) {
   if (running) return;
   running = true;
@@ -1010,6 +1095,12 @@ async function run(file) {
     try {
       mask = await cutMask(img.canvas, d.width, d.height);
       mask = cleanMask(mask, d.width, d.height, Math.max(1, Math.round(d.width * 0.015)));
+      try {
+        const mc = document.createElement("canvas");
+        mc.width = d.width; mc.height = d.height;
+        mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
+        mask = cutBackground(mc, mask, d.width, d.height);
+      } catch (e) { /* the cut is an improvement, never a blocker */ }
       shape = reliefField(data, mask, d.width, d.height, 0.16);
       let on = 0;
       for (let i = 0; i < mask.length; i += 1) if (mask[i]) on += 1;
@@ -1045,12 +1136,18 @@ async function run(file) {
       }
     }
     if (!mesh) {
+      // one photo of a thing: the same shell, but the back is the front mirrored
+      // through the middle, so the object is symmetric instead of a sheet. A photo
+      // says nothing about depth, so the thickness is a mid estimate from the
+      // silhouette's own width, and the page says so.
       mesh = await buildInWorker({
         depth: shape, dw: d.width, dh: d.height, mask,
         strength: cfg.strength, smooth: cfg.smooth, segments: cfg.segments,
         bevel: cfg.bevel, frameBevel: cfg.frameBevel,
+        mirror: true,
       });
-      if (window.__m360) window.__m360.method = "relief";
+      mesh = shapeDepth(mesh, 0.45);
+      if (window.__m360) window.__m360.method = "mirror";
     }
     setStage(2, "done"); progress(72);
 

@@ -166,7 +166,7 @@ function sampleField(src, sw, sh, u, v, scale = 1) {
   return (top * (1 - fy) + bottom * fy) / scale;
 }
 
-function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05, frameBevel = 0.22) {
+function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05, frameBevel = 0.22, mirror = false) {
   const N = segments;
   const size = N + 1;
   const field = new Float32Array(size * size);
@@ -319,6 +319,9 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05
     }
   }
 
+  // the back is either a flat plate, or - in mirror mode - the front surface
+  // reflected through z = 0, which makes the object symmetric front to back
+  const bz = (i) => (mirror ? -zf[i] : backZ);
   // back plate (-Z)
   for (let y = 0; y < N; y += 1) {
     for (let x = 0; x < N; x += 1) {
@@ -327,10 +330,10 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05
       const b = a + 1;
       const c = a + size;
       const d = c + 1;
-      const ia = vertex(backMap, a, backZ);
-      const ib = vertex(backMap, b, backZ);
-      const ic = vertex(backMap, c, backZ);
-      const id = vertex(backMap, d, backZ);
+      const ia = vertex(backMap, a, bz(a));
+      const ib = vertex(backMap, b, bz(b));
+      const ic = vertex(backMap, c, bz(c));
+      const id = vertex(backMap, d, bz(d));
       indices.push(ia, ic, ib, ib, ic, id);
     }
   }
@@ -340,8 +343,8 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05
   const quad = (g0, g1, flip) => {
     const f0 = vertex(frontMap, g0, zf[g0]);
     const f1 = vertex(frontMap, g1, zf[g1]);
-    const b0 = vertex(backMap, g0, backZ);
-    const b1 = vertex(backMap, g1, backZ);
+    const b0 = vertex(backMap, g0, bz(g0));
+    const b1 = vertex(backMap, g1, bz(g1));
     if (flip) indices.push(f0, b1, f1, f0, b0, b1);
     else indices.push(f0, f1, b1, f0, b1, b0);
   };
