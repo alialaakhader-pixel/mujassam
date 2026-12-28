@@ -303,7 +303,7 @@ function buildInWorker(args) {
       const core = await import(coreUrl);
       try {
         const mesh = payload.solid
-          ? core.buildSolid(payload.depth, payload.dw, payload.dh, payload.mask, payload.segments, payload.thickness, payload.detail, false)
+          ? core.buildSolid(payload.depth, payload.dw, payload.dh, payload.mask, payload.segments, payload.thickness, payload.detail, false, payload.flat)
           : core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments, payload.bevel, payload.frameBevel, payload.mirror);
         self.postMessage({ ok: true, mesh }, [mesh.positions.buffer, mesh.normals.buffer, mesh.uvs.buffer, mesh.indices.buffer]);
       } catch (err) {
