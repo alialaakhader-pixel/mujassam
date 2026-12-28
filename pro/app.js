@@ -661,11 +661,22 @@ function personFromBase(base, m) {
   }
   const srcH = Math.max(1e-6, y1 - y0);
   const H = m.H;
+  // the body is scaled by height and only nudged sideways: measuring a shoulder
+  // width off a silhouette is far less reliable than measuring the figure's height,
+  // and scaling x by it turned a real body into a thin mannequin
   const scaleY = H / srcH;
-  // the body's own shoulder width sets the horizontal scale, so a narrow or broad
-  // figure in the photo comes out the same shape in 3D
-  const shoulderSrc = Math.max(1e-6, x1 * 2 * 0.98);
-  const scaleXZ = m.shoulderW / shoulderSrc;
+  let shoulderSrc = 0;
+  for (let i = 0; i < P0.length; i += 3) {
+    const yy = (P0[i + 1] - y0) / srcH;
+    if (yy < 0.72 || yy > 0.86) continue;
+    const ax = Math.abs(P0[i]);
+    if (ax > shoulderSrc) shoulderSrc = ax;
+  }
+  if (shoulderSrc < 1e-6) shoulderSrc = x1;
+  const wantShoulder = Math.max(0.1, m.shoulderW) / 2;
+  const gotShoulder = shoulderSrc * scaleY;
+  const widthNudge = Math.max(0.88, Math.min(1.18, wantShoulder / Math.max(1e-6, gotShoulder)));
+  const scaleXZ = scaleY * widthNudge;
   const n = P0.length / 3;
   const P = new Float32Array(P0.length);
   const U = new Float32Array(n * 2);
