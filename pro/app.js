@@ -846,7 +846,9 @@ function personAtlas(p) {
   sg.putImageData(dat, 0, 0);
   // rows: skin, hair, shirt, trousers, shoes, then spares for the parts whose
   // colour nobody can see in the photo
-  const bands = [[0.055, 0.125], [0.0, 0.06], [0.30, 0.48], [0.60, 0.84], [0.93, 1.0], [0.10, 0.20], [0.40, 0.60], [0.60, 0.80]];
+  // each row samples the part of the figure that row is: torso from the chest band,
+  // legs from the lower half. Bands that drifted read as the wrong clothes.
+  const bands = [[0.03, 0.11], [0.0, 0.05], [0.18, 0.45], [0.55, 0.90], [0.94, 1.0], [0.12, 0.20], [0.45, 0.62], [0.62, 0.80]];
   const Hpx = y1 - y0 + 1;
   const bw = x1 - x0 + 1;
   bands.forEach((bf, i) => {
@@ -929,7 +931,8 @@ function personMeasure(p, S) {
   const H = 1.72;
   return {
     H,
-    headW: Math.min(0.19, Math.max(0.09, f(head, 0.13))) * H,
+    // a head is 0.12-0.19 m across on a 1.72 m body: cap the metres, not the ratio
+    headW: Math.min(0.19, Math.max(0.115, f(head, 0.13) * H)),
     shoulderW: Math.min(0.34, Math.max(0.16, f(shoulder, 0.22))) * H,
     chestW: Math.min(0.32, Math.max(0.15, f(chest, 0.20))) * H,
     waistW: Math.min(0.28, Math.max(0.11, f(waist, 0.16))) * H,
