@@ -117,9 +117,14 @@ function iou(solid, R, extent, view) {
 }
 
 // masks: normalised side views [{m,w,h}] in the order the user picked them.
-// top: optional normalised footprint (photo from above) used as a plan constraint.
-// returns { angles, scores } - angles in radians, view 0 pinned at 0.
+// top: optional normalised footprint (photo from above) used as a plan
+// constraint; pass null/undefined when every photo is a side view - the hull
+// is then carved from the side silhouettes alone and angles are searched the
+// same way. opts.initial may seed the starting angles (radians).
+// returns { angles, score } - angles in radians, view 0 pinned at 0.
 export function calibrateAngles(masks, top, opts = {}) {
+  if (!top || !top.m) top = null;
+  if (!masks || !masks.length) return { angles: [], score: 0 };
   const R = opts.R || 40;
   const extent = opts.extent || 1;
   const coarse = opts.coarse || 24;
@@ -134,6 +139,9 @@ export function calibrateAngles(masks, top, opts = {}) {
   };
   // coordinate descent over the relative yaw of every view except the first
   let best = masks.map((_, i) => (i === 0 ? 0 : (i / masks.length) * Math.PI * 2));
+  if (Array.isArray(opts.initial) && opts.initial.length === masks.length) {
+    best = opts.initial.map((a, i) => (i === 0 ? 0 : a - opts.initial[0]));
+  }
   let bestScore = score(best);
   for (let pass = 0; pass < 2; pass += 1) {
     const steps = pass === 0 ? coarse : refine;
@@ -150,10 +158,30 @@ export function calibrateAngles(masks, top, opts = {}) {
   return { angles: best, score: bestScore };
 }
 
-export function normalizeShared(masks, S, opts = {}) {
-  const targetW = opts.targetW || Math.round(S * 0.72);
-  const stats = masks.map((src) => {
-    let maxy = -1, maxW = 0;
+// Shared registration for a set of side views. The scale comes from each
+// silhouette's bbox HEIGHT (the one dimension every yaw view of the same
+// object shares, so it also cancels photo distance), not from the mean width:
+// width varies with yaw, and a width-based scale silently cropped the top off
+// any view taller than the grid. Every view is placed with its bbox top at
+// `pad` and its bbox bottom at S-1-pad, so tops and bottoms align across
+// views even when the photos crop the subject at different lengths. If a view
+// is so wide it would spill off the sides at that scale, the scale is capped
+// to fit the width and the view is centred vertically instead (symmetric
+// padding, still no silent crop).
+//
+// Returned fields keep the old contract app.js textures with:
+//   { m, w: S, h: S, scale, cx, maxy }
+// where scale is now PER VIEW, cx is the source x that lands on the grid
+// centre column, and maxy is the legacy bottom ANCHOR: the source y that the
+// old formulas map to the last grid row, i.e. bboxBottom + pad/scale. With
+// that, py = maxy - (S-1-ny)/scale and the atlas transform using
+// (cx, maxy, scale) land the photo exactly on the normalised mask, padding
+// included. Literal bbox rows are in srcTop/srcBottom; grid rows of the bbox
+// are top/bottom; bh/bw/pad describe the registration.
+function sharedRegistration(masks, S, opts = {}) {
+  const pad = opts.pad === undefined ? Math.max(2, Math.round(S * 0.04)) : opts.pad;
+  return masks.map((src) => {
+    let minx = src.w, maxx = -1, miny = src.h, maxy = -1, maxW = 0;
     const rows = [];
     for (let y = 0; y < src.h; y += 1) {
       let lo = 1e9, hi = -1e9;
@@ -164,29 +192,75 @@ export function normalizeShared(masks, S, opts = {}) {
       }
       const w = hi >= lo ? hi - lo + 1 : 0;
       rows.push(w ? [lo, hi, (lo + hi) / 2, w] : null);
-      if (w) { if (y > maxy) maxy = y; if (w > maxW) maxW = w; }
-    }
-    const mid = rows.slice(Math.floor(rows.length * 0.35), Math.floor(rows.length * 0.7)).filter(Boolean);
-    const cx = mid.length ? mid.reduce((a, r) => a + r[2], 0) / mid.length : src.w / 2;
-    return { maxy, maxW: Math.max(1, maxW), cx };
-  });
-  const scale = targetW / (stats.reduce((a, s) => a + s.maxW, 0) / stats.length);
-  const out = [];
-  for (let i = 0; i < masks.length; i += 1) {
-    const src = masks[i], st = stats[i];
-    const m = new Uint8Array(S * S);
-    for (let y = 0; y < S; y += 1) {
-      const sy = Math.round(st.maxy - (S - 1 - y) / scale);
-      if (sy < 0 || sy >= src.h) continue;
-      for (let x = 0; x < S; x += 1) {
-        const sx = Math.round(st.cx + (x - S / 2) / scale);
-        if (sx < 0 || sx >= src.w) continue;
-        m[y * S + x] = src.m[sy * src.w + sx];
+      if (w) {
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+        if (lo < minx) minx = lo;
+        if (hi > maxx) maxx = hi;
+        if (w > maxW) maxW = w;
       }
     }
-    out.push({ m, w: S, h: S, scale, cx: st.cx, maxy: st.maxy });
-  }
-  return out;
+    if (maxy < 0) {
+      return {
+        empty: true, scale: 1, cx: src.w / 2, maxy: S - 1, miny: -1,
+        srcTop: -1, srcBottom: -1, top: pad, bottom: S - 1 - pad, pad, bh: 0, bw: 0, y0: pad,
+      };
+    }
+    const bh = maxy - miny + 1;
+    const bw = maxx - minx + 1;
+    const mid = rows.slice(Math.floor(rows.length * 0.35), Math.floor(rows.length * 0.7)).filter(Boolean);
+    const cx = mid.length ? mid.reduce((a, r) => a + r[2], 0) / mid.length : (minx + maxx) / 2;
+    const span = Math.max(1, S - 1 - 2 * pad);
+    const scaleH = span / Math.max(1, bh - 1);
+    // widest reach from the centre column, so neither side is cropped
+    const reach = Math.max(cx - minx, maxx - cx, 1);
+    const scaleW = (S / 2 - pad) / reach;
+    const scale = Math.min(scaleH, scaleW);
+    // grid row of the bbox top; = pad at the height scale, more if width-capped
+    const y0 = ((S - 1) - (bh - 1) * scale) / 2;
+    return {
+      empty: false,
+      scale,
+      cx,
+      // legacy anchor (see above): source y mapping to grid row S-1
+      maxy: miny + (S - 1 - y0) / scale,
+      miny,
+      srcTop: miny,
+      srcBottom: maxy,
+      top: y0,
+      bottom: y0 + (bh - 1) * scale,
+      pad,
+      bh,
+      bw,
+      maxW,
+      y0,
+    };
+  });
+}
+
+export function normalizeShared(masks, S, opts = {}) {
+  const regs = sharedRegistration(masks, S, opts);
+  return masks.map((src, i) => {
+    const st = regs[i];
+    const m = new Uint8Array(S * S);
+    if (!st.empty) {
+      for (let y = 0; y < S; y += 1) {
+        const sy = Math.round(st.miny + (y - st.y0) / st.scale);
+        if (sy < 0 || sy >= src.h) continue;
+        for (let x = 0; x < S; x += 1) {
+          const sx = Math.round(st.cx + (x - S / 2) / st.scale);
+          if (sx < 0 || sx >= src.w) continue;
+          m[y * S + x] = src.m[sy * src.w + sx];
+        }
+      }
+    }
+    return {
+      m, w: S, h: S,
+      scale: st.scale, cx: st.cx, maxy: st.maxy,
+      miny: st.miny, srcTop: st.srcTop, srcBottom: st.srcBottom,
+      top: st.top, bottom: st.bottom, pad: st.pad, bh: st.bh, bw: st.bw,
+    };
+  });
 }
 
 // Split a silhouette into the body and the handle: the body is the central band
@@ -427,62 +501,116 @@ export function handleParamsFromTop(top, extent = 1) {
   };
 }
 
-// Laplacian smoothing that leaves silhouette edges alone: vertices on an open
-// boundary (an edge used by only one triangle) stay put, interior vertices drift
-// toward their neighbours. This removes the staircase bands from the voxel carve
-// without rounding off the outline the photos agree on.
-export function smoothMesh(mesh, opts = {}) {
-  // Taubin smoothing (lambda / mu alternating): removes the staircase bands from
-  // the voxel carve without the volume loss plain Laplacian gives. Vertices on an
-  // open boundary (an edge used by only one triangle) stay put so the silhouette
-  // the photos agree on is not rounded away.
-  const rounds = opts.rounds === undefined ? 6 : opts.rounds;
-  const lambda = opts.lambda === undefined ? 0.5 : opts.lambda;
-  const mu = opts.mu === undefined ? -0.53 : opts.mu;
-  const pos = Float32Array.from(mesh.positions);
+// Weld vertices by position. Per-face-UV meshes (fuseViews) duplicate every
+// triangle's vertices; connectivity-based smoothing on the raw indices would
+// see only isolated triangles and shrink each one toward its own centroid.
+// Welding restores the real surface graph, and every duplicate is written back
+// with the same moved position so UV seams stay closed.
+function weldByPosition(positions) {
+  const n = positions.length / 3;
+  const idOf = new Int32Array(n);
+  const nodes = []; // [x, y, z, count]
+  const seen = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+    const key = `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
+    let id = seen.get(key);
+    if (id === undefined) {
+      id = nodes.length;
+      seen.set(key, id);
+      nodes.push([x, y, z]);
+    }
+    idOf[i] = id;
+  }
+  return { idOf, nodes };
+}
+
+function weldedNeighbours(mesh) {
+  const { idOf, nodes } = weldByPosition(mesh.positions);
   const idx = mesh.indices;
-  const n = pos.length / 3;
-  const edgeCount = new Uint8Array(n);
-  const neighbours = Array.from({ length: n }, () => []);
+  const neighbours = Array.from({ length: nodes.length }, () => []);
   const seen = new Set();
+  const nn = nodes.length;
   for (let i = 0; i < idx.length; i += 3) {
-    const a = idx[i], b = idx[i + 1], c = idx[i + 2];
-    const tri = [a, b, c];
+    const tri = [idOf[idx[i]], idOf[idx[i + 1]], idOf[idx[i + 2]]];
     for (let e = 0; e < 3; e += 1) {
       const u = tri[e], v = tri[(e + 1) % 3];
-      const key = u < v ? u * n + v : v * n + u;
+      if (u === v) continue;
+      const key = u < v ? u * nn + v : v * nn + u;
       if (seen.has(key)) continue;
       seen.add(key);
-      edgeCount[u] += 1;
-      edgeCount[v] += 1;
       neighbours[u].push(v);
       neighbours[v].push(u);
     }
   }
-  // Taubin is volume preserving, so the whole surface can move: pinning every
-  // open-boundary vertex leaves most of the carved shell rigid and the bands stay
-  const fixed = new Uint8Array(n);
+  return { idOf, nodes, neighbours };
+}
+
+function unweld(mesh, idOf, nodes) {
+  const pos = new Float32Array(mesh.positions.length);
+  for (let i = 0; i < idOf.length; i += 1) {
+    const nd = nodes[idOf[i]];
+    pos[i * 3] = nd[0];
+    pos[i * 3 + 1] = nd[1];
+    pos[i * 3 + 2] = nd[2];
+  }
+  return pos;
+}
+
+// Area-weighted smooth normals per welded node, expanded back onto duplicates
+// (every copy of a position gets the same normal). Recomputing normals from
+// the raw indices of a per-face-UV mesh would give each duplicate only its own
+// triangle's normal - flat shading - so smoothMesh/despike return these ready.
+function weldedNormals(mesh, positions) {
+  const { idOf, nodes } = weldByPosition(positions);
+  const acc = new Float32Array(nodes.length * 3);
+  const idx = mesh.indices;
+  for (let t = 0; t < idx.length; t += 3) {
+    const ia = idx[t] * 3, ib = idx[t + 1] * 3, ic = idx[t + 2] * 3;
+    const e1x = positions[ib] - positions[ia], e1y = positions[ib + 1] - positions[ia + 1], e1z = positions[ib + 2] - positions[ia + 2];
+    const e2x = positions[ic] - positions[ia], e2y = positions[ic + 1] - positions[ia + 1], e2z = positions[ic + 2] - positions[ia + 2];
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    for (const vi of [idx[t], idx[t + 1], idx[t + 2]]) {
+      const o = idOf[vi] * 3;
+      acc[o] += nx; acc[o + 1] += ny; acc[o + 2] += nz;
+    }
+  }
+  const normals = new Float32Array(positions.length);
+  for (let i = 0; i < idOf.length; i += 1) {
+    const o = idOf[i] * 3;
+    const l = Math.hypot(acc[o], acc[o + 1], acc[o + 2]) || 1;
+    normals[i * 3] = acc[o] / l;
+    normals[i * 3 + 1] = acc[o + 1] / l;
+    normals[i * 3 + 2] = acc[o + 2] / l;
+  }
+  return normals;
+}
+
+export function smoothMesh(mesh, opts = {}) {
+  // Taubin smoothing (lambda / mu alternating): removes the staircase bands from
+  // the voxel carve without the volume loss plain Laplacian gives. Weld-aware,
+  // so per-face-UV (duplicated-vertex) meshes smooth as one surface.
+  const rounds = opts.rounds === undefined ? 6 : opts.rounds;
+  const lambda = opts.lambda === undefined ? 0.5 : opts.lambda;
+  const mu = opts.mu === undefined ? -0.53 : opts.mu;
+  const { idOf, nodes, neighbours } = weldedNeighbours(mesh);
   const pass = (factor) => {
-    const next = Float32Array.from(pos);
-    for (let i = 0; i < n; i += 1) {
-      if (fixed[i]) continue;
+    const next = nodes.map((nd) => nd.slice());
+    for (let i = 0; i < nodes.length; i += 1) {
       const nb = neighbours[i];
       if (!nb.length) continue;
       let sx = 0, sy = 0, sz = 0;
-      for (let k = 0; k < nb.length; k += 1) {
-        const j = nb[k];
-        sx += pos[j * 3]; sy += pos[j * 3 + 1]; sz += pos[j * 3 + 2];
-      }
+      for (const j of nb) { sx += nodes[j][0]; sy += nodes[j][1]; sz += nodes[j][2]; }
       const inv = 1 / nb.length;
-      const i3 = i * 3;
-      next[i3] = pos[i3] + ((sx * inv) - pos[i3]) * factor;
-      next[i3 + 1] = pos[i3 + 1] + ((sy * inv) - pos[i3 + 1]) * factor;
-      next[i3 + 2] = pos[i3 + 2] + ((sz * inv) - pos[i3 + 2]) * factor;
+      next[i][0] = nodes[i][0] + ((sx * inv) - nodes[i][0]) * factor;
+      next[i][1] = nodes[i][1] + ((sy * inv) - nodes[i][1]) * factor;
+      next[i][2] = nodes[i][2] + ((sz * inv) - nodes[i][2]) * factor;
     }
-    pos.set(next);
+    for (let i = 0; i < nodes.length; i += 1) nodes[i] = next[i];
   };
   for (let r = 0; r < rounds; r += 1) { pass(lambda); pass(mu); }
-  return { positions: pos, normals: mesh.normals, uvs: mesh.uvs, indices: mesh.indices };
+  const positions = unweld(mesh, idOf, nodes);
+  return { positions, normals: weldedNormals(mesh, positions), uvs: mesh.uvs, indices: mesh.indices };
 }
 
 // The carve builds with Y as the vertical axis. If the finished mesh is clearly
@@ -574,46 +702,36 @@ export function largestComponent(solid, R) {
 
 // A few voxel corners survive as thin fins or spikes (usually at the rim). Any
 // vertex that sits far outside its neighbours' average is pulled back onto it.
+// Weld-aware like smoothMesh, for per-face-UV meshes.
 export function despike(mesh, opts = {}) {
   const rounds = opts.rounds === undefined ? 3 : opts.rounds;
-  const pos = Float32Array.from(mesh.positions);
-  const idx = mesh.indices;
-  const n = pos.length / 3;
-  const neighbours = Array.from({ length: n }, () => []);
-  const seen = new Set();
+  const { idOf, nodes, neighbours } = weldedNeighbours(mesh);
   let edgeSum = 0, edgeN = 0;
-  for (let i = 0; i < idx.length; i += 3) {
-    const tri = [idx[i], idx[i + 1], idx[i + 2]];
-    for (let e = 0; e < 3; e += 1) {
-      const u = tri[e], v = tri[(e + 1) % 3];
-      const key = u < v ? u * n + v : v * n + u;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      neighbours[u].push(v);
-      neighbours[v].push(u);
-      const d = Math.hypot(pos[u * 3] - pos[v * 3], pos[u * 3 + 1] - pos[v * 3 + 1], pos[u * 3 + 2] - pos[v * 3 + 2]);
-      edgeSum += d; edgeN += 1;
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (const j of neighbours[i]) {
+      if (j <= i) continue;
+      edgeSum += Math.hypot(nodes[i][0] - nodes[j][0], nodes[i][1] - nodes[j][1], nodes[i][2] - nodes[j][2]);
+      edgeN += 1;
     }
   }
   const meanEdge = edgeN ? edgeSum / edgeN : 0.01;
   const limit = meanEdge * (opts.limit === undefined ? 2.2 : opts.limit);
   for (let r = 0; r < rounds; r += 1) {
-    const next = Float32Array.from(pos);
-    for (let i = 0; i < n; i += 1) {
+    const next = nodes.map((nd) => nd.slice());
+    for (let i = 0; i < nodes.length; i += 1) {
       const nb = neighbours[i];
       if (nb.length < 2) continue;
       let sx = 0, sy = 0, sz = 0;
-      for (const j of nb) { sx += pos[j * 3]; sy += pos[j * 3 + 1]; sz += pos[j * 3 + 2]; }
+      for (const j of nb) { sx += nodes[j][0]; sy += nodes[j][1]; sz += nodes[j][2]; }
       const inv = 1 / nb.length;
       const mx = sx * inv, my = sy * inv, mz = sz * inv;
-      const d = Math.hypot(pos[i * 3] - mx, pos[i * 3 + 1] - my, pos[i * 3 + 2] - mz);
-      if (d > limit) {
-        next[i * 3] = mx; next[i * 3 + 1] = my; next[i * 3 + 2] = mz;
-      }
+      const d = Math.hypot(nodes[i][0] - mx, nodes[i][1] - my, nodes[i][2] - mz);
+      if (d > limit) next[i] = [mx, my, mz];
     }
-    pos.set(next);
+    for (let i = 0; i < nodes.length; i += 1) nodes[i] = next[i];
   }
-  return { positions: pos, normals: mesh.normals, uvs: mesh.uvs, indices: mesh.indices };
+  const positions = unweld(mesh, idOf, nodes);
+  return { positions, normals: weldedNormals(mesh, positions), uvs: mesh.uvs, indices: mesh.indices };
 }
 
 // Revolve a side silhouette around the vertical axis. Intersecting several
@@ -846,40 +964,22 @@ export function mugHandle(bodyRadius, opts = {}) {
   return { positions: new Float32Array(positions), normals, uvs: new Float32Array(uvs), indices: new Uint32Array(indices) };
 }
 
-// Map a depth map into the same normalised frame a mask was mapped into, using the
-// identical row statistics, so depth and silhouette line up pixel for pixel.
+// Map a depth map into the same normalised frame a mask was mapped into, using
+// the identical height registration, so depth and silhouette line up pixel for
+// pixel with normalizeShared output.
 export function normalizeDepthShared(masks, depths, S, opts = {}) {
-  const targetW = opts.targetW || Math.round(S * 0.72);
-  const stats = masks.map((src) => {
-    let maxy = -1; let maxW = 0;
-    const rows = [];
-    for (let y = 0; y < src.h; y += 1) {
-      let lo = 1e9; let hi = -1e9;
-      for (let x = 0; x < src.w; x += 1) {
-        if (!src.m[y * src.w + x]) continue;
-        if (x < lo) lo = x;
-        if (x > hi) hi = x;
-      }
-      const w = hi >= lo ? hi - lo + 1 : 0;
-      rows.push(w ? [lo, hi, (lo + hi) / 2, w] : null);
-      if (w) { if (y > maxy) maxy = y; if (w > maxW) maxW = w; }
-    }
-    const mid = rows.slice(Math.floor(rows.length * 0.35), Math.floor(rows.length * 0.7)).filter(Boolean);
-    const cx = mid.length ? mid.reduce((a, r) => a + r[2], 0) / mid.length : src.w / 2;
-    return { maxy, maxW: Math.max(1, maxW), cx };
-  });
-  const scale = targetW / (stats.reduce((a, s) => a + s.maxW, 0) / stats.length);
+  const regs = sharedRegistration(masks, S, opts);
   return masks.map((src, i) => {
-    const st = stats[i];
+    const st = regs[i];
     const d = depths[i];
     const out = new Uint8Array(S * S).fill(128);
-    if (!d || !d.data) return out;
+    if (!d || !d.data || st.empty) return out;
     for (let y = 0; y < S; y += 1) {
-      const sy = Math.round(st.maxy - (S - 1 - y) / scale);
-      if (sy < 0 || sy >= d.h) continue;
+      const sy = Math.round(st.miny + (y - st.y0) / st.scale);
+      if (sy < 0 || sy >= src.h) continue;
       for (let x = 0; x < S; x += 1) {
-        const sx = Math.round(st.cx + (x - S / 2) / scale);
-        if (sx < 0 || sx >= d.w) continue;
+        const sx = Math.round(st.cx + (x - S / 2) / st.scale);
+        if (sx < 0 || sx >= src.w) continue;
         const px = Math.min(d.w - 1, Math.max(0, Math.round(sx * d.w / src.w)));
         const py = Math.min(d.h - 1, Math.max(0, Math.round(sy * d.h / src.h)));
         out[y * S + x] = d.data[py * d.w + px];
@@ -889,90 +989,377 @@ export function normalizeDepthShared(masks, depths, S, opts = {}) {
   });
 }
 
-/* A model can be the right shape and still read as broken: a stray shard, a
-   doubled face, a torn rim. Weld by position, drop degenerate and repeated
-   triangles, then keep only the connected shells that are at least minFrac of
-   the biggest one. Normals are re-derived from the kept faces. */
+/* ---------- no-AI background cut: border flood fill on colour distance ----------
+   Pure classical CV, no model. The backdrop is whatever is connected to the
+   photo border through pixels that stay close to the border colour model
+   (median + spread, sampled from all four edges) OR close to their already-
+   flooded neighbour, so a gently shaded / vignetted plain backdrop still
+   floods while a hard object edge stops it. sensitivity 0..1 widens both
+   thresholds: higher eats more backdrop (and risks eating object parts that
+   match the backdrop), lower is conservative. Returns 0/255 mask. */
+export function floodCutMask(rgba, w, h, opts = {}) {
+  const sens = clamp(opts.sensitivity === undefined ? 0.5 : opts.sensitivity, 0, 1);
+  const n = w * h;
+  if (!rgba || rgba.length < n * 4 || w < 4 || h < 4) return new Uint8Array(n);
+  // border colour model per row: a plain backdrop is usually a vertical
+  // gradient (light falloff / floor line), so the expected backdrop colour
+  // is the median of the left+right frame in that row, smoothed over y.
+  // Comparing against one global colour either leaks into pale object parts
+  // or leaves half the gradient behind.
+  const band = Math.max(1, Math.round(Math.min(w, h) * 0.02));
+  const rowMed = new Float32Array(h * 3);
+  for (let y = 0; y < h; y += 1) {
+    for (let c = 0; c < 3; c += 1) {
+      const vals = [];
+      for (let x = 0; x < band; x += 1) { vals.push(rgba[(y * w + x) * 4 + c]); vals.push(rgba[(y * w + w - 1 - x) * 4 + c]); }
+      vals.sort((a, b) => a - b);
+      rowMed[y * 3 + c] = vals[vals.length >> 1] || 0;
+    }
+  }
+  const rowSmooth = new Float32Array(h * 3);
+  const RW = Math.max(2, Math.round(h * 0.03));
+  for (let y = 0; y < h; y += 1) for (let c = 0; c < 3; c += 1) {
+    let sum = 0; let cnt = 0;
+    for (let t = -RW; t <= RW; t += 1) { const yy = clamp(y + t, 0, h - 1); sum += rowMed[yy * 3 + c]; cnt += 1; }
+    rowSmooth[y * 3 + c] = sum / cnt;
+  }
+  const globalTol = 11 + sens * 34;   // vs expected backdrop colour in that row
+  const localTol = 5 + sens * 15;     // vs flooded neighbour (gradient walk)
+  const dist2 = (k, r, g, b) => {
+    const dr = rgba[k] - r; const dg = rgba[k + 1] - g; const db = rgba[k + 2] - b;
+    return Math.sqrt(dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11);
+  };
+  const bg = new Uint8Array(n);
+  const stack = new Int32Array(n);
+  let sp = 0;
+  const seed = (i) => { if (!bg[i]) { bg[i] = 1; stack[sp++] = i; } };
+  for (let x = 0; x < w; x += 1) { seed(x); seed((h - 1) * w + x); }
+  for (let y = 0; y < h; y += 1) { seed(y * w); seed(y * w + w - 1); }
+  while (sp > 0) {
+    const i = stack[--sp];
+    const x = i % w; const y = (i - x) / w;
+    const k = i * 4;
+    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+    for (const j of nb) {
+      if (j < 0 || bg[j]) continue;
+      const jk = j * 4;
+      if (rgba[jk + 3] < 16) { seed(j); continue; }
+      // alpha-transparent = backdrop; else must look like backdrop globally
+      // or continue the local backdrop gradient without a hard edge
+      const jy = (j - (j % w)) / w;
+      const gd = dist2(jk, rowSmooth[jy * 3], rowSmooth[jy * 3 + 1], rowSmooth[jy * 3 + 2]);
+      if (gd <= globalTol
+        || (dist2(jk, rgba[k], rgba[k + 1], rgba[k + 2]) <= localTol && gd <= globalTol * 1.25)) seed(j);
+    }
+  }
+  let mask = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) mask[i] = bg[i] ? 0 : 255;
+  // keep the largest component plus near neighbours (detached handle pieces),
+  // drop backdrop islands the flood could not reach (shadows, floor marks)
+  const label = new Int32Array(n).fill(-1);
+  const comps = [];
+  const st2 = new Int32Array(n);
+  for (let s = 0; s < n; s += 1) {
+    if (!mask[s] || label[s] >= 0) continue;
+    const id = comps.length;
+    let size = 0; let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
+    let p2 = 0; st2[p2++] = s; label[s] = id;
+    while (p2 > 0) {
+      const i = st2[--p2]; size += 1;
+      const x = i % w; const y = (i - x) / w;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+      for (const j of nb) if (j >= 0 && mask[j] && label[j] < 0) { label[j] = id; st2[p2++] = j; }
+    }
+    comps.push({ id, size, x0, x1, y0, y1 });
+  }
+  if (comps.length) {
+    comps.sort((a, b) => b.size - a.size);
+    const big = comps[0];
+    const near = Math.max(w, h) * 0.08;
+    const keep = new Set([big.id]);
+    for (const c of comps.slice(1)) {
+      const dx = Math.max(0, Math.max(big.x0 - c.x1, c.x0 - big.x1));
+      const dy = Math.max(0, Math.max(big.y0 - c.y1, c.y0 - big.y1));
+      if (c.size >= big.size * 0.01 && dx <= near && dy <= near) keep.add(c.id);
+    }
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) if (mask[i] && keep.has(label[i])) out[i] = 255;
+    mask = out;
+  }
+  // close pinholes, then shave the 1px backdrop-coloured outline
+  const morph = (src, dilate) => {
+    const out = new Uint8Array(n);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      let v = src[i] ? 1 : 0;
+      const nb = [x > 0 ? src[i - 1] : 0, x < w - 1 ? src[i + 1] : 0, y > 0 ? src[i - w] : 0, y < h - 1 ? src[i + w] : 0];
+      if (dilate) v = (v || nb.some(Boolean)) ? 1 : 0;
+      else v = (v && nb.every(Boolean)) ? 1 : 0;
+      out[i] = v ? 255 : 0;
+    }
+    return out;
+  };
+  mask = morph(morph(mask, true), false); // closing
+  let on = 0;
+  for (let i = 0; i < n; i += 1) if (mask[i]) on += 1;
+  if (on > n * 0.01 && on < n * 0.98) mask = morph(mask, false);
+  return mask;
+}
+
+/* ---------- no-AI surface detail from shading (single photo relief) ----------
+   Base shape = distance-from-silhouette-edge dome (Poisson-style inflation);
+   detail = luminance high-pass (photo minus its blur) added on top, so
+   printed texture / folds / engraving raise the surface a little. This is
+   classical shape-from-shading-lite: it cannot know true depth, it only
+   keeps the relief from looking like a smooth balloon. Returns 0..255. */
+export function shadeDetailField(rgba, mask, w, h, opts = {}) {
+  const n = w * h;
+  const detailAmp = opts.detail === undefined ? 0.16 : opts.detail;
+  const dist = new Float32Array(n);
+  const INF = 1e9;
+  for (let i = 0; i < n; i += 1) dist[i] = mask[i] ? INF : 0;
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const i = y * w + x; if (!dist[i]) continue;
+    let v = dist[i];
+    if (x > 0) v = Math.min(v, dist[i - 1] + 1);
+    if (y > 0) v = Math.min(v, dist[i - w] + 1);
+    if (x > 0 && y > 0) v = Math.min(v, dist[i - w - 1] + Math.SQRT2);
+    if (x < w - 1 && y > 0) v = Math.min(v, dist[i - w + 1] + Math.SQRT2);
+    dist[i] = v;
+  }
+  let maxD = 0;
+  for (let y = h - 1; y >= 0; y -= 1) for (let x = w - 1; x >= 0; x -= 1) {
+    const i = y * w + x; if (!dist[i]) continue;
+    let v = dist[i];
+    if (x < w - 1) v = Math.min(v, dist[i + 1] + 1);
+    if (y < h - 1) v = Math.min(v, dist[i + w] + 1);
+    if (x < w - 1 && y < h - 1) v = Math.min(v, dist[i + w + 1] + Math.SQRT2);
+    if (x > 0 && y < h - 1) v = Math.min(v, dist[i + w - 1] + Math.SQRT2);
+    dist[i] = v; if (v > maxD) maxD = v;
+  }
+  // luminance + separable blur for the high-pass
+  let lum = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const k = i * 4;
+    lum[i] = (0.299 * rgba[k] + 0.587 * rgba[k + 1] + 0.114 * rgba[k + 2]) / 255;
+  }
+  const blurPass = (src, stride, len, count) => {
+    const out = new Float32Array(n);
+    const R = Math.max(2, Math.round(Math.min(w, h) * 0.012));
+    for (let a = 0; a < count; a += 1) {
+      let run = 0;
+      for (let t = -R; t <= R; t += 1) run += src[a * (stride === 1 ? w : 1) + clamp(t, 0, len - 1) * stride] || 0;
+      for (let t = 0; t < len; t += 1) {
+        const base = a * (stride === 1 ? w : 1);
+        out[base + t * stride] = run / (2 * R + 1);
+        const add = src[base + clamp(t + R + 1, 0, len - 1) * stride] || 0;
+        const sub = src[base + clamp(t - R, 0, len - 1) * stride] || 0;
+        run += add - sub;
+      }
+    }
+    return out;
+  };
+  const blurred = blurPass(blurPass(lum, 1, w, h), w, h, w);
+  const out = new Uint8Array(n);
+  const edge = Math.max(1, maxD);
+  for (let i = 0; i < n; i += 1) {
+    if (!mask[i]) continue;
+    const t = Math.min(1, dist[i] / edge);
+    const dome = Math.sin(Math.min(1, t * 1.15) * Math.PI / 2);
+    const hp = clamp((lum[i] - blurred[i]) * 2.2, -1, 1);
+    const v = clamp(dome * 0.92 + hp * detailAmp * dome, 0, 1);
+    out[i] = Math.round(v * 255);
+  }
+  return out;
+}
+
+/* Mesh repair (own implementation; classical steps as in trimesh/MeshLab
+   pipelines, see KNOWLEDGE.md): drop degenerate/duplicate triangles, keep
+   only connected components at least `minFrac` of the largest (floating
+   slivers from carving), recompute welded smooth normals. Weld-aware, so
+   per-face-UV meshes keep their UVs. */
 export function repairMesh(mesh, opts = {}) {
   const minFrac = opts.minFrac === undefined ? 0.02 : opts.minFrac;
-  const P = mesh.positions;
-  const I = mesh.indices;
-  if (!P || !I || !I.length) return mesh;
-  const nV = P.length / 3;
-  const weld = new Map();
-  const idOf = new Int32Array(nV);
-  for (let i = 0; i < nV; i += 1) {
-    const k = Math.round(P[i * 3] * 1e4) + ',' + Math.round(P[i * 3 + 1] * 1e4) + ',' + Math.round(P[i * 3 + 2] * 1e4);
-    let id = weld.get(k);
-    if (id === undefined) { id = weld.size; weld.set(k, id); }
-    idOf[i] = id;
-  }
-  const nodes = weld.size;
-  const seen = new Set();
-  const tris = [];
+  const P = mesh.positions, I = mesh.indices;
+  const { idOf, nodes } = weldedNeighbours(mesh);
+  const seen = new Set(); const tris = [];
   for (let t = 0; t < I.length; t += 3) {
-    const a = idOf[I[t]];
-    const b = idOf[I[t + 1]];
-    const c = idOf[I[t + 2]];
+    const a = idOf[I[t]], b = idOf[I[t + 1]], c = idOf[I[t + 2]];
     if (a === b || b === c || a === c) continue;
     const key = [a, b, c].sort((x, y) => x - y).join(',');
     if (seen.has(key)) continue;
-    seen.add(key);
-    tris.push(t);
+    seen.add(key); tris.push(t);
   }
-  if (!tris.length) return mesh;
-  const parent = new Int32Array(nodes);
-  for (let i = 0; i < nodes; i += 1) parent[i] = i;
-  const find = (x0) => { let x = x0; while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  // component labelling over welded nodes via kept triangles
+  const parent = new Int32Array(nodes.length).map((_, i) => i);
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   for (const t of tris) {
-    const a = find(idOf[I[t]]);
-    parent[find(idOf[I[t + 1]])] = a;
-    parent[find(idOf[I[t + 2]])] = a;
+    const a = find(idOf[I[t]]), b = find(idOf[I[t + 1]]), c = find(idOf[I[t + 2]]);
+    parent[b] = a; parent[c] = a;
   }
   const sizes = new Map();
-  for (const t of tris) {
-    const r = find(idOf[I[t]]);
-    sizes.set(r, (sizes.get(r) || 0) + 1);
-  }
-  let biggest = 0;
-  for (const v of sizes.values()) if (v > biggest) biggest = v;
+  for (const t of tris) { const r = find(idOf[I[t]]); sizes.set(r, (sizes.get(r) || 0) + 1); }
+  const biggest = Math.max(0, ...sizes.values());
   const keep = tris.filter((t) => sizes.get(find(idOf[I[t]])) >= biggest * minFrac);
-  const remap = new Map();
-  const pos = []; const uv = []; const idx = [];
-  for (const t of keep) {
-    for (let c = 0; c < 3; c += 1) {
-      const src = I[t + c];
-      let dst = remap.get(src);
-      if (dst === undefined) {
-        dst = pos.length / 3;
-        remap.set(src, dst);
-        pos.push(P[src * 3], P[src * 3 + 1], P[src * 3 + 2]);
-        if (mesh.uvs) uv.push(mesh.uvs[src * 2], mesh.uvs[src * 2 + 1]);
-      }
-      idx.push(dst);
+  const remap = new Map(); const pos = [], nor = [], uv = [], idx = [];
+  for (const t of keep) for (let c = 0; c < 3; c += 1) {
+    const src = I[t + c];
+    if (!remap.has(src)) {
+      remap.set(src, pos.length / 3);
+      pos.push(P[src * 3], P[src * 3 + 1], P[src * 3 + 2]);
+      if (mesh.normals) nor.push(mesh.normals[src * 3], mesh.normals[src * 3 + 1], mesh.normals[src * 3 + 2]);
+      if (mesh.uvs) uv.push(mesh.uvs[src * 2], mesh.uvs[src * 2 + 1]);
     }
+    idx.push(remap.get(src));
   }
-  const op = new Float32Array(pos);
-  const on = new Float32Array(op.length);
-  const oi = new Uint32Array(idx);
-  for (let t = 0; t < oi.length; t += 3) {
-    const ia = oi[t] * 3; const ib = oi[t + 1] * 3; const ic = oi[t + 2] * 3;
-    const e1x = op[ib] - op[ia]; const e1y = op[ib + 1] - op[ia + 1]; const e1z = op[ib + 2] - op[ia + 2];
-    const e2x = op[ic] - op[ia]; const e2y = op[ic + 1] - op[ia + 1]; const e2z = op[ic + 2] - op[ia + 2];
-    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
-    for (const ii of [ia, ib, ic]) { on[ii] += nx; on[ii + 1] += ny; on[ii + 2] += nz; }
-  }
-  for (let i = 0; i < on.length; i += 3) {
-    const l = Math.hypot(on[i], on[i + 1], on[i + 2]) || 1;
-    on[i] /= l; on[i + 1] /= l; on[i + 2] /= l;
-  }
-  return {
-    positions: op,
-    normals: on,
-    uvs: mesh.uvs ? new Float32Array(uv) : mesh.uvs,
-    indices: oi,
+  const out = {
+    positions: new Float32Array(pos),
+    normals: mesh.normals ? new Float32Array(nor) : undefined,
+    uvs: mesh.uvs ? new Float32Array(uv) : undefined,
+    indices: new Uint32Array(idx),
     removedTris: I.length / 3 - keep.length,
   };
+  if (out.normals) out.normals = weldedNormals(out, out.positions);
+  return out;
+}
+
+/* Photo-order verification without AI (the jsfeat/ORB idea from KNOWLEDGE.md,
+   reduced to what a turntable set actually needs and implemented from
+   scratch — no code copied): neighbouring angles of the same object have
+   similar silhouettes and colour histograms; a photo shot out of order, a
+   duplicate, or the object moving breaks that pattern. Returns warnings the
+   UI can show; it never blocks a build.
+   views: [{ m, w, h, color? }] in upload order. */
+export function checkPhotoOrder(views) {
+  const warnings = [];
+  if (!views || views.length < 3) return { warnings, adjacent: [] };
+  const hist = views.map((v) => {
+    if (!v.color) return null;
+    const hst = new Float32Array(24); let n = 0;
+    for (let i = 0; i < v.w * v.h; i += 2) {
+      if (!v.m[i]) continue;
+      const r = v.color[i * 4]; const g = v.color[i * 4 + 1]; const b = v.color[i * 4 + 2];
+      const sum = r + g + b; if (sum < 24) continue;
+      hst[Math.min(7, (r / sum * 24) | 0)] += 1;
+      hst[8 + Math.min(7, (g / sum * 24) | 0)] += 1;
+      hst[16 + Math.min(7, (b / sum * 24) | 0)] += 1;
+      n += 1;
+    }
+    if (n) for (let i = 0; i < 24; i += 1) hst[i] /= n;
+    return n ? hst : null;
+  });
+  const sim = (a, b) => {
+    const va = views[a]; const vb = views[b];
+    let inter = 0; let uni = 0;
+    const n = Math.min(va.m.length, vb.m.length);
+    for (let i = 0; i < n; i += 1) {
+      const x = va.m[i] ? 1 : 0; const y = vb.m[i] ? 1 : 0;
+      if (x && y) inter += 1;
+      if (x || y) uni += 1;
+    }
+    let s = uni ? inter / uni : 0;
+    if (hist[a] && hist[b]) {
+      let d = 0;
+      for (let i = 0; i < 24; i += 1) d += Math.abs(hist[a][i] - hist[b][i]);
+      s = s * 0.6 + (1 - Math.min(1, d / 2)) * 0.4;
+    }
+    return s;
+  };
+  const adjacent = [];
+  for (let i = 0; i < views.length; i += 1) adjacent.push(sim(i, (i + 1) % views.length));
+  const sorted = adjacent.slice().sort((a, b) => a - b);
+  const med = sorted[sorted.length >> 1] || 0;
+  for (let i = 0; i < views.length; i += 1) {
+    for (let j = i + 1; j < views.length; j += 1) {
+      const wrap = (j - i === views.length - 1);
+      if (j - i > 1 && !wrap && sim(i, j) > 0.995) warnings.push({ type: "duplicate", i, j });
+    }
+    // a neighbour pair far less similar than the rest: wrong order / moved
+    if (views.length >= 4 && med > 0.45 && adjacent[i] < med - 0.28) {
+      warnings.push({ type: "order", i, j: (i + 1) % views.length, sim: +adjacent[i].toFixed(2), med: +med.toFixed(2) });
+    }
+  }
+  return { warnings, adjacent: adjacent.map((v) => +v.toFixed(3)) };
+}
+
+/* Mesh simplification by vertex clustering (the meshoptimizer goal from
+   KNOWLEDGE.md — fewer triangles for tablet rendering/GLB size without
+   losing silhouette — implemented from scratch, no code copied). Vertices
+   merge only inside the same atlas cell, so per-face UVs never smear across
+   photos. Cell size grows until the triangle target is met or the error
+   budget (max cluster radius, fraction of model size) would be exceeded;
+   if it cannot help, the mesh comes back unchanged. */
+export function simplifyMesh(mesh, opts = {}) {
+  const target = opts.targetTris || 55000;
+  const tris = mesh.indices.length / 3;
+  if (tris <= target) return mesh;
+  const P = mesh.positions; const U = mesh.uvs; const I = mesh.indices;
+  let mn = [1e9, 1e9, 1e9]; let mx = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < P.length; i += 3) for (let a = 0; a < 3; a += 1) {
+    if (P[i + a] < mn[a]) mn[a] = P[i + a];
+    if (P[i + a] > mx[a]) mx[a] = P[i + a];
+  }
+  const size = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2], 1e-6);
+  const cols = opts.atlasCols || 4;
+  const rows = opts.atlasRows || Math.max(1, Math.round(cols / 2));
+  const maxCell = size * (opts.maxError === undefined ? 0.025 : opts.maxError);
+  let best = null;
+  for (let cell = size / 160; cell <= maxCell; cell *= 1.45) {
+    const clusters = new Map();
+    const remap = new Int32Array(P.length / 3);
+    const pos = []; const nor = []; const uv = []; const cnt = [];
+    for (let i = 0; i < P.length / 3; i += 1) {
+      const cx = Math.floor((P[i * 3] - mn[0]) / cell);
+      const cy = Math.floor((P[i * 3 + 1] - mn[1]) / cell);
+      const cz = Math.floor((P[i * 3 + 2] - mn[2]) / cell);
+      let cellKey = 0;
+      if (U) {
+        const cu = Math.min(cols - 1, Math.max(0, Math.floor(U[i * 2] * cols)));
+        const cv = Math.min(rows - 1, Math.max(0, Math.floor((1 - U[i * 2 + 1]) * rows)));
+        cellKey = cv * cols + cu;
+      }
+      const key = ((cx * 1024 + cy) * 1024 + cz) * 64 + cellKey;
+      let id = clusters.get(key);
+      if (id === undefined) {
+        id = pos.length / 3;
+        clusters.set(key, id);
+        pos.push(0, 0, 0); nor.push(0, 0, 0); uv.push(0, 0); cnt.push(0);
+      }
+      remap[i] = id;
+      pos[id * 3] += P[i * 3]; pos[id * 3 + 1] += P[i * 3 + 1]; pos[id * 3 + 2] += P[i * 3 + 2];
+      if (mesh.normals) { nor[id * 3] += mesh.normals[i * 3]; nor[id * 3 + 1] += mesh.normals[i * 3 + 1]; nor[id * 3 + 2] += mesh.normals[i * 3 + 2]; }
+      if (U) { uv[id * 2] += U[i * 2]; uv[id * 2 + 1] += U[i * 2 + 1]; }
+      cnt[id] += 1;
+    }
+    for (let id = 0; id < cnt.length; id += 1) {
+      const c = cnt[id] || 1;
+      pos[id * 3] /= c; pos[id * 3 + 1] /= c; pos[id * 3 + 2] /= c;
+      const l = Math.hypot(nor[id * 3], nor[id * 3 + 1], nor[id * 3 + 2]) || 1;
+      nor[id * 3] /= l; nor[id * 3 + 1] /= l; nor[id * 3 + 2] /= l;
+      uv[id * 2] /= c; uv[id * 2 + 1] /= c;
+    }
+    const idx = [];
+    const seen = new Set();
+    for (let t = 0; t < I.length; t += 3) {
+      const a = remap[I[t]]; const b = remap[I[t + 1]]; const c = remap[I[t + 2]];
+      if (a === b || b === c || a === c) continue;
+      const key = [a, b, c].sort((x, y) => x - y).join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      idx.push(a, b, c);
+    }
+    best = {
+      positions: new Float32Array(pos),
+      normals: mesh.normals ? new Float32Array(nor) : undefined,
+      uvs: U ? new Float32Array(uv) : undefined,
+      indices: new Uint32Array(idx),
+      simplifiedFrom: tris,
+      cellSize: cell,
+    };
+    if (idx.length / 3 <= target) break;
+  }
+  return best && best.indices.length < I.length ? best : mesh;
 }
 
 /* A photo taken from above says nothing about the wall, only about the opening.

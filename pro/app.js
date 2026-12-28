@@ -614,7 +614,7 @@ function personGeometry(m, rows) {
   // back half is its mirrored blur, so the two sides of the body always match.
   const pushV = (x, y, z, nx, ny, nz, row, u) => {
     P.push(x, y, z); N.push(nx, ny, nz);
-    U.push(u === undefined ? 0.25 : u, (row + 0.5) / 8);
+    U.push(u === undefined ? 0.25 : u, 1 - (row + 0.5) / 8);
     return P.length / 3 - 1;
   };
   const quad = (a, b, c, d) => I.push(a, b, c, a, c, d);
@@ -874,6 +874,32 @@ function personPalette(c) {
 // back half is the same band mirrored, blurred and lifted so no cut line shows where
 // the two halves meet. Background never gets in: every pixel outside the silhouette
 // is replaced by that row's own colour before the band is drawn.
+// The photo, not a band per part: left half is the figure's own pixels, right
+// half the same mirrored, so the body wears the clothes it was photographed in.
+function personPhotoAtlas(p) {
+  const W = 1024; const HH = 1024;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = HH;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#b8b2aa"; g.fillRect(0, 0, W, HH);
+  const m = p.m; const w = p.w; const h = p.h;
+  let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (!m[y * w + x]) continue;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < x0 || y1 < y0) return cv;
+  const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+  const half = W / 2;
+  g.drawImage(p.canvas, x0, y0, bw, bh, 0, 0, half, HH);
+  g.save(); g.translate(W, 0); g.scale(-1, 1);
+  g.drawImage(p.canvas, x0, y0, bw, bh, 0, 0, half, HH);
+  g.restore();
+  return cv;
+}
 function personAtlas(p) {
   const RH = 64; const ROWS = 8; const FW = 512; const W = FW * 2;
   const cv = document.createElement("canvas");
@@ -1296,15 +1322,16 @@ async function run(file) {
     let texCanvas = img.canvas;
     const pm0 = { m: mask, w: d.width, h: d.height };
     const picked = typeChoice();
-    if (picked === "person" || (picked === "auto" && looksLikePerson(pm0))) {
+    if ((picked === "person" || (picked === "auto" && looksLikePerson(pm0))) && !window.__personSolid) {
       const mc = document.createElement("canvas");
       mc.width = d.width; mc.height = d.height;
       mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
       const meas = personMeasure({ m: mask, w: d.width, h: d.height }, 160);
       if (meas) {
+        meas.proj = false; // photo projection stays available; the banded atlas reads better today
         const pm = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
         pm.person = true;
-        pm.palette = personAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
+        pm.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
         mesh = pm;
         texCanvas = pm.palette;
         window.__m360 = {

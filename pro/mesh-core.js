@@ -469,6 +469,9 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05
 // laplace(h) = -4 inside it, so a disc becomes a dome and a thin part stays thin,
 // the rim is smoothed, and the rim's texture is pulled inward so the sides do not
 // smear the outline pixels. That is a symmetric solid, not a relief.
+// UVs are ALWAYS two-panel: front u in [0, 0.5], back u in [0.5, 1] with the
+// back vertices duplicated - the texture must be a front|back two-panel image
+// for every call, human or not. `detail` is a fraction of `thickness`.
 function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detail = 0.12, human = false, flat = false) {
   if (human) thickness *= 0.82; // bodies are flatter than they are wide
   const aspect = dw / dh;
@@ -538,18 +541,27 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
   if (flat) {
     // a box is not a cushion: flat front and back faces, a straight wall, sharp
     // edges. thickness is the depth as a fraction of the object's own width.
+    // (merged from live gh-pages v107 external work)
     const t = Math.max(0.01, thickness) * (dw / dh) * 0.5;
     for (let i = 0; i < n; i += 1) if (inside[i]) half[i] = t;
   } else {
     for (let i = 0; i < n; i += 1) if (inside[i]) half[i] = Math.sqrt(Math.max(0, h[i])) * cell * thickness;
   }
 
-  // fine surface detail from the depth map (high-pass only, so it cannot distort the volume)
+  // Fine surface detail from the depth map (high-pass only, so it cannot distort
+  // the volume). `detail` is a fraction of the shell thickness, not an absolute
+  // world size: detail=0.12 on a thin shell must not raise head-sized lumps.
+  // The depth is bilateral-smoothed first (range kernel on depth itself, the
+  // only guide available here) so noise inside a surface melts while a real
+  // depth step (arm against torso, cup against table) stays a step - and the
+  // bump is then damped near such steps and soft-capped by the local half
+  // thickness, so detail can never outgrow the part it sits on.
   const bump = new Float32Array(n);
+  let depthF = null;
   if (depth && !flat) {
-    const f = new Float32Array(n);
+    let f = new Float32Array(n);
     for (let y = 0; y < H; y += 1)
-      for (let x = 0; x < W; x += 1) f[y * W + x] = sampleField(depth, dw, dh, x / NX, y / NY, 255);
+      for (let x = 0; x < W; x += 1) f[y * W + x] = clamp(sampleField(depth, dw, dh, x / NX, y / NY, 255), 0, 1);
     // fill outside with the nearest inside value so the background does not leak into the edge
     const known = Uint8Array.from(inside);
     for (let pass = 0; pass < 12; pass += 1) {
@@ -561,8 +573,51 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
       }
       for (let k = 0; k < add.length; k += 2) { f[add[k]] = f[add[k + 1]]; known[add[k]] = 1; }
     }
+    // edge-aware smoothing: neighbours far in depth barely count
+    const sigmaR = 0.07;
+    for (let pass = 0; pass < 3; pass += 1) {
+      const g = new Float32Array(n);
+      for (let y = 0; y < H; y += 1) {
+        for (let x = 0; x < W; x += 1) {
+          const i = y * W + x;
+          let sum = 0;
+          let wsum = 0;
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+              const j = ny * W + nx;
+              const dd = f[j] - f[i];
+              const wgt = (dx && dy ? 0.5 : 1) * Math.exp(-(dd * dd) / (2 * sigmaR * sigmaR));
+              sum += f[j] * wgt;
+              wsum += wgt;
+            }
+          }
+          g[i] = wsum ? sum / wsum : f[i];
+        }
+      }
+      f = g;
+    }
+    depthF = f;
     const low = blur(Float32Array.from(f), W, H, 10);
-    for (let i = 0; i < n; i += 1) if (inside[i]) bump[i] = (f[i] - low[i]) * detail;
+    const amp = detail * clamp(thickness, 0.05, 1.2);
+    for (let y = 1; y < NY; y += 1) {
+      for (let x = 1; x < NX; x += 1) {
+        const i = y * W + x;
+        if (!inside[i]) continue;
+        // steepest local depth step: damp the bump across discontinuities so a
+        // jump becomes a clean edge in the shell, not a stretched rubber wall
+        const grad = Math.max(
+          Math.abs(f[i] - f[i - 1]), Math.abs(f[i] - f[i + 1]),
+          Math.abs(f[i] - f[i - W]), Math.abs(f[i] - f[i + W])
+        );
+        const damp = 1 / (1 + (grad / 0.06) * (grad / 0.06));
+        const raw = (f[i] - low[i]) * amp * damp;
+        const cap = 0.4 * half[i] + 0.0015;
+        bump[i] = cap * Math.tanh(raw / cap);
+      }
+    }
   }
 
   // front triangles: a cell with 4 corners gives two, with 3 corners gives one (less staircase)
@@ -599,6 +654,23 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
     tris = next;
   }
 
+  // Triangles spanning a sharp depth jump get their detail flattened toward
+  // zero (attenuated, not cut: cutting would open holes in the closed shell).
+  // A vertex shared by several such triangles takes the strongest damping.
+  if (depthF) {
+    const dampV = new Float32Array(n).fill(1);
+    for (const t of tris) {
+      const d0 = depthF[t[0]];
+      const d1 = depthF[t[1]];
+      const d2 = depthF[t[2]];
+      const range = Math.max(d0, d1, d2) - Math.min(d0, d1, d2);
+      if (range <= 0.15) continue;
+      const factor = Math.max(0.1, 0.15 / range);
+      for (const i of t) if (factor < dampV[i]) dampV[i] = factor;
+    }
+    for (let i = 0; i < n; i += 1) bump[i] *= dampV[i];
+  }
+
   // smooth the outline
   const px = new Float32Array(n), py = new Float32Array(n);
   for (let i = 0; i < n; i += 1) { px[i] = i % W; py[i] = Math.floor(i / W); }
@@ -631,6 +703,11 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
     for (const j of nb) { sx += px[j]; sy += py[j]; }
     const ix = sx / nb.length - px[i], iy = sy / nb.length - py[i];
     tu[i] = px[i] + ix * 2; tv[i] = py[i] + iy * 2;
+  }
+  // the inward pull must never push a uv outside its texture panel
+  for (let i = 0; i < n; i += 1) {
+    tu[i] = clamp(tu[i], 0, NX);
+    tv[i] = clamp(tv[i], 0, NY);
   }
 
   const positions = [], uvs = [], indices = [];
@@ -683,10 +760,14 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
     normals[i] /= l; normals[i + 1] /= l; normals[i + 2] /= l;
   }
   const nrm = Array.from(normals);
-  if (human) {
-    // two-panel texture: left half = front, right half = back. Rim vertices are duplicated
-    // for the back (same position and normal) so no triangle stretches across the panels.
-    for (let i = 0; i < uvs.length; i += 2) uvs[i] *= 0.5;
+  {
+    // Two-panel texture, always (not only for people): left half u in [0, 0.5]
+    // = front photo, right half u in [0.5, 1] = back panel. The caller must
+    // supply a two-panel texture for every solid. Back vertices are duplicated
+    // (same position and normal, rim included) so no triangle ever stretches
+    // across the panel seam; front triangles are the first half of `indices`,
+    // back triangles the second half.
+    for (let i = 0; i < uvs.length; i += 2) uvs[i] = clamp(uvs[i], 0, 1) * 0.5;
     const copy = new Map();
     for (let k = indices.length / 2; k < indices.length; k += 1) {
       const i = indices[k];
@@ -694,7 +775,7 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
         copy.set(i, positions.length / 3);
         positions.push(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
         nrm.push(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]);
-        uvs.push(uvs[i * 2] + 0.5, uvs[i * 2 + 1]);
+        uvs.push(uvs[i * 2] + 0.5, clamp(uvs[i * 2 + 1], 0, 1));
       }
       indices[k] = copy.get(i);
     }
