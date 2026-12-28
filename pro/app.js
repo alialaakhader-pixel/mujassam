@@ -1012,7 +1012,15 @@ function personPhotoAtlas(p) {
   if (x1 < x0 || y1 < y0) return cv;
   const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
   const half = W / 2;
-  g.drawImage(p.canvas, x0, y0, bw, bh, 0, 0, half, HH);
+  // The mesh's head is a smaller share of the body than the photo's head plus hair,
+  // so a straight stretch puts the hair across the face. Draw the photo in two bands:
+  // the head band compressed into the top of the atlas, the body below it.
+  {
+    const headFrac = 0.155;               // of the figure, in the photo
+    const destHead = HH * 0.105;          // of the mesh, in the atlas
+    g.drawImage(p.canvas, x0, y0 + bh * headFrac, bw, bh * (1 - headFrac), 0, destHead, half, HH - destHead);
+    g.drawImage(p.canvas, x0, y0, bw, bh * headFrac, 0, 0, half, destHead);
+  }
   // the back is the same cloth seen from behind, not the same photo mirrored: a
   // mirror puts a second face on the back of the head. Blurred and slightly darker,
   // the colours still belong to the object and no feature survives the trip.
