@@ -851,7 +851,37 @@ function personAtlas(p) {
   const bands = [[0.03, 0.11], [0.0, 0.05], [0.18, 0.45], [0.55, 0.90], [0.94, 1.0], [0.12, 0.20], [0.45, 0.62], [0.62, 0.80]];
   const Hpx = y1 - y0 + 1;
   const bw = x1 - x0 + 1;
+  // hair is the darkest cluster at the top of the figure. Averaging that band
+  // instead caught the white margin of a photo card and gave the model a white
+  // helmet, so the hair row is the darkest quarter of the top band, flat.
+  let hairRGB = null;
+  {
+    const ya = Math.max(0, Math.round(y0 + Hpx * 0.0));
+    const yb = Math.min(h - 1, Math.round(y0 + Hpx * 0.07));
+    const lum = [];
+    for (let y = ya; y <= yb; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        if (!m[y * w + x]) continue;
+        const k = (y * w + x) * 4;
+        if (d[k + 3] < 200) continue;
+        lum.push([0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2], d[k], d[k + 1], d[k + 2]]);
+      }
+    }
+    if (lum.length > 60) {
+      lum.sort((a2, b2) => a2[0] - b2[0]);
+      const q = lum.slice(0, Math.max(1, Math.floor(lum.length * 0.25)));
+      let r = 0; let g2 = 0; let b2 = 0;
+      for (const it of q) { r += it[1]; g2 += it[2]; b2 += it[3]; }
+      hairRGB = [Math.round(r / q.length), Math.round(g2 / q.length), Math.round(b2 / q.length)];
+    }
+  }
   bands.forEach((bf, i) => {
+    if (i === 1 && hairRGB) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = "rgb(" + hairRGB[0] + "," + hairRGB[1] + "," + hairRGB[2] + ")";
+      g.fillRect(0, i * RH, W, RH);
+      return;
+    }
     const ya = Math.max(0, Math.round(y0 + Hpx * bf[0]));
     const yb = Math.min(h - 1, Math.round(y0 + Hpx * bf[1]));
     const bh = Math.max(2, yb - ya + 1);
