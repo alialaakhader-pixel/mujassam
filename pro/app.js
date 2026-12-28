@@ -1316,6 +1316,39 @@ async function run(file) {
         };
       }
     }
+    // a cup is turned, not inflated: revolve the silhouette's own half-width at
+    // every row. The texture is cropped to the object so the wrap lines up.
+    if (!mesh && picked === "cup") {
+      try {
+        const BUILD2 = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
+        const m3 = await import("./m360.js?v=" + BUILD2);
+        const g = m3.latheBody({ m: mask, w: d.width, h: d.height }, { segments: 96, extent: 1 });
+        if (g && g.indices && g.indices.length > 300) {
+          let x0 = d.width; let x1 = -1; let y0 = d.height; let y1 = -1;
+          for (let y = 0; y < d.height; y += 1) {
+            for (let x = 0; x < d.width; x += 1) {
+              if (!mask[y * d.width + x]) continue;
+              if (x < x0) x0 = x; if (x > x1) x1 = x;
+              if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+          }
+          if (x1 > x0 && y1 > y0) {
+            const cc = document.createElement("canvas");
+            cc.width = x1 - x0 + 1; cc.height = y1 - y0 + 1;
+            const cg = cc.getContext("2d");
+            const mc2 = document.createElement("canvas");
+            mc2.width = d.width; mc2.height = d.height;
+            mc2.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
+            cg.drawImage(mc2, x0, y0, cc.width, cc.height, 0, 0, cc.width, cc.height);
+            mesh = g;
+            texCanvas = cc;
+            window.__m360 = window.__m360 || {};
+            window.__m360.method = "lathe1";
+            window.__m360.tris = g.indices.length / 3;
+          }
+        }
+      } catch (e) { /* fall through to the solid */ }
+    }
     if (!mesh) {
       // one photo of a thing: the same shell, but the back is the front mirrored
       // through the middle, so the object is symmetric instead of a sheet. A photo
