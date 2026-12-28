@@ -1049,7 +1049,9 @@ function cutBackground(canvas, mask, w, h) {
     if (!mask[i]) continue;
     was += 1;
     if (bgm[i]) { removed += 1; continue; }
-    out[i] = 1; kept += 1;
+    // masks in this pipeline are 0/255, and the mesh samples them bilinearly:
+    // 0/1 reads as "all background" and the build comes out empty
+    out[i] = 255; kept += 1;
   }
   window.__bgCut = { was, removed, kept };
   if (was > 200 && kept < was * 0.4) return mask;
