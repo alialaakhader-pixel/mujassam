@@ -1379,7 +1379,7 @@ async function run(file) {
                 U3[i + 1] = 0.04;
               }
             }
-          } else {
+          } else if (!window.__cupPlan) {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
             for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
