@@ -688,7 +688,7 @@ function personFromBase(base, m) {
     P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
     const xn = Math.max(-1, Math.min(1, x / xMax));
     const vv = Math.max(0, Math.min(1, y / H));
-    U[i * 2] = z >= 0 ? 0.25 * (1 + xn) : 0.75 - 0.25 * xn;
+    U[i * 2] = z >= 0 ? 0.125 * (1 + xn) : 0.375 - 0.125 * xn;
     U[i * 2 + 1] = vv;
   }
   // MakeHuman's base stands with its arms out. The photo has them down, and an
@@ -729,7 +729,7 @@ function personFromBase(base, m) {
         const x = Math.cos(a) * rad; const z = Math.sin(a) * rad;
         mP.push(x, y, z);
         const xn = Math.max(-1, Math.min(1, x / (0.55 * H)));
-        mU.push(z >= 0 ? 0.25 * (1 + xn) : 0.75 - 0.25 * xn, Math.max(0, Math.min(1, y / H)));
+        mU.push(0.5 + 0.5 * (sg / segs), Math.max(0, Math.min(1, y / H)));
       }
     }
     for (let r = 0; r < rows; r += 1) {
@@ -1039,8 +1039,7 @@ function personPhotoAtlas(p) {
   const W = 1024; const HH = 1024;
   const cv = document.createElement("canvas");
   cv.width = W; cv.height = HH;
-  const g = cv.getContext("2d");
-  g.fillStyle = "#b8b2aa"; g.fillRect(0, 0, W, HH);
+  const g = cv.getContext("2d", { willReadFrequently: true });
   const m = p.m; const w = p.w; const h = p.h;
   let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
   for (let y = 0; y < h; y += 1) {
@@ -1053,27 +1052,52 @@ function personPhotoAtlas(p) {
   if (x1 < x0 || y1 < y0) return cv;
   const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
   const half = W / 2;
-  // The mesh's head is a smaller share of the body than the photo's head plus hair,
-  // so a straight stretch puts the hair across the face. Draw the photo in two bands:
-  // the head band compressed into the top of the atlas, the body below it.
+
+  // One skin colour for the whole body. Painting the photo across the body is what
+  // made the back read as bare skin and the chest as a stained patch: cloth belongs
+  // to the skirt, skin belongs to the body, and they get separate halves of the atlas.
+  let skin = [200, 170, 150];
+  try {
+    const src = p.canvas.getContext("2d", { willReadFrequently: true })
+      .getImageData(x0, y0, bw, bh).data;
+    const band = [];
+    const yA = Math.floor(bh * 0.03); const yB = Math.floor(bh * 0.13);
+    for (let y = yA; y < yB; y += 2) {
+      for (let x = Math.floor(bw * 0.3); x < Math.floor(bw * 0.7); x += 2) {
+        if (!m[(y + y0) * w + (x + x0)]) continue;
+        const o = (y * bw + x) * 4;
+        const lum = src[o] * 0.3 + src[o + 1] * 0.59 + src[o + 2] * 0.11;
+        band.push([lum, src[o], src[o + 1], src[o + 2]]);
+      }
+    }
+    if (band.length > 40) {
+      band.sort((a, b) => a[0] - b[0]);
+      // the middle of the range is cheek and forehead; the darkest is hair, the
+      // brightest is highlight
+      const lo = Math.floor(band.length * 0.45); const hi = Math.floor(band.length * 0.75);
+      let r = 0; let gg = 0; let bb = 0; let n = 0;
+      for (let i = lo; i < hi; i += 1) { r += band[i][1]; gg += band[i][2]; bb += band[i][3]; n += 1; }
+      if (n) skin = [r / n, gg / n, bb / n];
+    }
+  } catch (e) { /* keep the fallback tone */ }
+  g.fillStyle = `rgb(${Math.round(skin[0])},${Math.round(skin[1])},${Math.round(skin[2])})`;
+  g.fillRect(0, 0, W, HH);
+
+  // Left half: the body. Only the head band carries photo pixels, because that is
+  // the only part of the body the photo actually describes.
   {
     const headFrac = 0.155;               // of the figure, in the photo
     const destHead = HH * 0.150;          // of the mesh, in the atlas
     const hairFrac = 0.58;                // of the photo's head band
     const hairDest = destHead * 0.62;
-    g.drawImage(p.canvas, x0, y0 + bh * headFrac, bw, bh * (1 - headFrac), 0, destHead, half, HH - destHead);
     g.drawImage(p.canvas, x0, y0, bw, bh * headFrac * hairFrac, 0, 0, half, hairDest);
     g.drawImage(p.canvas, x0, y0 + bh * headFrac * hairFrac, bw, bh * headFrac * (1 - hairFrac), 0, hairDest, half, destHead - hairDest);
   }
-  // the back is the same cloth seen from behind, not the same photo mirrored: a
-  // mirror puts a second face on the back of the head. Blurred and slightly darker,
-  // the colours still belong to the object and no feature survives the trip.
-  g.save();
-  g.translate(W, 0); g.scale(-1, 1);
-  try { g.filter = "blur(22px) brightness(0.88)"; } catch (e) { /* older canvas */ }
-  g.drawImage(p.canvas, x0, y0, bw, bh, 0, 0, half, HH);
-  try { g.filter = "none"; } catch (e) { /* older canvas */ }
-  g.restore();
+  // Right half: the dress, as cloth, wrapped around the skirt.
+  {
+    const top = y0 + bh * 0.05; const bot = y0 + bh * 0.63;
+    g.drawImage(p.canvas, x0, top, bw, bot - top, half, HH * 0.36, half, HH * 0.64);
+  }
   return cv;
 }
 // Outside the silhouette the photo is still backdrop, and any face that samples
