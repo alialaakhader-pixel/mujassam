@@ -464,4 +464,191 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05
 }
 
 
-export { clamp, blur, depthMask, sampleField, buildMesh };
+/* ---------- full solid: inflate the silhouette, watertight, front + back ---------- */
+// From the earlier build of this project: the silhouette is inflated by solving
+// laplace(h) = -4 inside it, so a disc becomes a dome and a thin part stays thin,
+// the rim is smoothed, and the rim's texture is pulled inward so the sides do not
+// smear the outline pixels. That is a symmetric solid, not a relief.
+function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detail = 0.12, human = false) {
+  if (human) thickness *= 0.82; // bodies are flatter than they are wide
+  const aspect = dw / dh;
+  const NX = Math.max(8, Math.round(aspect >= 1 ? segments : segments * aspect));
+  const NY = Math.max(8, Math.round(aspect >= 1 ? segments / aspect : segments));
+  const W = NX + 1, H = NY + 1, n = W * H;
+  const inside = new Uint8Array(n);
+  for (let y = 1; y < NY; y += 1)
+    for (let x = 1; x < NX; x += 1)
+      inside[y * W + x] = sampleField(mask, dw, dh, x / NX, y / NY, 255) > 0.5 ? 1 : 0;
+
+  // Poisson inflation (laplacian h = -4): a disc becomes a true sphere, thin parts stay thin
+  const h = new Float32Array(n);
+  const omega = 2 / (1 + Math.sin(Math.PI / Math.max(W, H)));
+  for (let it = 0; it < 400; it += 1)
+    for (let i = W; i < n - W; i += 1)
+      if (inside[i]) h[i] += omega * ((h[i - 1] + h[i + 1] + h[i - W] + h[i + W] + 4) / 4 - h[i]);
+
+  // grid spacing in world units (model height is 1)
+  const cell = 1 / NY;
+  const half = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) if (inside[i]) half[i] = Math.sqrt(Math.max(0, h[i])) * cell * thickness;
+
+  // fine surface detail from the depth map (high-pass only, so it cannot distort the volume)
+  const bump = new Float32Array(n);
+  if (depth) {
+    const f = new Float32Array(n);
+    for (let y = 0; y < H; y += 1)
+      for (let x = 0; x < W; x += 1) f[y * W + x] = sampleField(depth, dw, dh, x / NX, y / NY, 255);
+    // fill outside with the nearest inside value so the background does not leak into the edge
+    const known = Uint8Array.from(inside);
+    for (let pass = 0; pass < 12; pass += 1) {
+      const add = [];
+      for (let i = W; i < n - W; i += 1) {
+        if (known[i]) continue;
+        const j = known[i - 1] ? i - 1 : known[i + 1] ? i + 1 : known[i - W] ? i - W : known[i + W] ? i + W : -1;
+        if (j >= 0) add.push(i, j);
+      }
+      for (let k = 0; k < add.length; k += 2) { f[add[k]] = f[add[k + 1]]; known[add[k]] = 1; }
+    }
+    const low = blur(Float32Array.from(f), W, H, 10);
+    for (let i = 0; i < n; i += 1) if (inside[i]) bump[i] = (f[i] - low[i]) * detail;
+  }
+
+  // front triangles: a cell with 4 corners gives two, with 3 corners gives one (less staircase)
+  let tris = [];
+  for (let y = 0; y < NY; y += 1) {
+    for (let x = 0; x < NX; x += 1) {
+      const a = y * W + x, b = a + 1, c = a + W, d = c + 1;
+      const count = inside[a] + inside[b] + inside[c] + inside[d];
+      if (count === 4) tris.push([a, b, c], [b, d, c]);
+      else if (count === 3) {
+        if (!inside[a]) tris.push([b, d, c]);
+        else if (!inside[b]) tris.push([a, d, c]);
+        else if (!inside[c]) tris.push([a, b, d]);
+        else tris.push([a, b, c]);
+      }
+    }
+  }
+  // rim vertices are shared by front and back; a triangle made only of rim vertices has no volume
+  let rimEdges, rim;
+  for (;;) {
+    const edges = new Map();
+    for (const t of tris)
+      for (let e = 0; e < 3; e += 1) {
+        const u = t[e], v = t[(e + 1) % 3];
+        const k = u < v ? u * n + v : v * n + u;
+        const got = edges.get(k);
+        if (got) got[2] += 1; else edges.set(k, [u, v, 1]);
+      }
+    rimEdges = [...edges.values()].filter((e) => e[2] === 1);
+    rim = new Uint8Array(n);
+    for (const [u, v] of rimEdges) { rim[u] = 1; rim[v] = 1; }
+    const next = tris.filter((t) => !(rim[t[0]] && rim[t[1]] && rim[t[2]]));
+    if (next.length === tris.length) break;
+    tris = next;
+  }
+
+  // smooth the outline
+  const px = new Float32Array(n), py = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) { px[i] = i % W; py[i] = Math.floor(i / W); }
+  const links = new Map();
+  for (const [u, v] of rimEdges) {
+    if (!links.has(u)) links.set(u, []);
+    if (!links.has(v)) links.set(v, []);
+    links.get(u).push(v); links.get(v).push(u);
+  }
+  for (let it = 0; it < 6; it += 1) {
+    const moved = [];
+    for (const [i, nb] of links) {
+      let sx = 0, sy = 0;
+      for (const j of nb) { sx += px[j]; sy += py[j]; }
+      moved.push([i, (px[i] + sx / nb.length) / 2, (py[i] + sy / nb.length) / 2]);
+    }
+    for (const [i, x, y] of moved) { px[i] = x; py[i] = y; }
+  }
+
+  // texture coordinates of the rim are pulled inward, so the sides do not smear the edge pixels
+  const tu = Float32Array.from(px), tv = Float32Array.from(py);
+  const near = new Map();
+  for (const t of tris)
+    for (const i of t) {
+      if (!rim[i]) continue;
+      for (const j of t) if (!rim[j]) { if (!near.has(i)) near.set(i, []); near.get(i).push(j); }
+    }
+  for (const [i, nb] of near) {
+    let sx = 0, sy = 0;
+    for (const j of nb) { sx += px[j]; sy += py[j]; }
+    const ix = sx / nb.length - px[i], iy = sy / nb.length - py[i];
+    tu[i] = px[i] + ix * 2; tv[i] = py[i] + iy * 2;
+  }
+
+  const positions = [], uvs = [], indices = [];
+  const front = new Int32Array(n).fill(-1), back = new Int32Array(n).fill(-1);
+  const vertex = (i, side) => {
+    const map = rim[i] ? front : side > 0 ? front : back;
+    if (map[i] < 0) {
+      map[i] = positions.length / 3;
+      const u = px[i] / NX, v = py[i] / NY;
+      // detail fades out at the rim so front and back never cross
+      const z = rim[i] ? 0 : side * Math.max(half[i] * 0.35, half[i] + bump[i] * Math.min(1, half[i] * 12) * (side > 0 ? 1 : 0.35));
+      positions.push((u - 0.5) * aspect, v - 0.5, z);
+      uvs.push(tu[i] / NX, tv[i] / NY);
+    }
+    return map[i];
+  };
+  for (const [a, b, c] of tris) indices.push(vertex(a, 1), vertex(b, 1), vertex(c, 1));
+  for (const [a, b, c] of tris) indices.push(vertex(a, -1), vertex(c, -1), vertex(b, -1));
+
+  // Taubin smoothing: removes the pixel steps without shrinking the model
+  const nv = positions.length / 3;
+  const around = Array.from({ length: nv }, () => new Set());
+  for (let t = 0; t < indices.length; t += 3)
+    for (let e = 0; e < 3; e += 1) {
+      const u = indices[t + e], v = indices[t + ((e + 1) % 3)];
+      around[u].add(v); around[v].add(u);
+    }
+  for (let it = 0; it < 16; it += 1) {
+    const f = it % 2 ? -0.53 : 0.5;
+    const old = positions.slice();
+    for (let i = 0; i < nv; i += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        let sum = 0;
+        for (const j of around[i]) sum += old[j * 3 + c];
+        if (around[i].size) positions[i * 3 + c] += (sum / around[i].size - old[i * 3 + c]) * f;
+      }
+    }
+  }
+
+  const normals = new Float32Array(positions.length);
+  for (let t = 0; t < indices.length; t += 3) {
+    const ia = indices[t] * 3, ib = indices[t + 1] * 3, ic = indices[t + 2] * 3;
+    const ax = positions[ib] - positions[ia], ay = positions[ib + 1] - positions[ia + 1], az = positions[ib + 2] - positions[ia + 2];
+    const bx = positions[ic] - positions[ia], by = positions[ic + 1] - positions[ia + 1], bz = positions[ic + 2] - positions[ia + 2];
+    const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    for (const i of [ia, ib, ic]) { normals[i] += nx; normals[i + 1] += ny; normals[i + 2] += nz; }
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    normals[i] /= l; normals[i + 1] /= l; normals[i + 2] /= l;
+  }
+  const nrm = Array.from(normals);
+  if (human) {
+    // two-panel texture: left half = front, right half = back. Rim vertices are duplicated
+    // for the back (same position and normal) so no triangle stretches across the panels.
+    for (let i = 0; i < uvs.length; i += 2) uvs[i] *= 0.5;
+    const copy = new Map();
+    for (let k = indices.length / 2; k < indices.length; k += 1) {
+      const i = indices[k];
+      if (!copy.has(i)) {
+        copy.set(i, positions.length / 3);
+        positions.push(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+        nrm.push(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]);
+        uvs.push(uvs[i * 2] + 0.5, uvs[i * 2 + 1]);
+      }
+      indices[k] = copy.get(i);
+    }
+  }
+  return { positions: new Float32Array(positions), normals: new Float32Array(nrm), uvs: new Float32Array(uvs), indices: new Uint32Array(indices) };
+}
+
+
+export { clamp, blur, depthMask, sampleField, buildMesh, buildSolid };

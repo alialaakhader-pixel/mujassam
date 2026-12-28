@@ -268,7 +268,9 @@ function buildInWorker(args) {
       const { coreUrl, payload } = e.data;
       const core = await import(coreUrl);
       try {
-        const mesh = core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments, payload.bevel, payload.frameBevel, payload.mirror);
+        const mesh = payload.solid
+          ? core.buildSolid(payload.depth, payload.dw, payload.dh, payload.mask, payload.segments, payload.thickness, payload.detail, false)
+          : core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments, payload.bevel, payload.frameBevel, payload.mirror);
         self.postMessage({ ok: true, mesh }, [mesh.positions.buffer, mesh.normals.buffer, mesh.uvs.buffer, mesh.indices.buffer]);
       } catch (err) {
         self.postMessage({ ok: false, error: String(err && err.message || err) });
@@ -1208,20 +1210,19 @@ async function run(file) {
       // through the middle, so the object is symmetric instead of a sheet. A photo
       // says nothing about depth, so the thickness is a mid estimate from the
       // silhouette's own width, and the page says so.
-      mesh = await buildInWorker({
-        depth: shape, dw: d.width, dh: d.height, mask,
-        strength: cfg.strength, smooth: cfg.smooth, segments: cfg.segments,
-        bevel: cfg.bevel, frameBevel: cfg.frameBevel,
-        mirror: true,
-      });
       const dp = depthFor(mask, d.width, d.height);
       const fixed = TYPE_DEPTH[picked];
       const ratio = fixed === null || fixed === undefined ? dp.ratio : fixed;
       window.__depthKind = fixed === null || fixed === undefined ? dp.kind : picked;
-      mesh = shapeDepth(mesh, ratio);
-      if (window.__m360) window.__m360.method = "mirror";
+      // an inflated silhouette: a dome in the middle, thin where the object is thin,
+      // a smoothed rim, and sides textured from just inside the outline
+      mesh = await buildInWorker({
+        depth: shape, dw: d.width, dh: d.height, mask,
+        segments: cfg.segments, solid: true,
+        thickness: ratio, detail: 0.12,
+      });
       window.__m360 = window.__m360 || {};
-      window.__m360.method = "mirror";
+      window.__m360.method = "solid";
       window.__m360.depthKind = window.__depthKind;
       window.__m360.tris = mesh.indices.length / 3;
     }
