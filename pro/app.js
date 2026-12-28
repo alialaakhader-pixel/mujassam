@@ -684,11 +684,12 @@ function personGeometry(m, rows) {
     { y: H - 0.018 * H, rx: hr * 0.72, rz: hr * 0.78 },
     { y: H, rx: hr * 0.18, rz: hr * 0.2 },
   ], 14, rows.skin, true, true);
-  // hair: a slightly larger shell over the top of the head
+  // hair: a shell over the top of the head. Its crown has to be wider than the
+  // head's own crown, or the skull pokes through and the model wears a light cap.
   loft([
-    { y: chinY + 0.062 * H, rx: hr * 1.02, rz: hr * 1.04 },
-    { y: H - 0.016 * H, rx: hr * 0.74, rz: hr * 0.80 },
-    { y: H + 0.004 * H, rx: hr * 0.16, rz: hr * 0.18 },
+    { y: chinY + 0.045 * H, rx: hr * 1.05, rz: hr * 1.07 },
+    { y: H - 0.020 * H, rx: hr * 0.92, rz: hr * 0.96 },
+    { y: H + 0.008 * H, rx: hr * 0.34, rz: hr * 0.36 },
   ], 14, rows.hair, true, false);
   // arms, held a little away from the body
   for (const sgn of [-1, 1]) {
