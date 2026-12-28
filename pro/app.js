@@ -1112,7 +1112,8 @@ function personPhotoAtlas(p) {
       band.sort((a, b) => a[0] - b[0]);
       // the middle of the range is cheek and forehead; the darkest is hair, the
       // brightest is highlight
-      const lo = Math.floor(band.length * 0.45); const hi = Math.floor(band.length * 0.75);
+      // the face is the light cluster in the head band; the dark cluster is hair
+      const lo = Math.floor(band.length * 0.72); const hi = Math.floor(band.length * 0.93);
       let r = 0; let gg = 0; let bb = 0; let n = 0;
       for (let i = lo; i < hi; i += 1) { r += band[i][1]; gg += band[i][2]; bb += band[i][3]; n += 1; }
       if (n) skin = [r / n, gg / n, bb / n];
@@ -1125,8 +1126,8 @@ function personPhotoAtlas(p) {
   // the only part of the body the photo actually describes.
   {
     const headFrac = 0.155;               // of the figure, in the photo
-    const destHead = HH * 0.150;          // of the mesh, in the atlas
-    const hairFrac = 0.58;                // of the photo's head band
+    const destHead = HH * 0.175;          // of the mesh, in the atlas
+    const hairFrac = 0.50;                // of the photo's head band
     const hairDest = destHead * 0.62;
     // the head crop keeps the photo's own alpha, so the background around the head
     // never paints over the skin and turns the face into a white mask
