@@ -1464,7 +1464,8 @@ async function run(file) {
             };
           }
         } catch (e) { window.__baseErr = String(e && e.message || e); }
-        const pm = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
+        const pm = mesh ? null : personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
+        if (pm) {
         pm.person = true;
         pm.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
         mesh = pm;
@@ -1476,6 +1477,7 @@ async function run(file) {
           tris: pm.indices.length / 3,
           personDims: [meas.shoulderW, meas.hipW, meas.waistW, meas.headW].map((v) => +v.toFixed(2)),
         };
+        }
       }
     }
     // a cup is turned, not inflated: revolve the silhouette's own half-width at
