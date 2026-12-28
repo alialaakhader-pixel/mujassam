@@ -1555,6 +1555,7 @@ async function run(file) {
             } catch (e) { /* debug only */ }
             mesh = pmb;
             texCanvas = pmb.palette;
+            window.__smartInput = { canvas: mc, mask, w: d.width, h: d.height, H: meas.H };
             window.__m360 = {
               build: (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0",
               photos: 1,
@@ -3648,4 +3649,45 @@ if ("serviceWorker" in navigator) {
     reloading = true;
     window.location.reload();
   });
+}
+
+
+// The optional smart model: TripoSR on WebGPU. Imported only when the button is
+// pressed, so the fast on-device path never pays for it.
+{
+  const btn = document.getElementById("smartBtn");
+  const note = document.getElementById("smartNote");
+  const setNote = (html) => { if (note) { note.hidden = false; note.innerHTML = html; } };
+  if (btn) {
+    btn.addEventListener("click", async () => {
+      const inp = window.__smartInput;
+      if (!inp) { setNote("ارفع صورة «شخص» الأول."); return; }
+      if (!navigator.gpu) { setNote("الموديل الذكي محتاج WebGPU: كروم على الكمبيوتر. على الموبايل استخدم «واقعي»."); return; }
+      btn.disabled = true;
+      setNote("بنحمّل الموديل أول مرة…");
+      try {
+        const BUILD = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
+        const T = await import("./triposr.js?v=" + BUILD);
+        const t0 = performance.now();
+        const mesh = await T.smartPerson(inp, inp.H, (st) => {
+          if (st.stage === "download") {
+            const mb = Math.round(st.mb || 0); const tot = Math.round(st.totalMb || 485);
+            setNote(`بنزّل الموديل ${mb} من ${tot} ميجا — التحميل مرة واحدة وبعدها محفوظ.`);
+          } else if (st.stage === "triplane") setNote("بنقرا الصورة…");
+          else if (st.stage === "surface") setNote(`بنبني السطح ${Math.round((st.frac || 0) * 100)}٪`);
+          else if (st.stage === "mesh") setNote("بنطلّع الشبكة…");
+        });
+        mesh.palette = personPhotoAtlas({ m: inp.mask, w: inp.w, h: inp.h, canvas: inp.canvas });
+        setModel(mesh, mesh.palette, {
+          tris: mesh.tris, bytes: mesh.tris * 36, ms: performance.now() - t0, mode: "TripoSR",
+        }, null);
+        window.__m360 = Object.assign({}, window.__m360, { method: "triposr", tris: mesh.tris });
+        setNote("خلص.");
+      } catch (e) {
+        setNote("الموديل الذكي ما اشتغلش: " + String((e && e.message) || e));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
 }
