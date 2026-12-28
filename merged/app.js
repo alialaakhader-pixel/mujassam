@@ -614,7 +614,7 @@ function personGeometry(m, rows) {
   // back half is its mirrored blur, so the two sides of the body always match.
   const pushV = (x, y, z, nx, ny, nz, row, u) => {
     P.push(x, y, z); N.push(nx, ny, nz);
-    U.push(u === undefined ? 0.25 : u, (row + 0.5) / 8);
+    U.push(u === undefined ? 0.25 : u, 1 - (row + 0.5) / 8);
     return P.length / 3 - 1;
   };
   const quad = (a, b, c, d) => I.push(a, b, c, a, c, d);
