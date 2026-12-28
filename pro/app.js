@@ -1225,6 +1225,24 @@ async function run(file) {
         mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
         mask = cutBackground(mc, mask, d.width, d.height);
         mask = closeMask(mask, d.width, d.height, Math.max(2, Math.round(d.width * 0.008)));
+        // a shadowed face of the object falls out of the cut and leaves a bite. The
+        // depth map still sees that face as near, so grow the mask into it a few
+        // cells, and no further.
+        try {
+          const dm = depthMask(data, d.width, d.height, cfg.pct);
+          for (let pass = 0; pass < 6; pass += 1) {
+            const prev = Uint8Array.from(mask);
+            let added = 0;
+            for (let y = 1; y < d.height - 1; y += 1) {
+              for (let x = 1; x < d.width - 1; x += 1) {
+                const i = y * d.width + x;
+                if (prev[i] || !dm[i]) continue;
+                if (prev[i - 1] || prev[i + 1] || prev[i - d.width] || prev[i + d.width]) { mask[i] = 255; added += 1; }
+              }
+            }
+            if (!added) break;
+          }
+        } catch (e) { /* the depth union is an improvement, not a requirement */ }
       } catch (e) { /* the cut is an improvement, never a blocker */ }
       shape = reliefField(data, mask, d.width, d.height, 0.16);
       let on = 0;
