@@ -721,14 +721,14 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
   const positions = [], uvs = [], indices = [];
   const front = new Int32Array(n).fill(-1), back = new Int32Array(n).fill(-1);
   const vertex = (i, side) => {
-    // an organic shell meets its back on one shared rim at mid depth; a flat kind
-    // keeps a rim per side, so the wall stands straight and the edge stays sharp
-    const map = rim[i] && !flat ? front : side > 0 ? front : back;
+    // the rim is one shared ring at mid depth: the wall is the bevel from each
+    // face down to it. A rim per side left the sides open (a folded card).
+    const map = rim[i] ? front : side > 0 ? front : back;
     if (map[i] < 0) {
       map[i] = positions.length / 3;
       const u = px[i] / NX, v = py[i] / NY;
       // detail fades out at the rim so front and back never cross
-      const z = rim[i] ? (flat ? side * half[i] : 0) : side * Math.max(half[i] * 0.35, half[i] + bump[i] * Math.min(1, half[i] * 12) * (side > 0 ? 1 : 0.35));
+      const z = rim[i] ? 0 : side * Math.max(half[i] * 0.35, half[i] + bump[i] * Math.min(1, half[i] * 12) * (side > 0 ? 1 : 0.35));
       positions.push((u - 0.5) * aspect, v - 0.5, z);
       uvs.push(tu[i] / NX, tv[i] / NY);
     }
