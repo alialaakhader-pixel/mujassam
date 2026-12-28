@@ -680,7 +680,9 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
     if (!links.has(v)) links.set(v, []);
     links.get(u).push(v); links.get(v).push(u);
   }
-  for (let it = 0; it < 6; it += 1) {
+  // six passes round a corner into a pillow. A flat kind is a box: two passes take
+  // the grid's staircase off the edge and leave the corner a corner.
+  for (let it = 0; it < (flat ? 2 : 6); it += 1) {
     const moved = [];
     for (const [i, nb] of links) {
       let sx = 0, sy = 0;
