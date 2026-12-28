@@ -1224,7 +1224,9 @@ async function run(file) {
         mc.width = d.width; mc.height = d.height;
         mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
         mask = cutBackground(mc, mask, d.width, d.height);
-        mask = closeMask(mask, d.width, d.height, Math.max(2, Math.round(d.width * 0.008)));
+        // closing never shrinks a convex shape and only fills what is narrower than
+        // the window, so a wider window bridges a shadow bite without bloat
+        mask = closeMask(mask, d.width, d.height, Math.max(3, Math.round(d.width * 0.025)));
         // a shadowed face of the object falls out of the cut and leaves a bite. The
         // depth map still sees that face as near, so grow the mask into it a few
         // cells, and no further.
