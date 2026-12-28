@@ -482,7 +482,7 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
 
   // a ragged mask edge (soft shadow, a stray pixel) becomes a torn rim with bits
   // floating beside it. Two erosion passes take every spur thinner than two cells.
-  for (let pass = 0; pass < 2; pass += 1) {
+  for (let pass = 0; pass < 3; pass += 1) {
     const prev = Uint8Array.from(inside);
     for (let y = 1; y < NY; y += 1) {
       for (let x = 1; x < NX; x += 1) {
@@ -490,6 +490,38 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
         if (!prev[i]) continue;
         if (!prev[i - 1] || !prev[i + 1] || !prev[i - W] || !prev[i + W]) inside[i] = 0;
       }
+    }
+  }
+
+  // crumbs: a shadow can leave islands of mask floating beside the object. Keep the
+  // largest body and anything at least 2% of it, drop the rest.
+  {
+    const comp = new Int32Array(n).fill(-1);
+    const sizes = [];
+    for (let start = 0; start < n; start += 1) {
+      if (!inside[start] || comp[start] !== -1) continue;
+      const id = sizes.length;
+      let count = 0;
+      const st = [start];
+      comp[start] = id;
+      while (st.length) {
+        const i = st.pop();
+        count += 1;
+        const x = i % W;
+        const y = (i - x) / W;
+        const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
+        for (const j of nb) {
+          if (j < 0 || !inside[j] || comp[j] !== -1) continue;
+          comp[j] = id;
+          st.push(j);
+        }
+      }
+      sizes.push(count);
+    }
+    const biggest = sizes.length ? Math.max(...sizes) : 0;
+    for (let i = 0; i < n; i += 1) {
+      if (!inside[i]) continue;
+      if (sizes[comp[i]] < Math.max(12, biggest * 0.02)) inside[i] = 0;
     }
   }
 
