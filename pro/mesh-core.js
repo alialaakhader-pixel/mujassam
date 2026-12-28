@@ -711,16 +711,24 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
     tu[i] = clamp(tu[i], 0, NX);
     tv[i] = clamp(tv[i], 0, NY);
   }
+  // a box's wall is one colour, not the photo's edge pixels smeared along it.
+  // Every rim vertex takes the same corner of the texture, which the caller has
+  // filled with the object's own edge colour.
+  if (flat) {
+    for (let i = 0; i < n; i += 1) { if (!rim[i]) continue; tu[i] = 1.5; tv[i] = 1.5; }
+  }
 
   const positions = [], uvs = [], indices = [];
   const front = new Int32Array(n).fill(-1), back = new Int32Array(n).fill(-1);
   const vertex = (i, side) => {
-    const map = rim[i] ? front : side > 0 ? front : back;
+    // an organic shell meets its back on one shared rim at mid depth; a flat kind
+    // keeps a rim per side, so the wall stands straight and the edge stays sharp
+    const map = rim[i] && !flat ? front : side > 0 ? front : back;
     if (map[i] < 0) {
       map[i] = positions.length / 3;
       const u = px[i] / NX, v = py[i] / NY;
       // detail fades out at the rim so front and back never cross
-      const z = rim[i] ? 0 : side * Math.max(half[i] * 0.35, half[i] + bump[i] * Math.min(1, half[i] * 12) * (side > 0 ? 1 : 0.35));
+      const z = rim[i] ? (flat ? side * half[i] : 0) : side * Math.max(half[i] * 0.35, half[i] + bump[i] * Math.min(1, half[i] * 12) * (side > 0 ? 1 : 0.35));
       positions.push((u - 0.5) * aspect, v - 0.5, z);
       uvs.push(tu[i] / NX, tv[i] / NY);
     }
