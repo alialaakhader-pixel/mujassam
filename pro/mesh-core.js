@@ -469,7 +469,7 @@ function buildMesh(depth, dw, dh, mask, strength, smooth, segments, bevel = 0.05
 // laplace(h) = -4 inside it, so a disc becomes a dome and a thin part stays thin,
 // the rim is smoothed, and the rim's texture is pulled inward so the sides do not
 // smear the outline pixels. That is a symmetric solid, not a relief.
-function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detail = 0.12, human = false) {
+function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detail = 0.12, human = false, flat = false) {
   if (human) thickness *= 0.82; // bodies are flatter than they are wide
   const aspect = dw / dh;
   const NX = Math.max(8, Math.round(aspect >= 1 ? segments : segments * aspect));
@@ -535,11 +535,18 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
   // grid spacing in world units (model height is 1)
   const cell = 1 / NY;
   const half = new Float32Array(n);
-  for (let i = 0; i < n; i += 1) if (inside[i]) half[i] = Math.sqrt(Math.max(0, h[i])) * cell * thickness;
+  if (flat) {
+    // a box is not a cushion: flat front and back faces, a straight wall, sharp
+    // edges. thickness is the depth as a fraction of the object's own width.
+    const t = Math.max(0.01, thickness) * (dw / dh) * 0.5;
+    for (let i = 0; i < n; i += 1) if (inside[i]) half[i] = t;
+  } else {
+    for (let i = 0; i < n; i += 1) if (inside[i]) half[i] = Math.sqrt(Math.max(0, h[i])) * cell * thickness;
+  }
 
   // fine surface detail from the depth map (high-pass only, so it cannot distort the volume)
   const bump = new Float32Array(n);
-  if (depth) {
+  if (depth && !flat) {
     const f = new Float32Array(n);
     for (let y = 0; y < H; y += 1)
       for (let x = 0; x < W; x += 1) f[y * W + x] = sampleField(depth, dw, dh, x / NX, y / NY, 255);

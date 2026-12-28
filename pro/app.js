@@ -167,6 +167,7 @@ function clearModel() {
   $("empty").hidden = false;
   $("empty").textContent = I18N[lang].notSimple;
   $("dl").setAttribute("aria-disabled", "true");
+  if ($("stlBtn")) $("stlBtn").setAttribute("aria-disabled", "true");
 }
 function progress(p) { $("bar").style.width = Math.max(0, Math.min(100, p)) + "%"; }
 
@@ -251,6 +252,39 @@ function textureBlob(canvas, maxTex) {
   c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
   return new Promise((res) => c.toBlob(res, "image/png"));
 }
+// STL is what a slicer eats: Z-up, millimetres, model height fixed at 100 mm. The
+// GLB stays the pretty file; this is the one you can print.
+function downloadStl() {
+  if (!viewer || !viewer.obj || !current) { toast(I18N[lang].arWait); return; }
+  const g = viewer.obj.geometry;
+  const p = g.attributes.position.array;
+  const idx = g.index.array;
+  const n = idx.length / 3;
+  const buf = new ArrayBuffer(84 + n * 50);
+  const dv = new DataView(buf);
+  dv.setUint32(80, n, true);
+  let o = 84;
+  const SIZE = 100;
+  g.computeBoundingBox();
+  const k = SIZE / Math.max(1e-6, g.boundingBox.max.y - g.boundingBox.min.y);
+  for (let t = 0; t < n; t += 1) {
+    o += 12;
+    for (let c = 0; c < 3; c += 1) {
+      const i = idx[t * 3 + c] * 3;
+      dv.setFloat32(o, p[i] * k, true);
+      dv.setFloat32(o + 4, -p[i + 2] * k, true);
+      dv.setFloat32(o + 8, p[i + 1] * k, true);
+      o += 12;
+    }
+    o += 2;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([buf], { type: "model/stl" }));
+  a.download = "lite3d-" + Date.now() + ".stl";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 function thumb(canvas) {
   const c = document.createElement("canvas");
   c.width = 160; c.height = 160;
@@ -1188,6 +1222,7 @@ async function run(file) {
   $("err").hidden = true;
   $("skel").hidden = false;
   $("dl").setAttribute("aria-disabled", "true");
+  if ($("stlBtn")) $("stlBtn").setAttribute("aria-disabled", "true");
   resetStages();
   progress(3);
 
@@ -1292,13 +1327,17 @@ async function run(file) {
       window.__depthKind = fixed === null || fixed === undefined ? dp.kind : picked;
       // an inflated silhouette: a dome in the middle, thin where the object is thin,
       // a smoothed rim, and sides textured from just inside the outline
+      // flat-faced kinds get a real extrusion; round and organic ones keep the
+      // inflated body. One shape rule for everything is what made a box a cushion.
+      const flatKind = picked === "box" || picked === "phone" || picked === "book"
+        || (picked === "auto" && (window.__depthKind === "flat" || window.__depthKind === "box"));
       mesh = await buildInWorker({
         depth: shape, dw: d.width, dh: d.height, mask,
         segments: cfg.segments, solid: true,
-        thickness: ratio, detail: 0.12,
+        thickness: ratio, detail: flatKind ? 0 : 0.12, flat: flatKind,
       });
       window.__m360 = window.__m360 || {};
-      window.__m360.method = "solid";
+      window.__m360.method = flatKind ? "extrude" : "solid";
       window.__m360.depthKind = window.__depthKind;
       window.__m360.tris = mesh.indices.length / 3;
     }
@@ -1367,6 +1406,7 @@ async function run360(files) {
   $("err").hidden = true;
   $("skel").hidden = false;
   $("dl").setAttribute("aria-disabled", "true");
+  if ($("stlBtn")) $("stlBtn").setAttribute("aria-disabled", "true");
   resetStages();
   progress(3);
 
@@ -3102,6 +3142,10 @@ $("shareBtn").onclick = async () => {
     try { await navigator.clipboard.writeText(location.href); $("shareBtn").textContent = "✓"; setTimeout(() => applyLang(), 1200); } catch { /* ignore */ }
   }
 };
+if ($("stlBtn")) {
+  $("stlBtn").onclick = () => downloadStl();
+  $("stlBtn").textContent = lang === "ar" ? "STL للطباعة" : "STL (print)";
+}
 $("rotBtn").onclick = () => {
   if (!viewer) return;
   viewer.autoRotate = !viewer.autoRotate;
