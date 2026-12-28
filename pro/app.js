@@ -608,6 +608,94 @@ function buildCylinderTex(views, srcs, sideIdx, norm, S, W, mapIdx) {
 // Revolving or carving a person gives a blob. Build a body instead: a mannequin
 // with named parts, its proportions measured from the front silhouette, and its
 // colours sampled from the photos.
+
+/* ---------- the human body comes from MakeHuman (CC0), not from a silhouette ----------
+   A person built out of boxes and tubes reads as a mannequin no matter how the photo
+   is mapped onto it. MakeHuman's base mesh (CC0, 1.7 MB) is a real human body: real
+   topology, real proportions. We load it, scale it to the measurements taken from the
+   photo, and put the photo on the front (mirrored on the back). */
+let BASE_PERSON = null;
+async function loadBasePerson() {
+  if (BASE_PERSON) return BASE_PERSON;
+  const B = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
+  const res = await fetch("./models/person/base.obj?v=" + B);
+  if (!res.ok) throw new Error("base.obj " + res.status);
+  const txt = await res.text();
+  const V = []; const T = []; const P = []; const U = []; const I = []; const map = new Map();
+  const lines = txt.split("\n");
+  for (const line of lines) {
+    if (line.charCodeAt(0) !== 118 && line.charCodeAt(0) !== 102) continue; // 'v' or 'f'
+    if (line.startsWith("v ")) { const a = line.split(/\s+/); V.push(+a[1], +a[2], +a[3]); continue; }
+    if (line.startsWith("vt ")) { const a = line.split(/\s+/); T.push(+a[1], +a[2]); continue; }
+    if (line.startsWith("f ")) {
+      const parts = line.trim().split(/\s+/).slice(1);
+      const idx = parts.map((tok) => {
+        const bits = tok.split("/");
+        const key = bits[0] + "/" + (bits[1] || "0");
+        let k = map.get(key);
+        if (k === undefined) {
+          k = P.length / 3;
+          map.set(key, k);
+          const vn = (+bits[0] - 1) * 3;
+          P.push(V[vn], V[vn + 1], V[vn + 2]);
+          if (bits[1]) { const tn = (+bits[1] - 1) * 2; U.push(T[tn], T[tn + 1]); } else { U.push(0, 0); }
+        }
+        return k;
+      });
+      for (let i = 1; i + 1 < idx.length; i += 1) I.push(idx[0], idx[i], idx[i + 1]);
+    }
+  }
+  BASE_PERSON = { positions: new Float32Array(P), uvs: new Float32Array(U), indices: new Uint32Array(I) };
+  return BASE_PERSON;
+}
+
+// scale the body to the photo's own measurements and wrap the photo round it
+function personFromBase(base, m) {
+  const P0 = base.positions;
+  let y0 = 1e9; let y1 = -1e9; let x1 = 0;
+  for (let i = 0; i < P0.length; i += 3) {
+    if (P0[i + 1] < y0) y0 = P0[i + 1];
+    if (P0[i + 1] > y1) y1 = P0[i + 1];
+    const ax = Math.abs(P0[i]);
+    if (ax > x1) x1 = ax;
+  }
+  const srcH = Math.max(1e-6, y1 - y0);
+  const H = m.H;
+  const scaleY = H / srcH;
+  // the body's own shoulder width sets the horizontal scale, so a narrow or broad
+  // figure in the photo comes out the same shape in 3D
+  const shoulderSrc = Math.max(1e-6, x1 * 2 * 0.98);
+  const scaleXZ = m.shoulderW / shoulderSrc;
+  const n = P0.length / 3;
+  const P = new Float32Array(P0.length);
+  const U = new Float32Array(n * 2);
+  const xMax = Math.max(m.shoulderW * 0.55, 0.05);
+  for (let i = 0; i < n; i += 1) {
+    const x = P0[i * 3] * scaleXZ;
+    const y = (P0[i * 3 + 1] - y0) * scaleY;
+    const z = P0[i * 3 + 2] * scaleXZ;
+    P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
+    const xn = Math.max(-1, Math.min(1, x / xMax));
+    const vv = Math.max(0, Math.min(1, y / H));
+    U[i * 2] = z >= 0 ? 0.25 * (1 + xn) : 0.75 - 0.25 * xn;
+    U[i * 2 + 1] = vv;
+  }
+  const N = new Float32Array(P.length);
+  const I = base.indices;
+  for (let t = 0; t < I.length; t += 3) {
+    const ia = I[t] * 3; const ib = I[t + 1] * 3; const ic = I[t + 2] * 3;
+    const e1x = P[ib] - P[ia]; const e1y = P[ib + 1] - P[ia + 1]; const e1z = P[ib + 2] - P[ia + 2];
+    const e2x = P[ic] - P[ia]; const e2y = P[ic + 1] - P[ia + 1]; const e2z = P[ic + 2] - P[ia + 2];
+    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
+    for (const ii of [ia, ib, ic]) { N[ii] += nx; N[ii + 1] += ny; N[ii + 2] += nz; }
+  }
+  for (let i = 0; i < N.length; i += 3) {
+    const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1;
+    N[i] /= l; N[i + 1] /= l; N[i + 2] /= l;
+  }
+  return { positions: P, normals: N, uvs: U, indices: new Uint32Array(I), person: true };
+}
+
 function personGeometry(m, rows) {
   const P = []; const N = []; const U = []; const I = [];
   // u runs with the ring angle: the front half of the texture is the photo, the
@@ -1360,6 +1448,22 @@ async function run(file) {
       const meas = personMeasure({ m: mask, w: d.width, h: d.height }, 160);
       if (meas) {
         meas.proj = true; // the photo itself on the front, mirrored on the back
+        try {
+          const baseBody = await loadBasePerson();
+          if (baseBody && baseBody.indices.length > 3000) {
+            const pmb = personFromBase(baseBody, meas);
+            pmb.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
+            mesh = pmb;
+            texCanvas = pmb.palette;
+            window.__m360 = {
+              build: (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0",
+              photos: 1,
+              method: "person-base",
+              tris: pmb.indices.length / 3,
+              personDims: [meas.shoulderW, meas.hipW, meas.waistW, meas.headW].map((v) => +v.toFixed(2)),
+            };
+          }
+        } catch (e) { window.__baseErr = String(e && e.message || e); }
         const pm = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
         pm.person = true;
         pm.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
