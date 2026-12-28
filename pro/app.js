@@ -716,8 +716,8 @@ function personFromBase(base, m) {
   const mP = Array.from(P); const mU = Array.from(U); const mI = Array.from(base.indices);
   {
     const segs = 44; const rows = 14;
-    const yTop = 0.60 * H; const yBot = 0.012 * H;
-    const rTop = 0.10 * H; const rBot = 0.205 * H;
+    const yTop = 0.60 * H; const yBot = 0.035 * H;
+    const rTop = 0.10 * H; const rBot = 0.215 * H;
     const baseIdx = mP.length / 3;
     const stride = segs + 1;
     for (let r = 0; r <= rows; r += 1) {
@@ -1090,8 +1090,27 @@ function personPhotoAtlas(p) {
     const destHead = HH * 0.150;          // of the mesh, in the atlas
     const hairFrac = 0.58;                // of the photo's head band
     const hairDest = destHead * 0.62;
-    g.drawImage(p.canvas, x0, y0, bw, bh * headFrac * hairFrac, 0, 0, half, hairDest);
-    g.drawImage(p.canvas, x0, y0 + bh * headFrac * hairFrac, bw, bh * headFrac * (1 - hairFrac), 0, hairDest, half, destHead - hairDest);
+    // the head crop keeps the photo's own alpha, so the background around the head
+    // never paints over the skin and turns the face into a white mask
+    const bhCut = Math.max(2, Math.round(bh * headFrac));
+    const tmp = document.createElement("canvas");
+    tmp.width = bw; tmp.height = bhCut;
+    const tg = tmp.getContext("2d", { willReadFrequently: true });
+    tg.drawImage(p.canvas, x0, y0, bw, bhCut, 0, 0, bw, bhCut);
+    const id = tg.getImageData(0, 0, bw, bhCut);
+    const px = id.data;
+    for (let yy = 0; yy < bhCut; yy += 1) {
+      const my = Math.round(y0 + yy);
+      for (let xx = 0; xx < bw; xx += 1) {
+        const mx = x0 + xx;
+        const a = (mx >= 0 && mx < w && my >= 0 && my < h) ? m[my * w + mx] : 0;
+        px[(yy * bw + xx) * 4 + 3] = Math.round(255 * Math.max(0, Math.min(1, a)));
+      }
+    }
+    tg.putImageData(id, 0, 0);
+    const hairH = Math.round(bhCut * hairFrac);
+    g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, half, hairDest);
+    g.drawImage(tmp, 0, hairH, bw, bhCut - hairH, 0, hairDest, half, destHead - hairDest);
   }
   // Right half: the dress, as cloth, wrapped around the skirt.
   {
