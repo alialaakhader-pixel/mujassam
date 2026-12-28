@@ -717,7 +717,8 @@ function personFromBase(base, m) {
   {
     const segs = 44; const rows = 14;
     const yTop = 0.60 * H; const yBot = 0.035 * H;
-    const rTop = 0.10 * H; const rBot = 0.215 * H;
+    const hipR = Math.max(m.hipW || 0, m.waistW || 0) * 0.56;
+    const rTop = Math.max(0.10 * H, hipR * 1.08); const rBot = 0.215 * H;
     const baseIdx = mP.length / 3;
     const stride = segs + 1;
     for (let r = 0; r <= rows; r += 1) {
@@ -737,6 +738,43 @@ function personFromBase(base, m) {
         const a = baseIdx + r * stride + sg; const b = a + 1;
         const c = a + stride; const d = c + 1;
         mI.push(a, c, b, b, c, d);
+      }
+    }
+    // hair: a shell over the skull, coloured from the photo's own hair band
+    {
+      let hx = 0; let hz = 0; let hn = 0; let hTop = -1e9; let hMax = 0;
+      for (let i = 0; i < n; i += 1) {
+        const y = P[i * 3 + 1];
+        if (y < 0.90 * H) continue;
+        hx += P[i * 3]; hz += P[i * 3 + 2]; hn += 1;
+        if (y > hTop) hTop = y;
+        const r = Math.hypot(P[i * 3], P[i * 3 + 2]);
+        if (r > hMax) hMax = r;
+      }
+      if (hn > 8) {
+        hx /= hn; hz /= hn;
+        const rad = Math.max(hMax * 1.18, 0.045 * H);
+        const cy = hTop - rad * 0.55;
+        const segsH = 28; const rowsH = 12;
+        const baseH = mP.length / 3;
+        for (let r2 = 0; r2 <= rowsH; r2 += 1) {
+          const phi = (r2 / rowsH) * 1.95;          // top of the skull down to the ears
+          const yy = cy + rad * Math.cos(phi);
+          const rr = rad * Math.sin(phi);
+          for (let sg = 0; sg <= segsH; sg += 1) {
+            const a = (sg / segsH) * Math.PI * 2;
+            mP.push(hx + Math.cos(a) * rr, yy, hz + Math.sin(a) * rr);
+            mU.push(0.06 + 0.38 * (sg / segsH), 0.995 - 0.055 * (r2 / rowsH));
+          }
+        }
+        const strideH = segsH + 1;
+        for (let r2 = 0; r2 < rowsH; r2 += 1) {
+          for (let sg = 0; sg < segsH; sg += 1) {
+            const a = baseH + r2 * strideH + sg; const b = a + 1;
+            const c = a + strideH; const d = c + 1;
+            mI.push(a, b, c, b, d, c);
+          }
+        }
       }
     }
     // underside so the open hem never shows the inside of the skirt
