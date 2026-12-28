@@ -900,6 +900,37 @@ function personPhotoAtlas(p) {
   g.restore();
   return cv;
 }
+// Outside the silhouette the photo is still backdrop, and any face that samples
+// there (the top of an extruded box, the sides of a shell) turns white. Every
+// outside pixel takes its own row's average colour instead, so the edges of a
+// model are the object's colour, never the studio's.
+function fillOutside(canvas, mask, w, h) {
+  const out = document.createElement("canvas");
+  out.width = w; out.height = h;
+  const g = out.getContext("2d");
+  g.drawImage(canvas, 0, 0, w, h);
+  let dat = null;
+  try { dat = g.getImageData(0, 0, w, h); } catch (e) { return out; }
+  const d = dat.data;
+  for (let y = 0; y < h; y += 1) {
+    let r = 0; let gg = 0; let b = 0; let n = 0;
+    for (let x = 0; x < w; x += 1) {
+      if (!mask[y * w + x]) continue;
+      const k = (y * w + x) * 4;
+      if (d[k + 3] < 200) continue;
+      r += d[k]; gg += d[k + 1]; b += d[k + 2]; n += 1;
+    }
+    if (n < 3) continue;
+    const ar = Math.round(r / n); const ag = Math.round(gg / n); const ab = Math.round(b / n);
+    for (let x = 0; x < w; x += 1) {
+      if (mask[y * w + x]) continue;
+      const k = (y * w + x) * 4;
+      d[k] = ar; d[k + 1] = ag; d[k + 2] = ab; d[k + 3] = 255;
+    }
+  }
+  try { g.putImageData(dat, 0, 0); } catch (e) { /* keep the copy */ }
+  return out;
+}
 function personAtlas(p) {
   const RH = 64; const ROWS = 8; const FW = 512; const W = FW * 2;
   const cv = document.createElement("canvas");
@@ -1483,6 +1514,10 @@ async function run(file) {
     setStage(2, "done"); progress(72);
 
     setStage(3, "run");
+    // only the plain photo needs it: the cup and the person build their own canvas
+    if (texCanvas === img.canvas) {
+      try { texCanvas = fillOutside(img.canvas, mask, d.width, d.height); } catch (e) { /* keep the photo */ }
+    }
     const tex = await textureBlob(texCanvas, cfg.tex);
     const texBytes = new Uint8Array(await tex.arrayBuffer());
     setStage(3, "done"); progress(84);
