@@ -974,3 +974,59 @@ export function repairMesh(mesh, opts = {}) {
     removedTris: I.length / 3 - keep.length,
   };
 }
+
+/* A photo taken from above says nothing about the wall, only about the opening.
+   Revolving its own silhouette turns that ellipse into a pot: wide at the middle,
+   pinched at the rim. What such a photo actually shows is a round opening on top
+   of a straight wall, so build that: a cylinder with the photo on the lid and the
+   wall taking one colour from the object's own edge. */
+export function cylinderBody(opts = {}) {
+  const seg = opts.segments || 96;
+  const R = opts.radius === undefined ? 0.5 : opts.radius;
+  const H = opts.height === undefined ? 0.75 : opts.height;
+  const wallUV = opts.wallUV || [0.9, 0.5];
+  const pos = []; const uv = []; const idx = [];
+  const put = (x, y, z, u, v) => { pos.push(x, y, z); uv.push(u, v); return pos.length / 3 - 1; };
+  const ring0 = []; const ring1 = [];
+  for (let i = 0; i < seg; i += 1) {
+    const th = (i / seg) * Math.PI * 2;
+    const x = Math.cos(th) * R; const z = Math.sin(th) * R;
+    ring0.push(put(x, 0, z, wallUV[0], wallUV[1]));
+    ring1.push(put(x, H, z, wallUV[0], wallUV[1]));
+  }
+  for (let i = 0; i < seg; i += 1) {
+    const j = (i + 1) % seg;
+    idx.push(ring0[i], ring1[i], ring1[j]);
+    idx.push(ring0[i], ring1[j], ring0[j]);
+  }
+  const cTop = put(0, H, 0, 0.5, 0.5);
+  const lid = [];
+  for (let i = 0; i < seg; i += 1) {
+    const th = (i / seg) * Math.PI * 2;
+    const x = Math.cos(th) * R; const z = Math.sin(th) * R;
+    lid.push(put(x, H, z, 0.5 + 0.5 * (x / R), 0.5 + 0.5 * (z / R)));
+  }
+  for (let i = 0; i < seg; i += 1) { const j = (i + 1) % seg; idx.push(cTop, lid[j], lid[i]); }
+  const cBot = put(0, 0, 0, wallUV[0], wallUV[1]);
+  const base = [];
+  for (let i = 0; i < seg; i += 1) {
+    const th = (i / seg) * Math.PI * 2;
+    base.push(put(Math.cos(th) * R, 0, Math.sin(th) * R, wallUV[0], wallUV[1]));
+  }
+  for (let i = 0; i < seg; i += 1) { const j = (i + 1) % seg; idx.push(cBot, base[i], base[j]); }
+  const P = new Float32Array(pos);
+  const I = new Uint32Array(idx);
+  const N = new Float32Array(P.length);
+  for (let t = 0; t < I.length; t += 3) {
+    const ia = I[t] * 3; const ib = I[t + 1] * 3; const ic = I[t + 2] * 3;
+    const e1x = P[ib] - P[ia]; const e1y = P[ib + 1] - P[ia + 1]; const e1z = P[ib + 2] - P[ia + 2];
+    const e2x = P[ic] - P[ia]; const e2y = P[ic + 1] - P[ia + 1]; const e2z = P[ic + 2] - P[ia + 2];
+    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
+    for (const ii of [ia, ib, ic]) { N[ii] += nx; N[ii + 1] += ny; N[ii + 2] += nz; }
+  }
+  for (let i = 0; i < N.length; i += 3) {
+    const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1;
+    N[i] /= l; N[i + 1] /= l; N[i + 2] /= l;
+  }
+  return { positions: P, normals: N, uvs: new Float32Array(uv), indices: I };
+}

@@ -1351,10 +1351,14 @@ async function run(file) {
           latheH = hh;
           window.__cupPlan = true;
         }
-        const g = m3.latheBody(useMask, { segments: 96, extent: 1 });
+        // a plan view is an opening on top of a straight wall, not a revolved
+        // ellipse (that came out as a pot, wide in the middle and pinched at the rim)
+        const g = window.__cupPlan && m3.cylinderBody
+          ? m3.cylinderBody({ segments: 96, radius: 0.5, height: 0.75 })
+          : m3.latheBody(useMask, { segments: 96, extent: 1 });
         if (g && g.indices && g.indices.length > 300) {
           const P3 = g.positions; const U3 = g.uvs;
-          if (window.__cupPlan) {
+          if (window.__cupPlan && !m3.cylinderBody) {
             // a photo taken from above belongs on the lid, not wrapped round the
             // wall: project it down onto the top face and give the wall one colour
             // from the object's own edge.
