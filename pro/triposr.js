@@ -61,8 +61,7 @@ async function getBuf(url, onProgress) {
   return await blob.arrayBuffer();
 }
 
-async function makeSession(ort, modelFile, dataFile, onProgress) {
-  const ep = navigator.gpu ? ["webgpu"] : ["wasm"];
+async function createWith(ort, modelFile, dataFile, onProgress, ep) {
   const modelUrl = HF + modelFile;
   if (dataFile) {
     const dataBuf = await getBuf(HF + dataFile, onProgress);
@@ -78,6 +77,22 @@ async function makeSession(ort, modelFile, dataFile, onProgress) {
     }
   }
   return await ort.InferenceSession.create(modelUrl, { executionProviders: ep });
+}
+
+// WebGPU is the fast path; the same int8 graphs also run on the wasm backend, only
+// slower, so a machine without a GPU adapter still gets a model instead of an error.
+async function makeSession(ort, modelFile, dataFile, onProgress) {
+  const attempts = navigator.gpu ? [["webgpu"], ["wasm"]] : [["wasm"]];
+  let lastErr = null;
+  for (const ep of attempts) {
+    try {
+      return await createWith(ort, modelFile, dataFile, onProgress, ep);
+    } catch (e) {
+      lastErr = e;
+      window.__smartErr = ep[0] + ":" + String((e && e.message) || e);
+    }
+  }
+  throw lastErr || new Error("session");
 }
 
 // The photo has to arrive exactly the way the export documents it: cut out, framed to
@@ -164,9 +179,6 @@ function normalsOf(P, I) {
 
 export async function smartPerson(input, height, onStatus) {
   const status = onStatus || (() => {});
-  if (!navigator.gpu) {
-    throw new Error("no-webgpu");
-  }
   status({ stage: "ort", frac: 0 });
   const ort = await ensureOrt();
 

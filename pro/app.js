@@ -3662,7 +3662,6 @@ if ("serviceWorker" in navigator) {
     btn.addEventListener("click", async () => {
       const inp = window.__smartInput;
       if (!inp) { setNote("ارفع صورة «شخص» الأول."); return; }
-      if (!navigator.gpu) { setNote("الموديل الذكي محتاج WebGPU: كروم على الكمبيوتر. على الموبايل استخدم «واقعي»."); return; }
       btn.disabled = true;
       setNote("بنحمّل الموديل أول مرة…");
       try {
