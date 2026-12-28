@@ -3069,6 +3069,38 @@ applyMaterial();
 if (navigator.xr && navigator.xr.isSessionSupported) {
   navigator.xr.isSessionSupported("immersive-ar").then((ok) => { if (ok) $("arBtn").hidden = false; }).catch(() => {});
 }
+// A stale cached shell is the one bug the user cannot see past: a phone kept
+// build 43 for hours and every fix looked broken. Compare this copy's build with
+// the one the server publishes, and if the server is ahead, drop the caches and
+// come back on the current build once.
+(async () => {
+  try {
+    const mine = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
+    const res = await fetch("./index.html?cb=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) return;
+    const html = await res.text();
+    const m = html.match(/app\.js\?v=([0-9A-Za-z._-]+)/);
+    const live = m && m[1];
+    if (!live || live === mine) return;
+    const a = Number(live); const b = Number(mine);
+    if (a && b && a <= b) return;
+    if (sessionStorage.getItem("l3d:reload") === live) return;
+    sessionStorage.setItem("l3d:reload", live);
+    try {
+      if (window.caches) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch (e) { /* no cache storage: the reload still helps */ }
+    try {
+      if (navigator.serviceWorker) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch (e) { /* keep going */ }
+    location.replace(location.pathname + "?v=" + live);
+  } catch (e) { /* offline: keep what we have */ }
+})();
 if ("serviceWorker" in navigator) {
   // network-first shell: an update always wins while online, the cache is only an offline fallback
   navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
