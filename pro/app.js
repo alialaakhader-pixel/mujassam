@@ -1353,12 +1353,35 @@ async function run(file) {
         }
         const g = m3.latheBody(useMask, { segments: 96, extent: 1 });
         if (g && g.indices && g.indices.length > 300) {
-          // wrap the photo once across the front and mirror it on the back, the
-          // way the body does. A plain 0..1 wrap smears the print into ghosts.
           const P3 = g.positions; const U3 = g.uvs;
-          for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
-            const th = Math.atan2(P3[j + 2], P3[j]);
-            U3[i] = 0.5 - 0.5 * Math.cos(th);
+          if (window.__cupPlan) {
+            // a photo taken from above belongs on the lid, not wrapped round the
+            // wall: project it down onto the top face and give the wall one colour
+            // from the object's own edge.
+            let ymax = -1e9; let rmax = 1e-6;
+            for (let j = 0; j < P3.length; j += 3) {
+              if (P3[j + 1] > ymax) ymax = P3[j + 1];
+              const rr = Math.hypot(P3[j], P3[j + 2]);
+              if (rr > rmax) rmax = rr;
+            }
+            for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
+              const x = P3[j]; const y = P3[j + 1]; const z = P3[j + 2];
+              if (y > ymax - 0.02) {
+                U3[i] = 0.5 + 0.5 * (x / rmax);
+                U3[i + 1] = 0.5 + 0.5 * (z / rmax);
+              } else {
+                const th = Math.atan2(z, x);
+                U3[i] = 0.5 - 0.5 * Math.cos(th);
+                U3[i + 1] = 0.04;
+              }
+            }
+          } else {
+            // wrap the photo once across the front and mirror it on the back, the
+            // way the body does. A plain 0..1 wrap smears the print into ghosts.
+            for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
+              const th = Math.atan2(P3[j + 2], P3[j]);
+              U3[i] = 0.5 - 0.5 * Math.cos(th);
+            }
           }
           let x0 = d.width; let x1 = -1; let y0 = d.height; let y1 = -1;
           for (let y = 0; y < d.height; y += 1) {
