@@ -1485,6 +1485,35 @@ async function run(file) {
       // inflated body. One shape rule for everything is what made a box a cushion.
       const flatKind = picked === "box" || picked === "phone" || picked === "book"
         || (picked === "auto" && (window.__depthKind === "flat" || window.__depthKind === "box"));
+      // a flat kind is a box: the soft top corners of the silhouette are shadow,
+      // not shape. A row that is almost as wide as the widest row is squared out to
+      // it, so the top face closes on one straight edge instead of two steps.
+      if (flatKind) {
+        try {
+          const W2 = d.width; const H2 = d.height;
+          let lo = W2; let hi = -1; let maxSpan = 0;
+          for (let y = 0; y < H2; y += 1) {
+            let a = -1; let b = -1;
+            for (let x = 0; x < W2; x += 1) { if (mask[y * W2 + x]) { if (a < 0) a = x; b = x; } }
+            if (b < 0) continue;
+            if (a < lo) lo = a;
+            if (b > hi) hi = b;
+            const sp = b - a + 1;
+            if (sp > maxSpan) maxSpan = sp;
+          }
+          if (maxSpan > 8) {
+            for (let y = 0; y < H2; y += 1) {
+              let a = -1; let b = -1;
+              for (let x = 0; x < W2; x += 1) { if (mask[y * W2 + x]) { if (a < 0) a = x; b = x; } }
+              if (b < 0) continue;
+              const sp = b - a + 1;
+              if (sp >= maxSpan * 0.85 && sp < maxSpan) {
+                for (let x = lo; x <= hi; x += 1) mask[y * W2 + x] = 255;
+              }
+            }
+          }
+        } catch (e) { /* the silhouette stands as cut */ }
+      }
       mesh = await buildInWorker({
         depth: shape, dw: d.width, dh: d.height, mask,
         segments: cfg.segments, solid: true,
