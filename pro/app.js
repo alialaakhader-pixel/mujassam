@@ -710,20 +710,61 @@ function personFromBase(base, m) {
       P[i * 3 + 1] = shY + Math.sin(a1) * r;
     }
   }
-  const N = new Float32Array(P.length);
-  const I = base.indices;
-  for (let t = 0; t < I.length; t += 3) {
-    const ia = I[t] * 3; const ib = I[t + 1] * 3; const ic = I[t + 2] * 3;
-    const e1x = P[ib] - P[ia]; const e1y = P[ib + 1] - P[ia + 1]; const e1z = P[ib + 2] - P[ia + 2];
-    const e2x = P[ic] - P[ia]; const e2y = P[ic + 1] - P[ia + 1]; const e2z = P[ic + 2] - P[ia + 2];
+  // A long dress is a volume, not a texture painted on two legs. The body keeps the
+  // shoulders, arms and head; a skirt cone from the waist to the hem covers the legs,
+  // so the figure reads as a person in the photo's dress instead of a printed body.
+  const mP = Array.from(P); const mU = Array.from(U); const mI = Array.from(base.indices);
+  {
+    const segs = 44; const rows = 14;
+    const yTop = 0.60 * H; const yBot = 0.012 * H;
+    const rTop = 0.10 * H; const rBot = 0.205 * H;
+    const baseIdx = mP.length / 3;
+    const stride = segs + 1;
+    for (let r = 0; r <= rows; r += 1) {
+      const t = r / rows;
+      const y = yTop + (yBot - yTop) * t;
+      const rad = rTop + (rBot - rTop) * Math.pow(t, 1.35);
+      for (let sg = 0; sg <= segs; sg += 1) {
+        const a = (sg / segs) * Math.PI * 2;
+        const x = Math.cos(a) * rad; const z = Math.sin(a) * rad;
+        mP.push(x, y, z);
+        const xn = Math.max(-1, Math.min(1, x / (0.55 * H)));
+        mU.push(z >= 0 ? 0.25 * (1 + xn) : 0.75 - 0.25 * xn, Math.max(0, Math.min(1, y / H)));
+      }
+    }
+    for (let r = 0; r < rows; r += 1) {
+      for (let sg = 0; sg < segs; sg += 1) {
+        const a = baseIdx + r * stride + sg; const b = a + 1;
+        const c = a + stride; const d = c + 1;
+        mI.push(a, c, b, b, c, d);
+      }
+    }
+    // underside so the open hem never shows the inside of the skirt
+    const capStart = mP.length / 3;
+    const cIdx = baseIdx + rows * stride;
+    const cxx = mP[cIdx * 3]; const cyy = mP[cIdx * 3 + 1]; const czz = mP[cIdx * 3 + 2];
+    mP.push(0, yBot + 0.002 * H, 0); mU.push(0.25, Math.max(0, Math.min(1, yBot / H)));
+    for (let sg = 0; sg < segs; sg += 1) {
+      const a = cIdx + sg; const b = a + 1;
+      mI.push(capStart, a, b);
+    }
+    void cxx; void cyy; void czz;
+  }
+  const PM = new Float32Array(mP); const UM = new Float32Array(mU);
+  const NM = new Float32Array(PM.length);
+  const IM = mI;
+  for (let t = 0; t < IM.length; t += 3) {
+    const ia = IM[t] * 3; const ib = IM[t + 1] * 3; const ic = IM[t + 2] * 3;
+    const e1x = PM[ib] - PM[ia]; const e1y = PM[ib + 1] - PM[ia + 1]; const e1z = PM[ib + 2] - PM[ia + 2];
+    const e2x = PM[ic] - PM[ia]; const e2y = PM[ic + 1] - PM[ia + 1]; const e2z = PM[ic + 2] - PM[ia + 2];
     const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
-    for (const ii of [ia, ib, ic]) { N[ii] += nx; N[ii + 1] += ny; N[ii + 2] += nz; }
+    for (const ii of [ia, ib, ic]) { NM[ii] += nx; NM[ii + 1] += ny; NM[ii + 2] += nz; }
   }
-  for (let i = 0; i < N.length; i += 3) {
-    const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1;
-    N[i] /= l; N[i + 1] /= l; N[i + 2] /= l;
+  for (let i = 0; i < NM.length; i += 3) {
+    const l = Math.hypot(NM[i], NM[i + 1], NM[i + 2]) || 1;
+    NM[i] /= l; NM[i + 1] /= l; NM[i + 2] /= l;
   }
-  return { positions: P, normals: N, uvs: U, indices: new Uint32Array(I), person: true };
+  return { positions: PM, normals: NM, uvs: UM, indices: new Uint32Array(IM), person: true };
 }
 
 function personGeometry(m, rows) {
@@ -1017,9 +1058,12 @@ function personPhotoAtlas(p) {
   // the head band compressed into the top of the atlas, the body below it.
   {
     const headFrac = 0.155;               // of the figure, in the photo
-    const destHead = HH * 0.105;          // of the mesh, in the atlas
+    const destHead = HH * 0.135;          // of the mesh, in the atlas
+    const hairFrac = 0.45;                // of the photo's head band
+    const hairDest = destHead * 0.70;
     g.drawImage(p.canvas, x0, y0 + bh * headFrac, bw, bh * (1 - headFrac), 0, destHead, half, HH - destHead);
-    g.drawImage(p.canvas, x0, y0, bw, bh * headFrac, 0, 0, half, destHead);
+    g.drawImage(p.canvas, x0, y0, bw, bh * headFrac * hairFrac, 0, 0, half, hairDest);
+    g.drawImage(p.canvas, x0, y0 + bh * headFrac * hairFrac, bw, bh * headFrac * (1 - hairFrac), 0, hairDest, half, destHead - hairDest);
   }
   // the back is the same cloth seen from behind, not the same photo mirrored: a
   // mirror puts a second face on the back of the head. Blurred and slightly darker,
