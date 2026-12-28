@@ -1324,6 +1324,13 @@ async function run(file) {
         const m3 = await import("./m360.js?v=" + BUILD2);
         const g = m3.latheBody({ m: mask, w: d.width, h: d.height }, { segments: 96, extent: 1 });
         if (g && g.indices && g.indices.length > 300) {
+          // wrap the photo once across the front and mirror it on the back, the
+          // way the body does. A plain 0..1 wrap smears the print into ghosts.
+          const P3 = g.positions; const U3 = g.uvs;
+          for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
+            const th = Math.atan2(P3[j + 2], P3[j]);
+            U3[i] = 0.5 - 0.5 * Math.cos(th);
+          }
           let x0 = d.width; let x1 = -1; let y0 = d.height; let y1 = -1;
           for (let y = 0; y < d.height; y += 1) {
             for (let x = 0; x < d.width; x += 1) {
