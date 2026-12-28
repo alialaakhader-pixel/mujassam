@@ -480,6 +480,19 @@ function buildSolid(depth, dw, dh, mask, segments = 160, thickness = 0.85, detai
     for (let x = 1; x < NX; x += 1)
       inside[y * W + x] = sampleField(mask, dw, dh, x / NX, y / NY, 255) > 0.5 ? 1 : 0;
 
+  // a ragged mask edge (soft shadow, a stray pixel) becomes a torn rim with bits
+  // floating beside it. Two erosion passes take every spur thinner than two cells.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const prev = Uint8Array.from(inside);
+    for (let y = 1; y < NY; y += 1) {
+      for (let x = 1; x < NX; x += 1) {
+        const i = y * W + x;
+        if (!prev[i]) continue;
+        if (!prev[i - 1] || !prev[i + 1] || !prev[i - W] || !prev[i + W]) inside[i] = 0;
+      }
+    }
+  }
+
   // Poisson inflation (laplacian h = -4): a disc becomes a true sphere, thin parts stay thin
   const h = new Float32Array(n);
   const omega = 2 / (1 + Math.sin(Math.PI / Math.max(W, H)));
