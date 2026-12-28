@@ -691,6 +691,39 @@ function personGeometry(m, rows) {
     { y: H - 0.020 * H, rx: hr * 0.92, rz: hr * 0.96 },
     { y: H + 0.008 * H, rx: hr * 0.34, rz: hr * 0.36 },
   ], 14, rows.hair, true, false);
+  // a face, faintly: two eyes, two brows and a mouth in the hair colour. The
+  // photo's own pixels land on the head, but they land as colour, not as features,
+  // so a body with no eyes reads as a mannequin.
+  const blob = (cx, cy, cz, rx, ry, rz, row) => {
+    const n = 8; const m = 4;
+    const base = P.length / 3;
+    for (let i = 0; i <= m; i += 1) {
+      const phi = (i / m) * Math.PI;
+      const y = cy + Math.cos(phi) * ry;
+      const rr = Math.sin(phi);
+      for (let k = 0; k <= n; k += 1) {
+        const a = (k / n) * Math.PI * 2;
+        const nx = Math.cos(a) * rr; const ny = Math.cos(phi); const nz = Math.sin(a) * rr;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        pushV(cx + Math.cos(a) * rr * rx, y, cz + Math.sin(a) * rr * rz, nx / l, ny / l, nz / l, row, k / n);
+      }
+    }
+    for (let i = 0; i < m; i += 1) {
+      for (let k = 0; k < n; k += 1) {
+        const a = base + i * (n + 1) + k;
+        const b = a + 1;
+        const c = base + (i + 1) * (n + 1) + k + 1;
+        const dd = base + (i + 1) * (n + 1) + k;
+        quad(a, b, c, dd);
+      }
+    }
+  };
+  const eyeY = chinY + 0.052 * H;
+  for (const sgn of [-1, 1]) {
+    blob(sgn * hr * 0.36, eyeY, hr * 0.84, hr * 0.15, hr * 0.11, hr * 0.16, rows.hair);
+    blob(sgn * hr * 0.37, eyeY + 0.032 * H, hr * 0.80, hr * 0.21, hr * 0.045, hr * 0.14, rows.hair);
+  }
+  blob(0, chinY + 0.016 * H, hr * 0.84, hr * 0.24, hr * 0.05, hr * 0.14, rows.hair);
   // arms, held a little away from the body
   for (const sgn of [-1, 1]) {
     const sx0 = sgn * m.shoulderW * 0.46;
