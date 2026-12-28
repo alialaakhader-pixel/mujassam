@@ -1464,6 +1464,18 @@ async function run(file) {
           if (baseBody && baseBody.indices.length > 3000) {
             const pmb = personFromBase(baseBody, meas);
             pmb.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
+            window.__personAtlas = pmb.palette;
+            try {
+              let mx0 = d.width; let mx1 = -1; let my0 = d.height; let my1 = -1;
+              for (let yy = 0; yy < d.height; yy += 1) {
+                for (let xx = 0; xx < d.width; xx += 1) {
+                  if (!mask[yy * d.width + xx]) continue;
+                  if (xx < mx0) mx0 = xx; if (xx > mx1) mx1 = xx;
+                  if (yy < my0) my0 = yy; if (yy > my1) my1 = yy;
+                }
+              }
+              window.__personDbg = { w: d.width, h: d.height, x0: mx0, x1: mx1, y0: my0, y1: my1 };
+            } catch (e) { /* debug only */ }
             mesh = pmb;
             texCanvas = pmb.palette;
             window.__m360 = {
