@@ -40,6 +40,8 @@ h1 span{background:linear-gradient(100deg,var(--blue),var(--purple));-webkit-bac
 .btn.primary{background:linear-gradient(120deg,var(--blue2),var(--purple));color:#fff;box-shadow:0 10px 26px rgba(46,107,255,.35)}
 .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
 .btn[aria-disabled="true"]{opacity:.45;pointer-events:none}
+.typebar{display:flex;align-items:center;gap:10px;margin:14px 0 0;font:600 13px system-ui,sans-serif}
+.typebar select{flex:1;padding:10px 12px;border-radius:10px;border:1px solid #33406b;background:#141a2c;color:#e8ecf5;font:600 13px system-ui,sans-serif}
 .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 0}
 .mode{border:1px solid var(--line);background:transparent;color:var(--txt);border-radius:13px;padding:10px 6px;cursor:pointer;font:inherit;font-size:12px;font-weight:700;line-height:1.35;min-height:48px}
 .mode b{display:block;font-size:12.5px;margin-bottom:2px}.mode small{color:var(--mut);font-weight:600;font-size:10.5px}
@@ -114,6 +116,20 @@ footer a{color:var(--blue)}
         <input id="cam" type="file" accept="image/*" capture="environment" hidden />
       </div>
       <div style="padding:0 14px 14px">
+        <label class="typebar" for="objType">
+          <span id="tType">نوع الحاجة</span>
+          <select id="objType">
+            <option value="auto">تلقائي</option>
+            <option value="person">شخص</option>
+            <option value="box">علبة</option>
+            <option value="cup">كوباية</option>
+            <option value="bag">شنطة</option>
+            <option value="chair">كرسي</option>
+            <option value="phone">تليفون</option>
+            <option value="book">كتاب</option>
+            <option value="shoe">جزمة</option>
+          </select>
+        </label>
         <div class="modes" role="group" aria-label="quality">
           <button class="mode" data-q="fast" type="button" aria-pressed="false"><b id="q1">سريع</b><small>~25k مثلث</small></button>
           <button class="mode" data-q="balanced" type="button" aria-pressed="true"><b id="q2">متوازن</b><small>~70k مثلث</small></button>
@@ -164,6 +180,6 @@ footer a{color:var(--blue)}
     <a href="/mujassam/">مجسم — المكتبة</a>
   </footer>
 </div>
-<script type="module" src="./app.js?v=95"></script>
+<script type="module" src="./app.js?v=96"></script>
 </body>
 </html>

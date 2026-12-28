@@ -1004,6 +1004,15 @@ function personMeasure(p, S) {
   };
 }
 
+// The user knows what the thing is; a silhouette only guesses. These are the
+// thickness-to-width ratios each kind needs, and "auto" falls back to the shape.
+const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35 };
+function typeChoice() {
+  const el = document.getElementById("objType");
+  const v = el && el.value ? el.value : "auto";
+  return TYPE_DEPTH[v] === undefined ? "auto" : v;
+}
+
 // One photo cannot measure depth, so the thickness comes from what the object
 // looks like in silhouette. A filled rectangle taller than it is wide is a phone
 // or a book: thin. A filled square is a box. Everything else gets a middle value.
@@ -1173,7 +1182,8 @@ async function run(file) {
     let mesh = null;
     let texCanvas = img.canvas;
     const pm0 = { m: mask, w: d.width, h: d.height };
-    if (looksLikePerson(pm0)) {
+    const picked = typeChoice();
+    if (picked === "person" || (picked === "auto" && looksLikePerson(pm0))) {
       const mc = document.createElement("canvas");
       mc.width = d.width; mc.height = d.height;
       mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
@@ -1205,12 +1215,14 @@ async function run(file) {
         mirror: true,
       });
       const dp = depthFor(mask, d.width, d.height);
-      window.__depthKind = dp.kind;
-      mesh = shapeDepth(mesh, dp.ratio);
+      const fixed = TYPE_DEPTH[picked];
+      const ratio = fixed === null || fixed === undefined ? dp.ratio : fixed;
+      window.__depthKind = fixed === null || fixed === undefined ? dp.kind : picked;
+      mesh = shapeDepth(mesh, ratio);
       if (window.__m360) window.__m360.method = "mirror";
       window.__m360 = window.__m360 || {};
       window.__m360.method = "mirror";
-      window.__m360.depthKind = dp.kind;
+      window.__m360.depthKind = window.__depthKind;
       window.__m360.tris = mesh.indices.length / 3;
     }
     setStage(2, "done"); progress(72);
@@ -2948,6 +2960,10 @@ const takeFiles = async (e) => {
   openCrop(frozen, (picked) => startPipeline(picked));
 };
 $("file").onchange = takeFiles;
+if ($("objType")) {
+  try { const v = localStorage.getItem("l3d:type"); if (v) $("objType").value = v; } catch (e) { /* private mode */ }
+  $("objType").onchange = () => { try { localStorage.setItem("l3d:type", $("objType").value); } catch (e) { /* ignore */ } };
+}
 if ($("cam")) $("cam").onchange = takeFiles;
 if ($("camBtn")) $("camBtn").onclick = () => $("cam").click();
 function renderUsedStrip(list) {
