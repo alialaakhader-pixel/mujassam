@@ -574,44 +574,48 @@ function buildCylinderTex(views, srcs, sideIdx, norm, S, W, mapIdx) {
 // colours sampled from the photos.
 function personGeometry(m, rows) {
   const P = []; const N = []; const U = []; const I = [];
-  const uvOf = (row) => [0.5, (row + 0.5) / 8];
-  const pushV = (x, y, z, nx, ny, nz, row) => {
+  // u runs with the ring angle: the front half of the texture is the photo, the
+  // back half is its mirrored blur, so the two sides of the body always match.
+  const pushV = (x, y, z, nx, ny, nz, row, u) => {
     P.push(x, y, z); N.push(nx, ny, nz);
-    const uv = uvOf(row); U.push(uv[0], uv[1]);
+    U.push(u === undefined ? 0.25 : u, (row + 0.5) / 8);
     return P.length / 3 - 1;
   };
   const quad = (a, b, c, d) => I.push(a, b, c, a, c, d);
+  // one extra column per ring: the ring closes on a duplicated seam vertex, so u
+  // can run 0 -> 1 without a smeared quad at the join
   const loft = (rings, sides, row, capTop, capBottom) => {
     const base = P.length / 3;
+    const n = sides + 1;
     for (const r of rings) {
-      for (let s = 0; s < sides; s += 1) {
+      for (let s = 0; s <= sides; s += 1) {
         const a = (s / sides) * Math.PI * 2;
         const x = (r.cx || 0) + Math.cos(a) * r.rx;
         const z = Math.sin(a) * r.rz;
         const nx = Math.cos(a) / Math.max(1e-6, r.rx);
         const nz = Math.sin(a) / Math.max(1e-6, r.rz);
         const l = Math.hypot(nx, nz) || 1;
-        pushV(x, r.y, z, nx / l, 0, nz / l, row);
+        pushV(x, r.y, z, nx / l, 0, nz / l, row, s / sides);
       }
     }
     for (let i = 0; i < rings.length - 1; i += 1) {
       for (let s = 0; s < sides; s += 1) {
-        const a = base + i * sides + s;
-        const b = base + i * sides + ((s + 1) % sides);
-        const c = base + (i + 1) * sides + ((s + 1) % sides);
-        const d = base + (i + 1) * sides + s;
+        const a = base + i * n + s;
+        const b = base + i * n + s + 1;
+        const c = base + (i + 1) * n + s + 1;
+        const d = base + (i + 1) * n + s;
         quad(a, b, c, d);
       }
     }
     if (capBottom) {
-      const c0 = pushV((rings[0].cx || 0), rings[0].y, 0, 0, -1, 0, row);
-      for (let s = 0; s < sides; s += 1) I.push(c0, base + ((s + 1) % sides), base + s);
+      const c0 = pushV((rings[0].cx || 0), rings[0].y, 0, 0, -1, 0, row, 0.25);
+      for (let s = 0; s < sides; s += 1) I.push(c0, base + s + 1, base + s);
     }
     if (capTop) {
-      const last = base + (rings.length - 1) * sides;
+      const last = base + (rings.length - 1) * n;
       const rl = rings[rings.length - 1];
-      const c1 = pushV((rl.cx || 0), rl.y, 0, 0, 1, 0, row);
-      for (let s = 0; s < sides; s += 1) I.push(c1, last + s, last + ((s + 1) % sides));
+      const c1 = pushV((rl.cx || 0), rl.y, 0, 0, 1, 0, row, 0.25);
+      for (let s = 0; s < sides; s += 1) I.push(c1, last + s, last + s + 1);
     }
   };
   // a limb: rings perpendicular to its own axis
@@ -629,23 +633,24 @@ function personGeometry(m, rows) {
     const uy = sz * d[0] - sx * d[2];
     const uz = sx * d[1] - sy * d[0];
     const base = P.length / 3;
+    const n = sides + 1;
     const steps = [0, 0.5, 1];
     for (const t of steps) {
       const cx = p0[0] + dx * t; const cy = p0[1] + dy * t; const cz = p0[2] + dz * t;
       const rr = r0 + (r1 - r0) * t;
-      for (let k = 0; k < sides; k += 1) {
+      for (let k = 0; k <= sides; k += 1) {
         const a = (k / sides) * Math.PI * 2;
         const ca = Math.cos(a); const sa = Math.sin(a);
         const nx = sx * ca + ux * sa; const ny = sy * ca + uy * sa; const nz = sz * ca + uz * sa;
-        pushV(cx + nx * rr, cy + ny * rr, cz + nz * rr, nx, ny, nz, row);
+        pushV(cx + nx * rr, cy + ny * rr, cz + nz * rr, nx, ny, nz, row, k / sides);
       }
     }
     for (let i = 0; i < 2; i += 1) {
       for (let k = 0; k < sides; k += 1) {
-        const a = base + i * sides + k;
-        const b = base + i * sides + ((k + 1) % sides);
-        const c = base + (i + 1) * sides + ((k + 1) % sides);
-        const dd = base + (i + 1) * sides + k;
+        const a = base + i * n + k;
+        const b = base + i * n + k + 1;
+        const c = base + (i + 1) * n + k + 1;
+        const dd = base + (i + 1) * n + k;
         quad(a, b, c, dd);
       }
     }
@@ -703,12 +708,13 @@ function personGeometry(m, rows) {
     limb(knee, ankle, 0.046 * H, 0.028 * H, 12, rows.trousers);
     // foot
     const fx = ankle[0]; const fw = 0.048 * H; const fl = 0.115 * H; const fh = 0.035 * H;
+    const footStart = P.length / 3;
     loft([
       { y: 0, rx: fw * 0.9, rz: fl * 0.5, cx: fx },
       { y: fh, rx: fw * 0.8, rz: fl * 0.34, cx: fx },
     ], 10, rows.shoes, true, true);
     // shift the foot forward a little
-    for (let i = P.length / 3 - 20; i < P.length / 3; i += 1) P[i * 3 + 2] += fl * 0.28;
+    for (let i = footStart; i < P.length / 3; i += 1) P[i * 3 + 2] += fl * 0.28;
   }
   // faces must point outward: measure each triangle against the body axis
   const tri = I.length / 3;
@@ -790,6 +796,71 @@ function personPalette(c) {
   rows.forEach((rgb, i) => {
     g.fillStyle = "rgb(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ")";
     g.fillRect(0, i, 8, 1);
+  });
+  return cv;
+}
+// The body's texture is the photo itself, not five flat swatches: one row per part,
+// the front half of each row is the real pixels (so the face lands on the face), the
+// back half is the same band mirrored, blurred and lifted so no cut line shows where
+// the two halves meet. Background never gets in: every pixel outside the silhouette
+// is replaced by that row's own colour before the band is drawn.
+function personAtlas(p) {
+  const RH = 64; const ROWS = 8; const FW = 512; const W = FW * 2;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = RH * ROWS;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#b8b2aa"; g.fillRect(0, 0, W, cv.height);
+  const m = p.m; const w = p.w; const h = p.h;
+  let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (!m[y * w + x]) continue;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < x0 || y1 < y0) return cv;
+  const src = document.createElement("canvas");
+  src.width = w; src.height = h;
+  const sg = src.getContext("2d");
+  sg.drawImage(p.canvas, 0, 0, w, h);
+  let dat = null;
+  try { dat = sg.getImageData(0, 0, w, h); } catch (e) { return cv; }
+  const d = dat.data;
+  for (let y = 0; y < h; y += 1) {
+    let r = 0; let gg = 0; let b = 0; let n = 0;
+    for (let x = x0; x <= x1; x += 1) {
+      if (!m[y * w + x]) continue;
+      const k = (y * w + x) * 4;
+      if (d[k + 3] < 200) continue;
+      r += d[k]; gg += d[k + 1]; b += d[k + 2]; n += 1;
+    }
+    if (n < 4) continue;
+    const ar = Math.round(r / n); const ag2 = Math.round(gg / n); const ab = Math.round(b / n);
+    for (let x = 0; x < w; x += 1) {
+      if (m[y * w + x]) continue;
+      const k = (y * w + x) * 4;
+      d[k] = ar; d[k + 1] = ag2; d[k + 2] = ab; d[k + 3] = 255;
+    }
+  }
+  sg.putImageData(dat, 0, 0);
+  // rows: skin, hair, shirt, trousers, shoes, then spares for the parts whose
+  // colour nobody can see in the photo
+  const bands = [[0.055, 0.125], [0.0, 0.06], [0.30, 0.48], [0.60, 0.84], [0.93, 1.0], [0.10, 0.20], [0.40, 0.60], [0.60, 0.80]];
+  const Hpx = y1 - y0 + 1;
+  const bw = x1 - x0 + 1;
+  bands.forEach((bf, i) => {
+    const ya = Math.max(0, Math.round(y0 + Hpx * bf[0]));
+    const yb = Math.min(h - 1, Math.round(y0 + Hpx * bf[1]));
+    const bh = Math.max(2, yb - ya + 1);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(src, x0, ya, bw, bh, 0, i * RH, FW, RH);
+    g.save();
+    try { g.filter = "blur(6px) brightness(1.05)"; } catch (e) { /* no filter: plain mirror */ }
+    g.translate(W, 0); g.scale(-1, 1);
+    g.drawImage(src, x0, ya, bw, bh, 0, i * RH, FW, RH);
+    g.restore();
+    g.setTransform(1, 0, 0, 1, 0, 0);
   });
   return cv;
 }
@@ -913,15 +984,44 @@ async function run(file) {
       window.__cutDbg = "fallback " + (err && err.message);
       mask = depthMask(data, d.width, d.height, cfg.pct);
     }
-    const mesh = await buildInWorker({
-      depth: shape, dw: d.width, dh: d.height, mask,
-      strength: cfg.strength, smooth: cfg.smooth, segments: cfg.segments,
-      bevel: cfg.bevel, frameBevel: cfg.frameBevel,
-    });
+    // one photo of a standing person: the relief sheet is what turned a person into
+    // a crumpled plate. A person is a body, built from the silhouette's own
+    // measurements and textured with the photo.
+    let mesh = null;
+    let texCanvas = img.canvas;
+    const pm0 = { m: mask, w: d.width, h: d.height };
+    if (looksLikePerson(pm0)) {
+      const mc = document.createElement("canvas");
+      mc.width = d.width; mc.height = d.height;
+      mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
+      const meas = personMeasure({ m: mask, w: d.width, h: d.height }, 160);
+      if (meas) {
+        const pm = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
+        pm.person = true;
+        pm.palette = personAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
+        mesh = pm;
+        texCanvas = pm.palette;
+        window.__m360 = {
+          build: (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0",
+          photos: 1,
+          method: "person1",
+          tris: pm.indices.length / 3,
+          personDims: [meas.shoulderW, meas.hipW, meas.waistW, meas.headW].map((v) => +v.toFixed(2)),
+        };
+      }
+    }
+    if (!mesh) {
+      mesh = await buildInWorker({
+        depth: shape, dw: d.width, dh: d.height, mask,
+        strength: cfg.strength, smooth: cfg.smooth, segments: cfg.segments,
+        bevel: cfg.bevel, frameBevel: cfg.frameBevel,
+      });
+      if (window.__m360) window.__m360.method = "relief";
+    }
     setStage(2, "done"); progress(72);
 
     setStage(3, "run");
-    const tex = await textureBlob(img.canvas, cfg.tex);
+    const tex = await textureBlob(texCanvas, cfg.tex);
     const texBytes = new Uint8Array(await tex.arrayBuffer());
     setStage(3, "done"); progress(84);
 
@@ -938,7 +1038,7 @@ async function run(file) {
       mode: quality,
     };
     await showModel(url, glb, stats);
-    await setModel(mesh, img.canvas, stats, glb);
+    await setModel(mesh, texCanvas, stats, glb);
     setStage(5, "done"); progress(100);
     await saveHistory(glb, thumb(img.canvas), file.name || "model", mesh, img.canvas.toDataURL("image/png"), stats);
   } catch (e) {
