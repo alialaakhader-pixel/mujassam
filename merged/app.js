@@ -1296,7 +1296,7 @@ async function run(file) {
     let texCanvas = img.canvas;
     const pm0 = { m: mask, w: d.width, h: d.height };
     const picked = typeChoice();
-    if (picked === "person" || (picked === "auto" && looksLikePerson(pm0))) {
+    if ((picked === "person" || (picked === "auto" && looksLikePerson(pm0))) && !window.__personSolid) {
       const mc = document.createElement("canvas");
       mc.width = d.width; mc.height = d.height;
       mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
