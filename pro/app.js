@@ -3683,7 +3683,10 @@ if ("serviceWorker" in navigator) {
         window.__m360 = Object.assign({}, window.__m360, { method: "triposr", tris: mesh.tris });
         setNote("خلص.");
       } catch (e) {
-        setNote("الموديل الذكي ما اشتغلش: " + String((e && e.message) || e));
+        const msg = String((e && e.message) || e);
+        setNote(msg === "no-webgpu"
+          ? "المتصفح ده مش بيدعم WebGPU، فالموديل الذكي مش هيشتغل عليه. جرّب كروم على الكمبيوتر، أو استخدم «واقعي» على الموبايل."
+          : "الموديل الذكي ما اشتغلش: " + msg);
       } finally {
         btn.disabled = false;
       }

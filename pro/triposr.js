@@ -179,6 +179,9 @@ function normalsOf(P, I) {
 
 export async function smartPerson(input, height, onStatus) {
   const status = onStatus || (() => {});
+  if (!navigator.gpu) throw new Error("no-webgpu");
+  const adapter = await navigator.gpu.requestAdapter().catch(() => null);
+  if (!adapter) throw new Error("no-webgpu");
   status({ stage: "ort", frac: 0 });
   const ort = await ensureOrt();
 
@@ -275,9 +278,10 @@ export async function smartPerson(input, height, onStatus) {
       P[i] = -y; P[i + 1] = x;
     }
   } else if (ez > ey && ez > ex) {
+    // +Z is up in TripoSR's frame: turn it into +Y, which is up here
     for (let i = 0; i < P.length; i += 3) {
       const y = P[i + 1]; const z = P[i + 2];
-      P[i + 1] = -z; P[i + 2] = y;
+      P[i + 1] = z; P[i + 2] = -y;
     }
   }
   let y0 = 1e9; let y1 = -1e9; let ax = 0;
