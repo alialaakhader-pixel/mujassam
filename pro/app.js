@@ -1433,6 +1433,22 @@ async function run(file) {
       window.__m360.depthKind = window.__depthKind;
       window.__m360.tris = mesh.indices.length / 3;
     }
+    // whatever path built the body, a stray shard or a doubled face is what makes
+    // it read as broken. Keep the shell's own biggest pieces and drop the rest.
+    if (mesh && mesh.indices && mesh.indices.length) {
+      try {
+        const BQ = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
+        const mr = await import("./m360.js?v=" + BQ);
+        if (mr.repairMesh) {
+          const rp = mr.repairMesh(mesh, { minFrac: 0.05 });
+          if (rp && rp.indices && rp.indices.length > 300) {
+            mesh = rp;
+            window.__m360.removedTris = rp.removedTris || 0;
+            window.__m360.tris = rp.indices.length / 3;
+          }
+        }
+      } catch (e) { /* the model stands as built */ }
+    }
     setStage(2, "done"); progress(72);
 
     setStage(3, "run");
@@ -1991,6 +2007,14 @@ async function run360(files) {
       mesh = { positions: P2, normals: N2, uvs: sm.uvs, indices: I2 };
     } else {
       mesh = { positions: fused.positions, normals: fused.normals, uvs: fused.uvs, indices: fused.indices };
+    }
+    if (m360.repairMesh) {
+      const rp = m360.repairMesh(mesh, { minFrac: 0.02 });
+      if (rp && rp.indices && rp.indices.length > 300) {
+        mesh = rp;
+        window.__m360.removedTris = rp.removedTris || 0;
+        window.__m360.tris = rp.indices.length / 3;
+      }
     }
     }
   } else {

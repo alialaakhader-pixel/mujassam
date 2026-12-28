@@ -888,3 +888,89 @@ export function normalizeDepthShared(masks, depths, S, opts = {}) {
     return out;
   });
 }
+
+/* A model can be the right shape and still read as broken: a stray shard, a
+   doubled face, a torn rim. Weld by position, drop degenerate and repeated
+   triangles, then keep only the connected shells that are at least minFrac of
+   the biggest one. Normals are re-derived from the kept faces. */
+export function repairMesh(mesh, opts = {}) {
+  const minFrac = opts.minFrac === undefined ? 0.02 : opts.minFrac;
+  const P = mesh.positions;
+  const I = mesh.indices;
+  if (!P || !I || !I.length) return mesh;
+  const nV = P.length / 3;
+  const weld = new Map();
+  const idOf = new Int32Array(nV);
+  for (let i = 0; i < nV; i += 1) {
+    const k = Math.round(P[i * 3] * 1e4) + ',' + Math.round(P[i * 3 + 1] * 1e4) + ',' + Math.round(P[i * 3 + 2] * 1e4);
+    let id = weld.get(k);
+    if (id === undefined) { id = weld.size; weld.set(k, id); }
+    idOf[i] = id;
+  }
+  const nodes = weld.size;
+  const seen = new Set();
+  const tris = [];
+  for (let t = 0; t < I.length; t += 3) {
+    const a = idOf[I[t]];
+    const b = idOf[I[t + 1]];
+    const c = idOf[I[t + 2]];
+    if (a === b || b === c || a === c) continue;
+    const key = [a, b, c].sort((x, y) => x - y).join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tris.push(t);
+  }
+  if (!tris.length) return mesh;
+  const parent = new Int32Array(nodes);
+  for (let i = 0; i < nodes; i += 1) parent[i] = i;
+  const find = (x0) => { let x = x0; while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  for (const t of tris) {
+    const a = find(idOf[I[t]]);
+    parent[find(idOf[I[t + 1]])] = a;
+    parent[find(idOf[I[t + 2]])] = a;
+  }
+  const sizes = new Map();
+  for (const t of tris) {
+    const r = find(idOf[I[t]]);
+    sizes.set(r, (sizes.get(r) || 0) + 1);
+  }
+  let biggest = 0;
+  for (const v of sizes.values()) if (v > biggest) biggest = v;
+  const keep = tris.filter((t) => sizes.get(find(idOf[I[t]])) >= biggest * minFrac);
+  const remap = new Map();
+  const pos = []; const uv = []; const idx = [];
+  for (const t of keep) {
+    for (let c = 0; c < 3; c += 1) {
+      const src = I[t + c];
+      let dst = remap.get(src);
+      if (dst === undefined) {
+        dst = pos.length / 3;
+        remap.set(src, dst);
+        pos.push(P[src * 3], P[src * 3 + 1], P[src * 3 + 2]);
+        if (mesh.uvs) uv.push(mesh.uvs[src * 2], mesh.uvs[src * 2 + 1]);
+      }
+      idx.push(dst);
+    }
+  }
+  const op = new Float32Array(pos);
+  const on = new Float32Array(op.length);
+  const oi = new Uint32Array(idx);
+  for (let t = 0; t < oi.length; t += 3) {
+    const ia = oi[t] * 3; const ib = oi[t + 1] * 3; const ic = oi[t + 2] * 3;
+    const e1x = op[ib] - op[ia]; const e1y = op[ib + 1] - op[ia + 1]; const e1z = op[ib + 2] - op[ia + 2];
+    const e2x = op[ic] - op[ia]; const e2y = op[ic + 1] - op[ia + 1]; const e2z = op[ic + 2] - op[ia + 2];
+    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
+    for (const ii of [ia, ib, ic]) { on[ii] += nx; on[ii + 1] += ny; on[ii + 2] += nz; }
+  }
+  for (let i = 0; i < on.length; i += 3) {
+    const l = Math.hypot(on[i], on[i + 1], on[i + 2]) || 1;
+    on[i] /= l; on[i + 1] /= l; on[i + 2] /= l;
+  }
+  return {
+    positions: op,
+    normals: on,
+    uvs: mesh.uvs ? new Float32Array(uv) : mesh.uvs,
+    indices: oi,
+    removedTris: I.length / 3 - keep.length,
+  };
+}
