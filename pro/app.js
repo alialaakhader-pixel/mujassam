@@ -1753,11 +1753,21 @@ async function run(file) {
                 pcv.width = d.width; pcv.height = d.height;
                 pcv.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
                 const px = pcv.getContext("2d").getImageData(0, 0, d.width, d.height).data;
-                const cx2 = (x0 + x1) / 2; const cy2 = (y0 + y1) / 2;
-                const rad = Math.min(bw, bh) / 2;
+                // the crop block below re-declares x0..y1 in this same scope, so
+                // the box is measured again here under its own names
+                let ax0 = d.width; let ax1 = -1; let ay0 = d.height; let ay1 = -1;
+                for (let yy = 0; yy < d.height; yy += 1) {
+                  for (let xx = 0; xx < d.width; xx += 1) {
+                    if (!mask[yy * d.width + xx]) continue;
+                    if (xx < ax0) ax0 = xx; if (xx > ax1) ax1 = xx;
+                    if (yy < ay0) ay0 = yy; if (yy > ay1) ay1 = yy;
+                  }
+                }
+                const cx2 = (ax0 + ax1) / 2; const cy2 = (ay0 + ay1) / 2;
+                const rad = Math.min(ax1 - ax0 + 1, ay1 - ay0 + 1) / 2;
                 let cS = 0; let cN = 0; let rS = 0; let rN = 0;
-                for (let yy = y0; yy <= y1; yy += 2) {
-                  for (let xx = x0; xx <= x1; xx += 2) {
+                for (let yy = ay0; yy <= ay1; yy += 2) {
+                  for (let xx = ax0; xx <= ax1; xx += 2) {
                     if (!mask[yy * d.width + xx]) continue;
                     const dd = Math.hypot(xx - cx2, yy - cy2) / rad;
                     const o = (yy * d.width + xx) * 4;
