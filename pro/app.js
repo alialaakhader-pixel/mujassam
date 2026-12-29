@@ -683,7 +683,7 @@ function personFromBase(base, m) {
   const scaleXZ = scaleY * widthNudge;
   const shY = 0.877 * H;                     // the template's shoulder height
   const shX = 0.141 * H * widthNudge;        // and its shoulder joint
-  const CLOTH = [0.75, 0.60];                // the atlas's cloth block
+  const CLOTH = [0.66, 0.27];                // the atlas's cloth block
   const HAIRUV = [0.30, 0.10];               // the atlas's hair block
   const SKIN = [0.08, 0.55];                 // plain skin
 
@@ -732,7 +732,7 @@ function personFromBase(base, m) {
     const dx = x - sgn * shX; const dy = y - shY;
     const r = Math.hypot(dx, dy);
     if (r < 1e-6 || r > 0.95 * H) return null;
-    const a1 = Math.atan2(dy, dx) - sgn * 1.15;
+    const a1 = Math.atan2(dy, dx) - sgn * 1.32;
     return [sgn * shX + Math.cos(a1) * r, shY + Math.sin(a1) * r, z];
   });
   place("helper-tights", null);
@@ -1094,6 +1094,25 @@ function personPhotoAtlas(p) {
   // A solid hair block the hair mesh samples: one colour, no atlas leak.
   g.fillStyle = `rgb(${Math.round(hair[0])},${Math.round(hair[1])},${Math.round(hair[2])})`;
   g.fillRect(W * 0.24, HH * 0.02, W * 0.12, HH * 0.16);
+  // and a solid cloth block for the dress, sampled from the photo's own dress
+  {
+    let r = 60; let gg = 52; let bb = 48;
+    try {
+      const src = p.canvas.getContext("2d", { willReadFrequently: true })
+        .getImageData(x0, y0, bw, bh).data;
+      let sr = 0; let sg = 0; let sb = 0; let sn = 0;
+      for (let y = Math.floor(bh * 0.35); y < Math.floor(bh * 0.62); y += 2) {
+        for (let x = Math.floor(bw * 0.28); x < Math.floor(bw * 0.72); x += 2) {
+          if (!m[(y + y0) * w + (x + x0)]) continue;
+          const o = (y * bw + x) * 4;
+          sr += src[o]; sg += src[o + 1]; sb += src[o + 2]; sn += 1;
+        }
+      }
+      if (sn > 30) { r = sr / sn; gg = sg / sn; bb = sb / sn; }
+    } catch (e) { /* keep the fallback */ }
+    g.fillStyle = `rgb(${Math.round(r)},${Math.round(gg)},${Math.round(bb)})`;
+    g.fillRect(W * 0.60, HH * 0.20, W * 0.12, HH * 0.15);
+  }
 
   // Left half: the body. Only the head band carries photo pixels, because that is
   // the only part of the body the photo actually describes.
