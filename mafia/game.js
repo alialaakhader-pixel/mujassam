@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0100';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0100';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0100';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0100';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0100';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0100';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0100';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0100';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0113';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0113';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0113';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0113';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0113';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0113';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0113';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0113';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1062,12 +1062,15 @@ function aliveChip() {
 }
 
 /* ============================== GAME SETUP ============================== */
-function rolePlan(n) {
-  const mafiaCount = Math.max(2, Math.round(n / 4));
+const SETTINGS = { n: 16, mafia: 4 };
+function maxMafia(n) { return Math.max(2, Math.floor(n / 3)); }
+function rolePlan(n, mafiaWant) {
+  const mafiaCount = Math.max(2, Math.min(maxMafia(n), mafiaWant || Math.round(n / 4)));
   const roles = [];
   roles.push('leader');
   if (mafiaCount >= 3) roles.push('silencer');
   for (let i = roles.length; i < mafiaCount; i++) roles.push('mafia');
+  if (mafiaCount >= 4 && n >= 14) roles.push('mafia');
   roles.push('doctor', 'detective');
   if (n >= 9) roles.push('sniper');
   if (n >= 10) roles.push('mayor');
@@ -1084,7 +1087,7 @@ function newGame(myId) {
   S.day = 1; S.night = 1; S.phase = 'night';
   S.kill = null; S.protect = null; S.protectPrev = null; S.mute = null; S.check = null; S.shot = null;
   S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = [];
-  const roles = shuffle(rolePlan(S.N));
+  const roles = shuffle(rolePlan(S.N, SETTINGS.mafia));
   if (JUDGE.on) roles[0] = 'judge';
   S.players = S.cast.map((c, i) => ({
     id: i, name: c.name, slug: c.slug, role: roles[i], alive: true, isHuman: i === myId,
@@ -1799,6 +1802,36 @@ function judgeCamera() {
 
 /* ============================== BOOT ============================== */
 const TAKEN = [];   // الشخصيات اللي اتاخدت
+function drawMafiaRow() {
+  const row = $('mafiaRow');
+  if (!row) return;
+  row.innerHTML = '';
+  const top = maxMafia(SETTINGS.n);
+  if (SETTINGS.mafia > top) SETTINGS.mafia = top;
+  for (let m = 2; m <= top; m++) {
+    const b = document.createElement('button');
+    b.textContent = m;
+    b.style.minWidth = '44px';
+    b.className = m === SETTINGS.mafia ? 'primary' : 'ghost';
+    b.onclick = () => {
+      SETTINGS.mafia = m;
+      row.querySelectorAll('button').forEach((x, k) => x.className = (2 + k === m) ? 'primary' : 'ghost');
+      deckSummary();
+    };
+    row.appendChild(b);
+  }
+}
+function deckSummary() {
+  const el = $('deckSummary');
+  if (!el) return;
+  const n = SETTINGS.n, m = SETTINGS.mafia;
+  const deck = rolePlan(n, m);
+  const count = r => deck.filter(x => x === r).length;
+  const maf = count('leader') + count('mafia') + count('silencer');
+  el.innerHTML = `التوزيع: <b>${maf}</b> مافيا (زعيم ${count('leader')} · فرد ${count('mafia')} · مسكّت ${count('silencer')}) — ` +
+    `<b>${n - maf}</b> صالحين (طبيب ${count('doctor')} · محقق ${count('detective')} · قناص ${count('sniper')} · عمدة ${count('mayor')} · منتقم ${count('avenger')} · مواطن ${count('citizen')})`;
+}
+
 function buildPickGrid() {
   const grid = $('pickGrid');
   grid.innerHTML = '';
@@ -1861,18 +1894,22 @@ function wireUI() {
   };
   const row = $('countRow');
   row.innerHTML = '';
-  [8, 10, 12, 14, 16, 18, 20].forEach(n => {
+  for (let n = 8; n <= 20; n++) {
     const b = document.createElement('button');
     b.textContent = n;
-    b.className = n === S.N ? 'primary' : 'ghost';
+    b.style.minWidth = '44px';
+    b.className = n === SETTINGS.n ? 'primary' : 'ghost';
     b.onclick = () => {
-      S.N = n;
-      row.querySelectorAll('button').forEach(x => x.className = 'ghost');
-      b.className = 'primary';
+      SETTINGS.n = n;
+      SETTINGS.mafia = Math.min(SETTINGS.mafia, maxMafia(n));
+      row.querySelectorAll('button').forEach((x, k) => x.className = (8 + k === n) ? 'primary' : 'ghost');
+      drawMafiaRow(); deckSummary();
     };
     row.appendChild(b);
-  });
+  }
+  drawMafiaRow(); deckSummary();
   $('btnStart').onclick = () => {
+    S.N = SETTINGS.n;
     showScreen('startScreen', false);
     buildPickGrid();
     showScreen('pickScreen');

@@ -234,7 +234,7 @@ function broadcastAll(msg) {
 }
 
 function startGame() {
-  if (roster.length < 5) { olError('محتاج ٥ لاعبين على الأقل'); return; }
+  if (roster.length < 8) { olError('محتاج ٨ لاعبين على الأقل — الكراسي الفاضية تفضل فاضية'); return; }
   const deck = shuffle(buildDeck(roster.length));
   roster.forEach((p, i) => {
     const role = deck[i];
