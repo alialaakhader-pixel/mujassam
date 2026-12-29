@@ -1769,7 +1769,7 @@ async function run(file) {
                 planView = dark > 12;
                 planWhy = "middle is " + dark.toFixed(0) + " darker than the rim";
               }
-            } catch (e) { planView = false; planWhy = "analysis failed"; }
+            } catch (e) { planView = false; planWhy = "analysis failed: " + String((e && e.message) || e); }
             const applyCupUV = (mode) => {
               for (let v = 0; v * 2 < U3.length; v += 1) {
                 const i2 = v * 2; const j2 = v * 3;
