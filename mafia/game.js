@@ -1386,6 +1386,7 @@ function checkWin() {
 function endGame(team) {
   S.over = true;
   setActions([]);
+  try { document.querySelector('.eyes-scene')?.classList.remove('on', 'closed', 'waking'); } catch (e) {}
   const card = $('modalCard');
   const iWin = ROLES[me().role].team === team;
   try { SFX.stopMusic(); (iWin ? SFX.win : SFX.lose)(); } catch (e) {}
