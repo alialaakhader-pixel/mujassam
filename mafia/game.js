@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2041';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2046';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -694,8 +694,20 @@ function refreshVisuals() {
         m.material.opacity = alive ? 1 : 0.34;
       }
     });
-    o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
+    // a dead player lies flat on the floor beside their chair, pushed out
+    // clear of the table: tilting the standing model sideways laid them
+    // across the table and chairs
+    o.model.rotation.z = 0;
+    o.model.rotation.x = alive ? 0 : -Math.PI / 2;
+    if (!alive) {
+      const dx = o.model.position.x; const dz = o.model.position.z;
+      const L = Math.hypot(dx, dz) || 1;
+      o.model.position.x = dx + (dx / L) * 0.85;
+      o.model.position.z = dz + (dz / L) * 0.85;
+      o.model.position.y = 0.16;
+    }
     o.label.material.opacity = alive ? 1 : 0.4;
+    o.label.position.y = alive ? 1.54 : 0.42;
   });
 }
 
