@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=182";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=182";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=182";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=182";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=182";
+import { buildMesh, depthMask } from "./mesh-core.js?v=183";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=183";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=183";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=183";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=183";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=182", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=183", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -2623,6 +2623,22 @@ async function finishBuild(mesh, texCanvas, name, started, cfg) {
   const stats = { tris: mesh.indices.length / 3, bytes: glb.size, ms: performance.now() - started, mode: quality };
   await showModel(url, glb, stats);
   await setModel(mesh, texCanvas, stats, glb);
+  // setModel's plan-cup camera is written before the viewer fits the model and
+  // the fit resets yaw/pitch to the default level angle, which hides the lid.
+  // Re-apply it on the next frame, after the fit has run.
+  if (window.__m360 && window.__m360.cupPlan && window.__viewer) {
+    const v = window.__viewer;
+    requestAnimationFrame(() => {
+      v.yaw = 0.35; v.pitch = 0.95;
+      if (v.fitDist) v.dist = v.fitDist;
+      v.camera.position.set(
+        v.dist * Math.cos(v.pitch) * Math.sin(v.yaw),
+        v.dist * Math.sin(v.pitch),
+        v.dist * Math.cos(v.pitch) * Math.cos(v.yaw)
+      );
+      v.camera.lookAt(0, 0, 0);
+    });
+  }
   setStage(5, "done"); progress(100);
   await saveHistory(glb, thumb(texCanvas), name, mesh, texCanvas.toDataURL("image/png"), stats);
   $("skel").hidden = true;
