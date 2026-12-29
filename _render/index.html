@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#e9ecf2;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+</head><body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const u = new URLSearchParams(location.search).get('u');
+const W = 640, H = 640;
+const r = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+r.setSize(W,H); r.setPixelRatio(1); r.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(r.domElement);
+const sc = new THREE.Scene(); sc.background = new THREE.Color(0xe9ecf2);
+sc.add(new THREE.HemisphereLight(0xffffff, 0x9aa3b2, 2.2));
+const d1 = new THREE.DirectionalLight(0xffffff, 2.4); d1.position.set(3,5,4); sc.add(d1);
+const d2 = new THREE.DirectionalLight(0xffffff, 1.1); d2.position.set(-4,2,-3); sc.add(d2);
+const cam = new THREE.PerspectiveCamera(32, 1, 0.01, 200);
+new GLTFLoader().load(u, (g)=>{
+  const o = g.scene; sc.add(o);
+  const box = new THREE.Box3().setFromObject(o); const c = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3()).length();
+  o.position.sub(c);
+  const dist = size * 1.15;
+  cam.position.set(dist*0.62, dist*0.5, dist*0.85); cam.lookAt(0,0,0);
+  cam.updateProjectionMatrix();
+  r.render(sc,cam);
+  window.__done = true;
+}, undefined, (e)=>{ window.__err = String(e); });
+</script></body></html>
