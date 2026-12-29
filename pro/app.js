@@ -1738,6 +1738,7 @@ async function run(file) {
             // the default has to show the picture: a full wrap across the front
             // reads as a printed cup, a narrow band reads as a blank one
             const span = 1;
+            const wallPt = [0.5, 0.06];
             const square = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
             const ambiguous = square < 0.18;
             const applyCupUV = (mode) => {
@@ -1745,7 +1746,7 @@ async function run(file) {
                 const i2 = v * 2; const j2 = v * 3;
                 const wall = v < wallVerts;
                 if (mode === "lid") {
-                  if (wall) { U3[i2] = 0.5; U3[i2 + 1] = 0.06; } else {
+                  if (wall) { U3[i2] = wallPt[0]; U3[i2 + 1] = wallPt[1]; } else {
                     U3[i2] = 0.5 + P3[j2];
                     U3[i2 + 1] = 0.5 + P3[j2 + 2];
                   }
@@ -1753,7 +1754,7 @@ async function run(file) {
                   const th = Math.atan2(P3[j2 + 2], P3[j2]);
                   U3[i2] = 0.5 - 0.5 * Math.sin(th) * span;
                   U3[i2 + 1] = P3[j2 + 1] / 0.75;
-                } else { U3[i2] = 0.5; U3[i2 + 1] = 0.06; }
+                } else { U3[i2] = wallPt[0]; U3[i2 + 1] = wallPt[1]; }
               }
             };
             applyCupUV("wall");
@@ -1766,7 +1767,7 @@ async function run(file) {
               }
               return [window.__cupShape ? window.__cupShape.mode : '?', +u0.toFixed(3), +u1.toFixed(3), +v0.toFixed(3), +v1.toFixed(3)];
             };
-            window.__cupShape = { mode: "wall", ambiguous, span, apply: applyCupUV, uv: U3 };
+            window.__cupShape = { mode: "wall", ambiguous, span, apply: applyCupUV, uv: U3, wallPt };
           } else {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
@@ -1791,6 +1792,27 @@ async function run(file) {
             mc2.width = d.width; mc2.height = d.height;
             mc2.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
             cg.drawImage(mc2, x0, y0, cc.width, cc.height, 0, 0, cc.width, cc.height);
+            // the flat wall takes the object's own average colour: a single
+            // pixel can be the white background, which read as an empty cup
+            try {
+              const px = cg.getImageData(0, 0, cc.width, cc.height).data;
+              let sr = 0; let sg = 0; let sb = 0; let sn = 0;
+              for (let yy = 0; yy < cc.height; yy += 2) {
+                for (let xx = 0; xx < cc.width; xx += 2) {
+                  const mx = xx + x0; const my = yy + y0;
+                  if (mx >= d.width || my >= d.height || !mask[my * d.width + mx]) continue;
+                  const o = (yy * cc.width + xx) * 4;
+                  sr += px[o]; sg += px[o + 1]; sb += px[o + 2]; sn += 1;
+                }
+              }
+              if (sn > 0 && window.__cupShape) {
+                cg.fillStyle = `rgb(${Math.round(sr / sn)},${Math.round(sg / sn)},${Math.round(sb / sn)})`;
+                cg.fillRect(0, 0, 4, 4);
+                window.__cupShape.wallPt[0] = 2 / cc.width;
+                window.__cupShape.wallPt[1] = 1 - (2 / cc.height);
+                window.__cupShape.apply(window.__cupShape.mode);
+              }
+            } catch (e) { /* keep the single pixel */ }
             mesh = g;
             texCanvas = cc;
             window.__m360 = window.__m360 || {};
@@ -1914,6 +1936,7 @@ async function run(file) {
           // buffer it wraps is not the same array the builder handed over, so the
           // values have to be copied in and flagged
           const v = window.__viewer;
+          if (v && v.applyCam) { v.pitch = cs.mode === "lid" ? 0.6 : 0.12; v.applyCam(); }
           if (v && v.obj && v.obj.geometry && v.obj.geometry.attributes.uv) {
             const attr = v.obj.geometry.attributes.uv;
             attr.array.set(cs.uv);
@@ -2882,6 +2905,7 @@ async function ensureViewer() {
     camera.lookAt(0, 0, 0);
   };
 
+  state.applyCam = applyCam;
   let dragging = false, lastX = 0, lastY = 0;
   canvas.addEventListener("pointerdown", (e) => {
     dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId);
