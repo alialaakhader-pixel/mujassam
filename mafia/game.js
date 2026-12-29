@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2235';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2235';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2235';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2235';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2235';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2235';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2235';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2252';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2252';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2252';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2252';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2252';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2252';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2252';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -342,35 +342,25 @@ async function setupHand() {
   } else { console.log('HAND animator skipped'); }
   FP.show = false;
 }
-// The hand view-model is framed in screen terms, not world units: a fixed HORIZONTAL fov
-// (so the arm keeps the same width relative to the frame on any screen) and a target spot
-// given in normalised screen coordinates. The vertical fov follows from the aspect.
-const FP_HFOV = 90 * Math.PI / 180;   // fixed horizontal field of view
-const FP_FRAME_W = 2.1;               // world width of the frame at the hand's depth
-const FP_AT = { x: 0.42, y: -0.55 };  // where the hand sits on screen (NDC)
+// Framing for the hand view-model, kept in the arm's own axes so the shape (arm crossing
+// in from the lower right, fist toward the target) is the same everywhere. The only thing
+// that adapts to the screen is the distance: a tall phone frame is narrower in width, so the
+// whole rig is pushed back by a capped factor, which keeps the hand from filling the frame.
 function fpFrame() {
   const cam = FP.cam, hb = FP.handBone;
   if (!cam || !hb) return;
   const aspect = cam.aspect || 1.6;
-  const tanH = Math.tan(FP_HFOV / 2);
-  cam.fov = 2 * Math.atan(tanH / aspect) * 180 / Math.PI;  // keep width constant
-  cam.updateProjectionMatrix();
-  const d = FP_FRAME_W / (2 * tanH);
-  const vw = FP_FRAME_W, vh = vw / aspect;
-
+  const f = Math.min(1.4, Math.max(1, Math.sqrt(1.6 / aspect)));
   const hp = new THREE.Vector3(); hb.getWorldPosition(hp);
   const sp = new THREE.Vector3();
-  const fwd = FP.shoulderBone
+  const armDir = FP.shoulderBone
     ? (FP.shoulderBone.getWorldPosition(sp), hp.clone().sub(sp).normalize())
     : new THREE.Vector3(0, 0, -1);
-  const worldUp = new THREE.Vector3(0, 1, 0);
-  const right = new THREE.Vector3().crossVectors(fwd, worldUp).normalize();
-  const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
-  cam.up.copy(up);
-  cam.position.copy(hp).addScaledVector(fwd, -d)
-    .addScaledVector(right, -FP_AT.x * vw / 2)
-    .addScaledVector(up, -FP_AT.y * vh / 2);
-  cam.lookAt(hp.clone().addScaledVector(fwd, 1));
+  cam.up.set(0, 1, 0);
+  cam.position.copy(hp).addScaledVector(armDir, -0.95 * f)
+    .add(new THREE.Vector3(0.20 * f, 0.34 * f, 0));
+  cam.lookAt(hp.clone().addScaledVector(armDir, 0.55 * f)
+    .add(new THREE.Vector3(-0.08 * f, -0.12 * f, 0)));
   cam.updateMatrixWorld();
 }
 function fpHeadPos(p) {
@@ -1521,6 +1511,12 @@ function animate() {
       const t = (S.players || []).find(p => p && p.role && ROLES[p.role] && ROLES[p.role].team !== 'mafia') || (S.players || [])[1];
       FP.demoName = (t && t.name) || 'المعلم سليم';
       enterFP({ id: 0 }, () => {}, 'kill');
+      if (new URLSearchParams(location.search).get('fist') === '1') {
+        setTimeout(() => {
+          try { FP.anim && FP.anim.fist(); console.log('HAND fist called'); }
+          catch (e) { console.log('HAND fist error: ' + e.message); }
+        }, 200);
+      }
     }, 2600);
   }
   if (new URLSearchParams(location.search).get('fp') === '1') {
