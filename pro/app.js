@@ -731,7 +731,9 @@ function personFromBase(base, m) {
         const x = Math.cos(a) * rad; const z = Math.sin(a) * rad;
         mP.push(x, y, z);
         const xn = Math.max(-1, Math.min(1, x / (0.55 * H)));
-        mU.push(0.5 + 0.5 * (sg / segs), Math.max(0, Math.min(1, y / H)));
+        // one cloth colour for the whole skirt: wrapping the photo around the cone
+        // left vertical seams and colour bands where the wrap met the atlas edge
+        mU.push(0.62, 0.62);
       }
     }
     for (let r = 0; r < rows; r += 1) {
