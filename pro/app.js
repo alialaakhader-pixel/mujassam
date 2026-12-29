@@ -1718,38 +1718,16 @@ async function run(file) {
         // a plan view is an opening on top of a straight wall, not a revolved
         // ellipse (that came out as a pot, wide in the middle and pinched at the rim)
         const g = window.__cupPlan && m3.cylinderBody
-          ? m3.cylinderBody({ segments: 96, radius: 0.5, height: 0.75 })
+          ? m3.cylinderBody({ segments: 96, radius: 0.5, height: 0.75, wallUV: [0.5, 0.06] })
           : m3.latheBody(useMask, { segments: 96, extent: 1 });
         if (g && g.indices && g.indices.length > 300) {
           const P3 = g.positions; const U3 = g.uvs;
-          if (window.__cupPlan) {
-            // a photo taken from above belongs on the lid, not wrapped round the
-            // wall: project it down onto the top face and give the wall one colour
-            // from the object's own edge.
-            let ymax = -1e9; let rmax = 1e-6;
-            for (let j = 0; j < P3.length; j += 3) {
-              if (P3[j + 1] > ymax) ymax = P3[j + 1];
-              const rr = Math.hypot(P3[j], P3[j + 2]);
-              if (rr > rmax) rmax = rr;
-            }
-            for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
-              const x = P3[j]; const y = P3[j + 1]; const z = P3[j + 2];
-              if (y > ymax - 0.02) {
-                U3[i] = 0.5 + 0.5 * (x / rmax);
-                U3[i + 1] = 0.5 + 0.5 * (z / rmax);
-              } else {
-                // the wall is one colour taken from a single pixel of the object's
-                // own edge; sampling a whole row stretched the photo up the wall
-                U3[i] = 0.5;
-                U3[i + 1] = 0.06;
-              }
-            }
-          } else if (!window.__cupPlan) {
+          if (!window.__cupPlan) {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
-            for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
-              const th = Math.atan2(P3[j + 2], P3[j]);
-              U3[i] = 0.5 - 0.5 * Math.cos(th);
+            for (let i2 = 0, j2 = 0; i2 < U3.length; i2 += 2, j2 += 3) {
+              const th = Math.atan2(P3[j2 + 2], P3[j2]);
+              U3[i2] = 0.5 - 0.5 * Math.cos(th);
             }
           }
           let x0 = d.width; let x1 = -1; let y0 = d.height; let y1 = -1;
