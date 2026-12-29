@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=180";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=180";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=180";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=180";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=180";
+import { buildMesh, depthMask } from "./mesh-core.js?v=181";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=181";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=181";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=181";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=181";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=180", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=181", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1131,7 +1131,7 @@ function cupTemplate(px0, py0, bw, bh, canvas) {
     for (let y = 0; y < bh; y += 2) {
       for (let x = 0; x < bw; x += 2) {
         const d = Math.hypot(x - cx, y - cy) / rr;
-        if (d < 0.78 || d > 1.01) continue;
+        if (d < 0.45 || d > 0.78) continue;
         const o = (y * bw + x) * 4;
         if (dat[o + 3] < 200) continue;
         rs += dat[o]; gs += dat[o + 1]; bs += dat[o + 2]; n += 1;
@@ -1176,7 +1176,11 @@ function cupTemplate(px0, py0, bw, bh, canvas) {
       const x = Math.sin(th) * rd.r; const z = Math.cos(th) * rd.r;
       pos.push(x, rd.y, z);
       if (rd.kind === "lid") {
-        uv.push(U0 + SPAN * (0.5 + x / (2 * rTop)), U0 + SPAN * (0.5 + z / (2 * rTop)));
+        // the crop is the mask bbox, so the cup is the circle inside it: sample
+        // that circle, never the table around it
+        const f = rd.r === 0 ? 0 : Math.hypot(x, z) / rTop;
+        const ang = Math.atan2(x, z);
+        uv.push(U0 + SPAN * (0.5 + 0.5 * f * Math.sin(ang)), U0 + SPAN * (0.5 + 0.5 * f * Math.cos(ang)));
       } else if (rd.kind === "wall") {
         uv.push(0.048, 0.06 + 0.88 * rd.t);
       } else {
