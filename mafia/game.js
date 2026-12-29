@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2215';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2215';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2215';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2215';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2215';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2215';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2215';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2218';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2218';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2218';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2218';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2218';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2218';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2218';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -310,7 +310,9 @@ async function setupHand() {
     o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
     if (o.material) { o.material = o.material.clone(); o.material.envMapIntensity = 0.9; }
   });
-  handScene.add(src);
+  const handRoot = new THREE.Group();
+  handRoot.add(src);
+  handScene.add(handRoot);
 
   const handCam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 20);
   let handBone = null, shoulderBone = null;
@@ -328,10 +330,10 @@ async function setupHand() {
   handCam.lookAt(hp.clone().add(new THREE.Vector3(-0.34, 0.22, 0)));
   console.log('HAND handPos ' + [hp.x, hp.y, hp.z].map(n => +n.toFixed(2)).join(',') +
     ' camPos ' + [handCam.position.x, handCam.position.y, handCam.position.z].map(n => +n.toFixed(2)).join(','));
-  FP.scene = handScene; FP.cam = handCam; FP.arm = src;
+  FP.scene = handScene; FP.cam = handCam; FP.arm = src; FP.rig = handRoot;
   if (new URLSearchParams(location.search).get('noanim') !== '1') {
     try {
-      FP.anim = createHandAnimator(THREE, src, { side: 'R', aimRoot: src });
+      FP.anim = createHandAnimator(THREE, src, { side: 'R', aimRoot: handRoot });
       FP.anim.lower();
       console.log('HAND ready');
     } catch (e) { console.warn('hand animator:', e.message); }
@@ -345,16 +347,16 @@ function fpHeadPos(p) {
   return new THREE.Vector3(seat.x * k, 1.62, seat.z * k);
 }
 function enterFP(player, onPick, mode) {
-  if (!FP.group) { onPick(null); return; }
+  if (!FP.scene) { onPick(null); return; }
   FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0;
+  FP.show = true;
   controls.enabled = false;
   const pos = fpHeadPos(player);
   camera.position.copy(pos);
   FP.yaw = Math.atan2(-pos.x, -pos.z);
-  FP.pitch = -0.14;
+  FP.pitch = -0.10;
   camera.rotation.order = 'YXZ';
   camera.rotation.set(FP.pitch, FP.yaw, 0);
-  FP.group.visible = true;
   camera.fov = 70; camera.updateProjectionMatrix();
   if (FP.anim) FP.anim.point();
   hint(mode === 'avenger' ? 'بص على اللي هتاخده معاك ودوس' : 'بص على ضحيتك ودوس عليه');
@@ -381,7 +383,7 @@ function fpConfirm() {
   if (FP.anim) FP.anim.fist();
   setTimeout(() => { if (FP.anim) FP.anim.lower(); }, 550);
   setTimeout(() => {
-    FP.group.visible = false;
+    FP.show = false;
     FP.active = false;
     camera.fov = 42; camera.updateProjectionMatrix();
     controls.enabled = true;
@@ -861,6 +863,8 @@ function refreshVisuals() {
 
 /* ============================== NIGHT ============================== */
 function startNight() {
+  const forced = new URLSearchParams(location.search).get('role');
+  if (forced && ROLES[forced] && S.myId != null && S.players[S.myId]) S.players[S.myId].role = forced;
   try { SFX.startNight(); } catch (e) {}
   S.phase = 'night';
   phaseChip();
@@ -1406,7 +1410,16 @@ function animate() {
     if (FP.hold) { FP.hold.position.copy(camera.position); FP.hold.quaternion.copy(camera.quaternion); }
     const hit = fpAimTarget();
     FP.target = hit;
-    if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(hit.head); }
+    if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
+    if (FP.rig) {
+      const d = hit ? hit.head.clone().sub(camera.position) : new THREE.Vector3(0, 0, -1);
+      const yaw = Math.atan2(-d.x, -d.z) - FP.yaw;
+      const pitch = Math.atan2(d.y - camera.position.y, Math.hypot(d.x, d.z)) - FP.pitch;
+      const cy = Math.max(-0.55, Math.min(0.55, yaw));
+      const cp = Math.max(-0.30, Math.min(0.30, pitch));
+      FP.rig.rotation.y += (cy * 0.9 - FP.rig.rotation.y) * 0.15;
+      FP.rig.rotation.x += (-cp * 0.7 - FP.rig.rotation.x) * 0.15;
+    }
     if (FP.anim) FP.anim.update(1 / 60);
   } else {
     controls.update();
@@ -1447,6 +1460,11 @@ function animate() {
   buildTableAndSeats();
   await setupHand();
 
+  if (new URLSearchParams(location.search).get('fpdemo') === '1') {
+    document.getElementById('splashScreen').classList.remove('on');
+    document.getElementById('startScreen').classList.remove('on');
+    setTimeout(() => enterFP({ id: 0 }, () => {}, 'kill'), 2600);
+  }
   if (new URLSearchParams(location.search).get('fp') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
     document.getElementById('startScreen').classList.remove('on');
