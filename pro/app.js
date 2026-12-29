@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=170";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=170";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=170";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=170";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=170";
+import { buildMesh, depthMask } from "./mesh-core.js?v=171";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=171";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=171";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=171";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=171";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=170", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=171", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -973,8 +973,36 @@ async function singleCupLathe(mask, w, h, canvas) {
     let plan = false;
     const sfPlan = silhouetteFeatures(mask, w, h);
     // a side-view mug with a handle is also near-square: only a filled,
-    // symmetric disc is really a plan (top-down) view
-    if (bw > 8 && bh > 8 && bh / bw > 0.75 && bh / bw < 1.35 && sfPlan && sfPlan.fill > 0.68 && sfPlan.symmetry > 0.85) {
+    // symmetric disc is really a plan (top-down) view.
+    // The silhouette test alone misses a glass mug on a table: its outline is
+    // not a clean disc and the cut keeps some of the table. So read the picture
+    // too: looking down into a cup, the middle of the silhouette is clearly
+    // darker than its rim (the drink, the shadow inside).
+    let darkCenter = 0;
+    try {
+      const pc = document.createElement("canvas");
+      pc.width = w; pc.height = h;
+      const pg = pc.getContext("2d", { willReadFrequently: true });
+      pg.drawImage(canvas, 0, 0, w, h);
+      const pdat = pg.getImageData(0, 0, w, h).data;
+      const pcx = (x0 + x1) / 2; const pcy = (y0 + y1) / 2;
+      const prad = Math.min(bw, bh) / 2;
+      let cS = 0; let cN = 0; let rS = 0; let rN = 0;
+      for (let y = y0; y <= y1; y += 2) {
+        for (let x = x0; x <= x1; x += 2) {
+          if (!mask[y * w + x]) continue;
+          const dd = Math.hypot(x - pcx, y - pcy) / prad;
+          const o = (y * w + x) * 4;
+          const lum = 0.2126 * pdat[o] + 0.7152 * pdat[o + 1] + 0.0722 * pdat[o + 2];
+          if (dd < 0.35) { cS += lum; cN += 1; } else if (dd > 0.6 && dd < 0.95) { rS += lum; rN += 1; }
+        }
+      }
+      darkCenter = (cN && rN) ? ((rS / rN) - (cS / cN)) : 0;
+    } catch (e) { darkCenter = 0; }
+    const squareP = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
+    const looksDown = squareP < 0.35 && darkCenter > 12;
+    window.__cupPlanWhy = { darkCenter: Math.round(darkCenter), squareP: Math.round(squareP * 100) / 100, fill: sfPlan ? Math.round(sfPlan.fill * 100) / 100 : null, sym: sfPlan ? Math.round(sfPlan.symmetry * 100) / 100 : null };
+    if (looksDown || (bw > 8 && bh > 8 && bh / bw > 0.75 && bh / bw < 1.35 && sfPlan && sfPlan.fill > 0.68 && sfPlan.symmetry > 0.85)) {
       const dia = Math.max(bw, bh);
       const hh = Math.round(dia * 0.8);
       const synth = new Uint8Array(dia * hh);
@@ -3557,6 +3585,18 @@ function setModel(mesh, texCanvas, stats, blob) {
 
   return ensureViewer().then((v) => {
     const THREE = v.THREE;
+    // a photo taken looking down into a cup: the picture lives on the opening,
+    // so the default camera has to be high enough to show it, not a blank wall
+    if (window.__m360 && window.__m360.cupPlan) {
+      v.yaw = 0.35; v.pitch = 0.62;
+      if (v.fitDist) v.dist = v.fitDist;
+      v.camera.position.set(
+        v.dist * Math.cos(v.pitch) * Math.sin(v.yaw),
+        v.dist * Math.sin(v.pitch),
+        v.dist * Math.cos(v.pitch) * Math.cos(v.yaw)
+      );
+      v.camera.lookAt(0, 0, 0);
+    }
     if (v.root) {
       v.scene.remove(v.root);
       v.root.traverse((o) => {

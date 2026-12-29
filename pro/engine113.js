@@ -9,7 +9,7 @@
    4. mesh hole filling (open half-edge loops capped with a centre fan)
       and a guided filter that smooths depth while keeping sharp edges.
    Pure functions except openMaskEditor / sampleFile, which touch the DOM. */
-import { computeNormals } from "./engine111.js?v=170";
+import { computeNormals } from "./engine111.js?v=171";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
