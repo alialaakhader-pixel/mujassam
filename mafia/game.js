@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2258';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2258';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2258';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2258';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2258';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2258';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2258';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2312';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2312';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2312';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2312';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2312';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2312';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2312';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
@@ -220,20 +220,15 @@ const tableGroup = new THREE.Group();
 scene.add(tableGroup);
 let TABLE = { len: 6, wid: 1.75, h: 0.78 };
 
-function seatPositions(n, len, wid) {
-  // n seats: distribute along both long sides (+ ends when odd/even balancing)
+function seatPositions(n, R) {
+  // seats spaced evenly around the circle, each one facing the centre of the table
   const pos = [];
-  const perSide = Math.floor(n / 2);
-  const ends = n % 2;
-  const usable = len - 1.1;
-  for (let side = 0; side < 2; side++) {
-    const z = side === 0 ? -(wid / 2 + 0.62) : (wid / 2 + 0.62);
-    for (let i = 0; i < perSide; i++) {
-      const x = perSide === 1 ? 0 : -usable / 2 + (usable / (perSide - 1)) * i;
-      pos.push({ x, z, rot: side === 0 ? 0 : Math.PI });
-    }
+  const step = (Math.PI * 2) / n;
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + i * step;
+    const x = Math.cos(a) * R, z = Math.sin(a) * R;
+    pos.push({ x, z, rot: Math.atan2(x, z) });
   }
-  if (ends) pos.push({ x: len / 2 + 0.72, z: 0, rot: Math.PI / 2 });
   return pos;
 }
 
@@ -542,48 +537,31 @@ function buildTableAndSeats() {
   builtN = S.N;
 
   const n = S.N;
-  const perSide = Math.floor(n / 2);
-  const len = Math.max(3.4, perSide * 0.78 + 1.2);
-  const wid = 1.9;
-  TABLE = { len, wid, h: 0.78 };
+  const R = Math.min(2.75, Math.max(1.8, 1.15 + n * 0.08));
+  const len = R * 2, wid = R * 2;
+  TABLE = { len, wid, h: 0.78, R };
 
   // table
-  const table = cloneModel('./assets/decor-glb/dining_table.glb');
-  if (table) {
-    const box = new THREE.Box3().setFromObject(table);
-    const size = box.getSize(new THREE.Vector3());
-    table.scale.set(len / size.x, 1, wid / size.z);
-    const box2 = new THREE.Box3().setFromObject(table);
-    table.position.y -= box2.min.y;
-    table.position.y += 0.0;
-    tableGroup.add(table);
-    // the whole table has to read as black lacquer: the wooden apron and legs
-    // were what made it look like plain wood from low camera angles
-    table.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      mats.forEach((m) => {
-        if (m.color) m.color.setHex(0x141013);
-        if (m.roughness !== undefined) m.roughness = 0.3;
-        if (m.metalness !== undefined) m.metalness = 0.35;
-        m.needsUpdate = true;
-      });
-    });
-    // felt top, full size: a smaller sheet left a light wooden strip on the edge
-    const topY = new THREE.Box3().setFromObject(table).max.y;
-    const felt = new THREE.Mesh(
-      new THREE.PlaneGeometry(len * 1.0, wid * 1.0),
-      new THREE.MeshStandardMaterial({ color: 0x07070a, roughness: 0.07, metalness: 0.62 })
-    );
-    felt.rotation.x = -Math.PI / 2;
-    felt.position.y = topY + 0.022;
-    felt.receiveShadow = true;
-    tableGroup.add(felt);
-    TABLE.h = topY;
-  }
+  // round table: pedestal + felt top + thin gold rim
+  const topY = 0.78;
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x14121a, roughness: 0.62, metalness: 0.25 });
+  const feltMat = new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.42, metalness: 0.35 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.32, metalness: 0.9 });
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.62, topY - 0.06, 28), baseMat);
+  pedestal.position.y = (topY - 0.06) / 2;
+  pedestal.castShadow = true; pedestal.receiveShadow = true;
+  tableGroup.add(pedestal);
+  const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.08, 64), feltMat);
+  tableTop.position.y = topY - 0.04;
+  tableTop.castShadow = true; tableTop.receiveShadow = true;
+  tableGroup.add(tableTop);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R - 0.01, 0.035, 12, 72), goldMat);
+  rim.rotation.x = Math.PI / 2; rim.position.y = topY;
+  tableGroup.add(rim);
+  TABLE.h = topY;
 
   // chairs + characters
-  const seats = seatPositions(n, len, wid);
+  const seats = seatPositions(n, R + 0.72);
   S.cast.forEach((c, i) => {
     const seat = seats[i] || seats[0];
     const chair = cloneModel('./assets/decor-glb/dining_chair_02.glb');
@@ -634,7 +612,7 @@ function buildTableAndSeats() {
   const oldRug = scene.getObjectByName('rug');
   if (oldRug) scene.remove(oldRug);
   const rug = new THREE.Mesh(
-    new THREE.PlaneGeometry(len + 3.2, wid + 3.4),
+    new THREE.CircleGeometry(R + 2.1, 64),
     new THREE.MeshStandardMaterial({
       map: tex('rug_Diffuse.jpg', 3), roughnessMap: texData('rug_Rough.jpg', 3),
       roughness: 0.95, color: 0x2a1418, side: THREE.DoubleSide,
@@ -1539,6 +1517,10 @@ function animate() {
     } else {
       eyes().close({ mode: 'other', night: 1, holdMs: 2500 });
     }
+  }
+  if (new URLSearchParams(location.search).get('room') === '1') {
+    document.getElementById('splashScreen').classList.remove('on');
+    document.getElementById('startScreen').classList.remove('on');
   }
   if (new URLSearchParams(location.search).get('fpdemo') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
