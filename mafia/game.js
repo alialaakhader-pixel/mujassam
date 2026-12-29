@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0015';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0015';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0015';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0015';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0015';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0015';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0015';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0025';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0025';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0025';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0025';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0025';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0025';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0025';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
@@ -424,6 +424,7 @@ function eyeUpdate() {
   camera.position.copy(EYE.pos);
   camera.rotation.order = 'YXZ';
   camera.rotation.set(EYE.pitch, EYE.baseYaw + EYE.yaw, 0);
+  if (FP.scene && !FP.show) FP.show = true;   // الإيد تفضل ظاهرة طول اللعب
   // الجسم يلف مع الراس
   const own = charObjs[S.myId];
   if (own && own.model) own.model.rotation.y = own.baseRot + EYE.yaw * 0.5;
@@ -510,10 +511,34 @@ function enterFP(player, onPick, mode) {
   FP.pitch = -0.10;
   camera.rotation.order = 'YXZ';
   camera.rotation.set(FP.pitch, FP.yaw, 0);
-  camera.fov = 70; camera.updateProjectionMatrix();
+  camera.fov = mode === 'kill' || mode === 'avenger' ? 82 : 70; camera.updateProjectionMatrix();
+  FP.startedAt = performance.now();
+  if (mode === 'kill' || mode === 'avenger') aimAtTableCentre(player);
   if (FP.anim) FP.anim.point();
   hint(mode === 'avenger' ? 'بص على اللي هتاخده معاك ودوس' : 'بص على ضحيتك ودوس عليه');
 }
+function aimAtTableCentre(self) {
+  const alive = charObjs.filter((o, i) => o.model && S.players[i] && S.players[i].alive && i !== S.myId);
+  if (!alive.length) return;
+  const c = new THREE.Vector3();
+  alive.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 1.05, o.model.position.z)));
+  c.multiplyScalar(1 / alive.length);
+  const d = c.clone().sub(camera.position);
+  FP.yaw = Math.atan2(-d.x, -d.z);
+  FP.pitch = Math.max(-0.45, Math.min(0.1, Math.atan2(d.y, Math.hypot(d.x, d.z))));
+  camera.rotation.set(FP.pitch, FP.yaw, 0);
+}
+
+function fpSelectable() {
+  return charObjs.filter((o, i) => {
+    const p = S.players[i];
+    if (!o.model || !p || !p.alive) return false;
+    if (FP.mode === 'kill' && ROLES[p.role].team === 'mafia') return false;
+    if (p.id === S.myId && FP.mode !== 'avenger') return false;
+    return true;
+  });
+}
+
 function fpAimTarget() {
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   let best = null, bestDot = 0.55;
@@ -558,12 +583,67 @@ canvas.addEventListener('pointermove', (e) => {
   FP.yaw -= dx * 2.2;
   FP.pitch = Math.max(-0.6, Math.min(0.35, FP.pitch - dy * 1.6));
 });
-canvas.addEventListener('pointerup', (e) => {
-  if (!FP.active) return;
-  const moved = fpDrag ? Math.hypot(e.clientX - fpDrag.x, e.clientY - fpDrag.y) : 0;
-  fpDrag = null;
-  if (moved < 12) fpConfirm();
-});
+canvas.addEventListener('pointerup', () => { fpDrag = null; });   // الضغط على الحيطة مش اختيار
+
+function fpHitLayer() {
+  if (!FP.hits) {
+    const el = document.createElement('div');
+    el.id = 'fpHits';
+    el.style.cssText = 'position:fixed;inset:0;z-index:36;pointer-events:none';
+    document.body.appendChild(el);
+    FP.hits = el;
+  }
+  return FP.hits;
+}
+function fpHitBoxes() {
+  const layer = fpHitLayer();
+  const list = fpSelectable();
+  const v = new THREE.Vector3();
+  list.forEach((o, k) => {
+    let b = layer.children[k];
+    if (!b) {
+      b = document.createElement('div');
+      b.className = 'fp-hit';
+      b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);width:86px;height:112px;pointer-events:auto;' +
+        'border:2px solid rgba(200,162,74,.55);border-radius:16px;background:rgba(10,9,8,.18);' +
+        'display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;' +
+        'font-family:Cairo,sans-serif;font-size:11px;font-weight:700;color:#f2e6c6;text-align:center';
+      b.innerHTML = '<span style="background:rgba(10,9,8,.72);border-radius:8px;padding:2px 6px"></span>';
+      layer.appendChild(b);
+    }
+    v.set(o.model.position.x, o.model.position.y + 1.55, o.model.position.z).project(camera);
+    const on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.1;
+    if (!on) { b.style.display = 'none'; return; }
+    const p = S.players[charObjs.indexOf(o)];
+    b.style.display = 'flex';
+    b.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px';
+    b.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px';
+    b.firstChild.textContent = p ? p.name : '';
+    b.onclick = (ev) => { ev.stopPropagation(); fpPickPlayer(o); };
+  });
+  for (let k = list.length; k < layer.children.length; k++) layer.children[k].style.display = 'none';
+}
+function fpClearHitBoxes() { if (FP.hits) { FP.hits.remove(); FP.hits = null; } }
+function fpPickPlayer(o) {
+  if (!FP.active || FP.confirmT) return;
+  const p = S.players[charObjs.indexOf(o)];
+  if (!p) return;
+  FP.target = { p, head: new THREE.Vector3(o.model.position.x, o.model.position.y + 1.5, o.model.position.z) };
+  FP.confirmT = performance.now();
+  fpClearHitBoxes();
+  if (FP.anim) FP.anim.fist();
+  setTimeout(() => { if (FP.anim) FP.anim.lower(); }, 550);
+  setTimeout(() => {
+    FP.show = false;
+    FP.active = false;
+    camera.fov = 42; camera.updateProjectionMatrix();
+    controls.enabled = true;
+    camera.rotation.order = 'XYZ';
+    const cb = FP.onPick; FP.onPick = null;
+    cameraTo([0, 3.9, 8.4], [0, 1.05, 0], 900);
+    if (cb) cb(p);
+  }, 900);
+}
 
 /* ============================== LOADING ============================== */
 const loadBar = document.getElementById('loadBar');
@@ -702,7 +782,7 @@ function buildTableAndSeats() {
     if (model) {
       const info = fitHeight(model, 1.74);
       const outX = seat.x, outZ = seat.z;   // نفس مكان الكرسي بالظبط
-      model.position.set(outX, -info.bottom - 0.52, outZ);
+      model.position.set(outX, -info.bottom - 0.62, outZ);
       model.traverse(o => { if (o.isMesh) o.castShadow = false; });
       model.rotation.y = Math.atan2(-outX, -outZ);
       charGroup.add(model);
@@ -1042,10 +1122,11 @@ function eyesClose() {
 function eyesWakeFor(human) {
   try {
     const h = S.players[S.myId];
-    if (!h || !h.alive || !human || !human.isHuman) return;
-    eyes().wake({ role: h.role, mode: 'self', playerName: h.name, night: S.night || 1 })
-      .then(() => eyes().release());
-  } catch (e) { console.warn('eyes wake:', e.message); }
+    if (!h || !h.alive || !human || !human.isHuman) return Promise.resolve();
+    return eyes().wake({ role: h.role, mode: 'self', playerName: h.name, night: S.night || 1 })
+      .then(() => eyes().release())
+      .catch(() => {});
+  } catch (e) { console.warn('eyes wake:', e.message); return Promise.resolve(); }
 }
 function eyesDay() {
   try { eyes().openDay(); } catch (e) { console.warn('eyes day:', e.message); }
@@ -1099,12 +1180,13 @@ function mafiaStep(next) {
   const mafia = mafiaAlive();
   const human = mafia.find(p => p.isHuman);
   if (human && human.role === 'leader') {
-    eyesWakeFor(human);
-    enterFP(human, (t) => {
-      S.kill = t ? t.id : null;
-      log('الحكم: المافيا اختارت ضحيتها.', '🌙');
-      next();
-    }, 'kill');
+    Promise.resolve(eyesWakeFor(human)).then(() => {
+      setTimeout(() => enterFP(human, (t) => {
+        S.kill = t ? t.id : null;
+        log('الحكم: المافيا اختارت ضحيتها.', '🌙');
+        next();
+      }, 'kill'), 260);
+    });
     return;
   }
   // AI mafia decide
@@ -1190,11 +1272,10 @@ function sniperStep(next) {
   const s = alivePlayers().find(p => p.role === 'sniper');
   if (!s) return next();
   if (s.isHuman) {
-    eyesWakeFor(s);
-    enterFP(s, (t) => {
+    Promise.resolve(eyesWakeFor(s)).then(() => setTimeout(() => enterFP(s, (t) => {
       if (t) { S.shot = t.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', '💥'); }
       next();
-    }, 'kill');
+    }, 'kill'), 260));
     return;
   }
   setTimeout(next, 250);
@@ -1594,6 +1675,10 @@ window.__forceAim = (v) => {
 };
 window.__dbg = () => ({
   aim: !!FP.aim,
+  fp: { active: FP.active, show: FP.show, mode: FP.mode, cam: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], fov: camera.fov },
+  phase: S.phase, night: S.night, day: S.day, alive: S.players.filter(p => p.alive).length,
+  visModels: charObjs.filter(o => o.model && o.model.visible).length,
+  eyesOn: !!document.querySelector('.eyes-scene.on'),
   eye: { on: EYE.on, pos: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], myId: S.myId },
   chars: charObjs.length,
   first: charObjs[0] ? {
@@ -1621,6 +1706,7 @@ function animate() {
     if (FP.hold) { FP.hold.position.copy(camera.position); FP.hold.quaternion.copy(camera.quaternion); }
     const hit = fpAimTarget();
     FP.target = hit;
+    fpHitBoxes();
     if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
     const nameEl = fpNameEl();
     const nm = hit ? hit.p.name : (FP.demoName || '');
@@ -1669,6 +1755,7 @@ function animate() {
   });
   redRim.intensity = 8 + Math.sin(t * 0.9) * 1.6;
   renderer.render(scene, camera);
+  if (!FP.active) fpClearHitBoxes();
   if (FP.scene && FP.show) {
     renderer.autoClear = false;
     if (new URLSearchParams(location.search).get('magenta') === '1') {
