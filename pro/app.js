@@ -705,7 +705,11 @@ function personFromBase(base, m) {
         const xMax = Math.max(m.shoulderW * 0.55, 0.05);
         const xn = Math.max(-1, Math.min(1, x / xMax));
         const vv = Math.max(0, Math.min(1, y / H));
-        outU.push(z >= 0 ? 0.125 * (1 + xn) : 0.375 - 0.125 * xn, vv);
+        // the dress covers the torso: the body's own surface carries the cloth from
+        // the waist to the shoulders, so the figure is dressed without a second shell
+        // that would fight the skin in the depth test
+        if (y > 0.44 * H && y < 0.845 * H && Math.abs(x) < shX * 1.25) outU.push(CLOTH[0], CLOTH[1]);
+        else outU.push(z >= 0 ? 0.125 * (1 + xn) : 0.375 - 0.125 * xn, vv);
       } else if (name === "helper-skirt" || name === "helper-tights") outU.push(CLOTH[0], CLOTH[1]);
       else if (name === "helper-hair") outU.push(HAIRUV[0], HAIRUV[1]);
       else outU.push(SKIN[0], SKIN[1]);
