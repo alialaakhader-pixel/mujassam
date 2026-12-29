@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2252';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2252';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2252';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2252';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2252';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2252';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2252';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2258';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2258';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2258';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2258';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2258';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2258';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2258';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -898,6 +899,26 @@ function refreshVisuals() {
 }
 
 /* ============================== NIGHT ============================== */
+// --- مشهد غمض/فتح العيون (حزمة Muse، مستخدمة زي ما هي) ---
+let EYES = null;
+function eyes() { if (!EYES) EYES = createEyesScene(); return EYES; }
+function eyesClose() {
+  try { eyes().close({ mode: 'other', night: S.night || 1, holdMs: 0 }); }
+  catch (e) { console.warn('eyes close:', e.message); }
+}
+// بيتنادى بس لما الدور اللي بيصحى فيه اللاعب البشري نفسه
+function eyesWakeFor(human) {
+  try {
+    const h = S.players[S.myId];
+    if (!h || !h.alive || !human || !human.isHuman) return;
+    eyes().wake({ role: h.role, mode: 'self', playerName: h.name, night: S.night || 1 })
+      .then(() => eyes().release());
+  } catch (e) { console.warn('eyes wake:', e.message); }
+}
+function eyesDay() {
+  try { eyes().openDay(); } catch (e) { console.warn('eyes day:', e.message); }
+}
+
 function startNight() {
   const forced = new URLSearchParams(location.search).get('role');
   if (forced && ROLES[forced] && S.myId != null && S.players[S.myId]) S.players[S.myId].role = forced;
@@ -908,6 +929,7 @@ function startNight() {
   S.mutedToday = null;
   setNightMood(true);
   log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', '🌙');
+  eyesClose();
   const steps = [];
   if (mafiaAlive().length) steps.push(mafiaStep);
   if (alivePlayers().some(p => p.role === 'doctor')) steps.push(doctorStep);
@@ -946,6 +968,7 @@ function mafiaStep(next) {
   const mafia = mafiaAlive();
   const human = mafia.find(p => p.isHuman);
   if (human && human.role === 'leader') {
+    eyesWakeFor(human);
     enterFP(human, (t) => {
       S.kill = t ? t.id : null;
       log('الحكم: المافيا اختارت ضحيتها.', '🌙');
@@ -1036,6 +1059,7 @@ function sniperStep(next) {
   const s = alivePlayers().find(p => p.role === 'sniper');
   if (!s) return next();
   if (s.isHuman) {
+    eyesWakeFor(s);
     enterFP(s, (t) => {
       if (t) { S.shot = t.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', '💥'); }
       next();
@@ -1106,6 +1130,7 @@ function pendingAvenger(ids, done) {
 /* ============================== DAY ============================== */
 function startDay() {
   try { SFX.startDay(); } catch (e) {}
+  eyesDay();
   S.phase = 'day';
   phaseChip();
   const alive = alivePlayers();
@@ -1504,6 +1529,17 @@ function animate() {
   buildTableAndSeats();
   await setupHand();
 
+  if (new URLSearchParams(location.search).get('eyestest')) {
+    document.getElementById('splashScreen').classList.remove('on');
+    document.getElementById('startScreen').classList.remove('on');
+    S.night = 1;
+    const st = new URLSearchParams(location.search).get('eyestest');
+    if (st === '2') {
+      eyes().wake({ role: 'doctor', mode: 'self', playerName: 'أنت', night: 1, holdMs: 6000 });
+    } else {
+      eyes().close({ mode: 'other', night: 1, holdMs: 2500 });
+    }
+  }
   if (new URLSearchParams(location.search).get('fpdemo') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
     document.getElementById('startScreen').classList.remove('on');
