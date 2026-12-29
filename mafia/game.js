@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
+import { THEME, logoMarkup } from './theme.js';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -1064,6 +1065,13 @@ function buildPickGrid() {
 }
 
 function wireUI() {
+  $('splashLogo').innerHTML = logoMarkup();
+  $('splashTag').textContent = THEME.tagline;
+  $('btnSplash').onclick = () => {
+    $('splashScreen').classList.remove('on');
+    $('startScreen').classList.add('on');
+    cameraTo([0, 4.6, 10.2], [0, 1.2, 0], 1800);
+  };
   const row = $('countRow');
   row.innerHTML = '';
   [8, 10, 12, 14, 16, 18, 20].forEach(n => {
