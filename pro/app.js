@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=179";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=179";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=179";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=179";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=179";
+import { buildMesh, depthMask } from "./mesh-core.js?v=180";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=180";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=180";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=180";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=180";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=179", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=180", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1216,6 +1216,92 @@ function cupTemplate(px0, py0, bw, bh, canvas) {
     texCanvas: at,
     plan: true,
     hollow: { openingRadius: +(rTop * 0.92).toFixed(3), outerTopRadius: rTop, wall: 0.04, innerFloorY: 0.02 },
+  };
+}
+
+// v180 box template: a carton is the one shape a photo already describes
+// completely — a rectangle with a thickness. Extruding the cut followed the
+// shadow on the floor and left torn teeth along the bottom, so the box is
+// built as a box: six flat faces with correct winding, the photo on the front,
+// its own edge columns on the sides and its own edge rows on the lid and base.
+// The atlas is filled edge to edge with the photo's own colours, so no face
+// can sample transparent pixels and look cut open.
+function boxTemplate2(px0, py0, bw, bh, canvas, ratio) {
+  const cc = document.createElement("canvas");
+  cc.width = bw; cc.height = bh;
+  const mc = document.createElement("canvas");
+  mc.width = canvas.width; mc.height = canvas.height;
+  mc.getContext("2d").drawImage(canvas, 0, 0, canvas.width, canvas.height);
+  cc.getContext("2d").drawImage(mc, px0, py0, bw, bh, 0, 0, bw, bh);
+  const AT = 1024;
+  const at = document.createElement("canvas");
+  at.width = AT; at.height = AT;
+  const ag = at.getContext("2d");
+  // base fill: the photo's average colour, opaque everywhere
+  let rs = 0; let gs = 0; let bs = 0; let n = 0;
+  try {
+    const d0 = cc.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, bw, bh).data;
+    for (let i = 0; i < d0.length; i += 16) {
+      if (d0[i + 3] < 200) continue;
+      rs += d0[i]; gs += d0[i + 1]; bs += d0[i + 2]; n += 1;
+    }
+  } catch (e) { n = 0; }
+  if (!n) { rs = 200; gs = 200; bs = 200; n = 1; }
+  ag.fillStyle = `rgb(${Math.round(rs / n)},${Math.round(gs / n)},${Math.round(bs / n)})`;
+  ag.fillRect(0, 0, AT, AT);
+  const PW = 640;
+  const PHt = Math.max(64, Math.min(960, Math.round(PW * (bh / bw))));
+  ag.drawImage(cc, 0, 0, PW, PHt);              // front face: the photo itself
+  const colW = 26;
+  ag.drawImage(cc, 0, 0, 3, bh, PW, 0, colW, PHt);                     // left edge
+  ag.drawImage(cc, Math.max(0, bw - 3), 0, 3, bh, PW + colW, 0, colW, PHt); // right edge
+  const rowY = PHt + 6;
+  const rowH = 26;
+  ag.drawImage(cc, 0, 0, bw, 3, 0, rowY, PW, rowH);                    // top edge
+  ag.drawImage(cc, 0, Math.max(0, bh - 3), bw, 3, 0, rowY + rowH + 4, PW, rowH); // bottom edge
+  // a little shading so the sides and the base read as turns, not as stickers
+  ag.globalAlpha = 0.22; ag.fillStyle = "#0a0d14";
+  ag.fillRect(PW, 0, colW * 2, PHt);
+  ag.globalAlpha = 0.16;
+  ag.fillRect(0, rowY + rowH + 4, PW, rowH);
+  ag.globalAlpha = 0.06;
+  ag.fillRect(0, rowY, PW, rowH);
+  ag.globalAlpha = 1;
+  const rect = (X, Y, Wp, Hp) => ({ X, Y, Wp, Hp });
+  const photoR = rect(0, 0, PW, PHt);
+  const leftR = rect(PW, 0, colW, PHt);
+  const rightR = rect(PW + colW, 0, colW, PHt);
+  const topR = rect(0, rowY, PW, rowH);
+  const botR = rect(0, rowY + rowH + 4, PW, rowH);
+  const W = 1; const H = bh / bw; const D = Math.max(0.08, ratio || 0.4);
+  const pos = []; const nor = []; const uv = []; const idx = [];
+  const uvOf = (r, s, t) => [(r.X + s * r.Wp) / AT, 1 - (r.Y + (1 - t) * r.Hp) / AT];
+  const face = (n, c, t1, t2, a, b, r) => {
+    const base = pos.length / 3;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (const [sx, sy] of corners) {
+      const s = (sx + 1) / 2; const t = (sy + 1) / 2;
+      pos.push(c[0] + t1[0] * a * sx + t2[0] * b * sy,
+               c[1] + t1[1] * a * sx + t2[1] * b * sy,
+               c[2] + t1[2] * a * sx + t2[2] * b * sy);
+      nor.push(n[0], n[1], n[2]);
+      const [uu, vv] = uvOf(r, s, t);
+      uv.push(uu, vv);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  face([0, 0, 1], [0, 0, D / 2], [1, 0, 0], [0, 1, 0], W / 2, H / 2, photoR);
+  face([0, 0, -1], [0, 0, -D / 2], [-1, 0, 0], [0, 1, 0], W / 2, H / 2, photoR);
+  face([1, 0, 0], [W / 2, 0, 0], [0, 0, -1], [0, 1, 0], D / 2, H / 2, rightR);
+  face([-1, 0, 0], [-W / 2, 0, 0], [0, 0, 1], [0, 1, 0], D / 2, H / 2, leftR);
+  face([0, 1, 0], [0, H / 2, 0], [1, 0, 0], [0, 0, -1], W / 2, D / 2, topR);
+  face([0, -1, 0], [0, -H / 2, 0], [1, 0, 0], [0, 0, 1], W / 2, D / 2, botR);
+  return {
+    mesh: {
+      positions: new Float32Array(pos), normals: new Float32Array(nor),
+      uvs: new Float32Array(uv), indices: new Uint32Array(idx), closed: true, template: "box",
+    },
+    texCanvas: at,
   };
 }
 
@@ -2232,6 +2318,24 @@ async function run(file, backFile) {
       // six flat faces, but the side faces need an opaque edge atlas and the
       // current one leaves the box looking cut open. The extrude path renders
       // (with a rough bottom edge) until that is solved.
+      if (!mesh && picked === "box") {
+        // v180: a carton is six flat faces with its own opaque edge atlas
+        try {
+          let bx0 = W; let bx1 = -1; let by0 = H; let by1 = -1;
+          for (let y = 0; y < H; y += 1) {
+            for (let x = 0; x < W; x += 1) {
+              if (!mask[y * W + x]) continue;
+              if (x < bx0) bx0 = x; if (x > bx1) bx1 = x;
+              if (y < by0) by0 = y; if (y > by1) by1 = y;
+            }
+          }
+          const btm = (bx1 > bx0 && by1 > by0) ? boxTemplate2(bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1, img.canvas, TYPE_DEPTH.box) : null;
+          if (btm && btm.mesh.indices.length > 30) {
+            mesh = btm.mesh; texCanvas = btm.texCanvas;
+            window.__m360 = { build: "180", photos: 1, method: "template-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, tris: mesh.indices.length / 3 };
+          }
+        } catch (e) { mesh = null; }
+      }
       if (!mesh && STRATEGY[picked] === "lathe") {
         // v113: cup/vessel are hollow (opening + inner walls); fruit is solid
         const cup = (picked === "cup" || picked === "vessel")
