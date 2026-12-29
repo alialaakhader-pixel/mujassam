@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2224';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2224';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2224';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2224';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2224';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2224';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2224';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2228';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2228';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2228';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2228';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2228';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2228';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2228';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -80,7 +80,7 @@ controls.dampingFactor = 0.08;
 controls.minDistance = 3.5;
 controls.maxDistance = 18;
 controls.maxPolarAngle = 1.42;
-controls.minPolarAngle = 0.62;
+controls.minPolarAngle = 0.28;
 controls.enablePan = false;
 controls.target.set(0, 1.05, 0);
 
