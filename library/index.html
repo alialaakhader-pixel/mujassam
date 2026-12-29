@@ -29,6 +29,10 @@ input[type=search],select{background:var(--card);border:1px solid var(--line);co
 input[type=search]{flex:1;min-width:200px}
 input[type=search]:focus,select:focus{border-color:rgba(139,92,246,.55)}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+.chips.secs .chip.sec[aria-pressed="true"]{background:linear-gradient(135deg,var(--blue),var(--purple));color:#fff;border-color:transparent}
+.badge.by{background:rgba(139,92,246,.18);color:#C4B5FD}
+.row.lic{font-size:11px;opacity:.85}
+.row.lic a{color:#93C5FD;text-decoration:none}
 .chip{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--mut);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .chip[aria-pressed=true]{background:linear-gradient(100deg,rgba(59,130,246,.25),rgba(139,92,246,.25));color:var(--txt);border-color:rgba(139,92,246,.5)}
 .meta{color:var(--mut);font-size:12px;margin:8px 0 14px}
@@ -113,6 +117,7 @@ html,body{max-width:100%;overflow-x:hidden}
       <option value="100000">أقل من ١٠٠ ألف</option>
     </select>
   </div>
+  <div class="chips secs" id="secs"></div>
   <div class="chips" id="chips"></div>
   <div class="chips"><button class="chip" id="dlOnly" aria-pressed="false">قابل للتحميل فورًا فقط</button></div>
   <div class="meta" id="meta">جاري التحميل…</div>
@@ -136,7 +141,7 @@ html,body{max-width:100%;overflow-x:hidden}
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const state = { items: [], view: [], shown: 0, cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, loading: true };
+const state = { items: [], view: [], shown: 0, sec: '', cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, loading: true };
 const PAGE = 48;
 const AR_CATS = {
   'science-technology': 'علوم وتقنية', 'cultural-heritage-history': 'تراث وتاريخ', 'animals-pets': 'حيوانات',
@@ -249,11 +254,29 @@ function card(it) {
   const row = document.createElement('div');
   row.className = 'row';
   const faces = it.f ? `${(it.f).toLocaleString('ar-EG')} مثلث` : 'حجم غير معروف';
-  row.innerHTML = `<span class="badge">${it.lic === 'pd' ? 'PD' : 'CC0'}</span><span>${faces}</span>`;
+  const LIC = { cc0: 'CC0', pd: 'PD', 'cc-by': 'CC BY', 'cc-by-sa': 'CC BY-SA' };
+  const licCode = LIC[it.lic] || 'CC0';
+  row.innerHTML = `<span class="badge${it.lic === 'cc-by' || it.lic === 'cc-by-sa' ? ' by' : ''}">${licCode}</span><span>${faces}</span>`;
   const author = document.createElement('div');
   author.className = 'row';
   author.textContent = it.a ? `بواسطة ${it.a}` : '';
   body.append(name, row, author);
+  // CC BY / CC BY-SA are conditional licences: the author, the licence text and a
+  // link to the original page have to be on the card, not just in the data file
+  if (it.lic === 'cc-by' || it.lic === 'cc-by-sa') {
+    const lic = document.createElement('div');
+    lic.className = 'row lic';
+    const lt = document.createElement('a');
+    lt.href = it.licUrl || 'https://creativecommons.org/licenses/';
+    lt.target = '_blank'; lt.rel = 'noopener';
+    lt.textContent = it.licTxt || licCode;
+    const sp = document.createElement('a');
+    sp.href = it.page || it.u || '#';
+    sp.target = '_blank'; sp.rel = 'noopener';
+    sp.textContent = 'المصدر';
+    lic.append(lt, document.createTextNode(' · '), sp);
+    body.append(lic);
+  }
   a.append(thumb, body);
   const foot = document.createElement('div');
   foot.className = 'foot';
@@ -288,6 +311,7 @@ function render() {
 function apply() {
   const q = state.q.trim().toLowerCase();
   let v = state.items.filter((it) => {
+    if (state.sec && (it.section || '') !== state.sec) return false;
     if (state.cat && !(it.c || []).includes(state.cat)) return false;
     if (state.maxFaces && (it.f || 0) > state.maxFaces) return false;
     if (state.dlOnly && !it.dl) return false;
@@ -347,6 +371,31 @@ new IntersectionObserver((entries) => {
 
 (async () => {
   const meta = await fetch('./data/meta.json', { cache: 'no-store' }).then((r) => r.json());
+  Object.assign(AR_CATS, meta.catAr || {});
+  const secs = $('secs');
+  const secAll = document.createElement('button');
+  secAll.className = 'chip sec'; secAll.textContent = 'كل الأقسام'; secAll.setAttribute('aria-pressed', 'true');
+  secAll.addEventListener('click', () => {
+    state.sec = ''; state.cat = '';
+    [...secs.children].forEach((c) => c.setAttribute('aria-pressed', String(c === secAll)));
+    [...$('chips').children].forEach((c, i) => c.setAttribute('aria-pressed', String(i === 0)));
+    apply();
+  });
+  secs.append(secAll);
+  for (const s of (meta.sections || [])) {
+    const b = document.createElement('button');
+    b.className = 'chip sec';
+    b.textContent = `${s.title} (${s.n.toLocaleString('ar-EG')})`;
+    b.dataset.sec = s.id;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => {
+      state.sec = s.id; state.cat = '';
+      [...secs.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      [...$('chips').children].forEach((c, i) => c.setAttribute('aria-pressed', String(i === 0)));
+      apply();
+    });
+    secs.append(b);
+  }
   const chips = $('chips');
   const all = document.createElement('button');
   all.className = 'chip'; all.textContent = 'الكل'; all.setAttribute('aria-pressed', 'true');
