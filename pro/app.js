@@ -1152,12 +1152,15 @@ function personPhotoAtlas(p) {
     // crop goes into the front quarter and a mirrored copy into the back quarter
     const q = half / 2;
     g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, q, hairDest);
-    g.drawImage(tmp, 0, hairH, bw, bhCut - hairH, 0, hairDest, q, destHead - hairDest);
+    // the face only covers the middle of the head, so the sides of the skull stay skin
+    const faceW = q * 0.62; const faceX = (q - faceW) / 2;
+    const fw = bw * 0.62; const fx = bw * 0.19;
+    g.drawImage(tmp, fx, hairH, fw, bhCut - hairH, faceX, hairDest, faceW, destHead - hairDest);
     g.save();
     g.translate(half, 0); g.scale(-1, 1);
     try { g.filter = "blur(10px) brightness(0.92)"; } catch (e) { /* older canvas */ }
     g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, q, hairDest);
-    g.drawImage(tmp, 0, hairH, bw, bhCut - hairH, 0, hairDest, q, destHead - hairDest);
+    g.drawImage(tmp, fx, hairH, fw, bhCut - hairH, faceX, hairDest, faceW, destHead - hairDest);
     try { g.filter = "none"; } catch (e) { /* older canvas */ }
     g.restore();
   }
@@ -1166,7 +1169,7 @@ function personPhotoAtlas(p) {
     // the skirt samples rows 0.40..0.97 of the atlas, so the dress is stretched to
     // fill that band and the whole half width: no flat skin at the wrap edges
     const top = y0 + bh * 0.06; const bot = y0 + bh * 0.64;
-    const left = x0 + bw * 0.12; const wid = bw * 0.76;
+    const left = x0 + bw * 0.20; const wid = bw * 0.60;
     g.drawImage(p.canvas, left, top, wid, bot - top, half, HH * 0.40, half, HH * 0.57);
   }
   return cv;
