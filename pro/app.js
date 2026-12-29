@@ -716,15 +716,14 @@ function personFromBase(base, m) {
   const mP = Array.from(P); const mU = Array.from(U); const mI = Array.from(base.indices);
   {
     const segs = 44; const rows = 14;
-    const yTop = 0.60 * H; const yBot = 0.035 * H;
-    const hipR = Math.max(m.hipW || 0, m.waistW || 0) * 0.56;
-    const rTop = Math.max(0.10 * H, hipR * 1.08); const rBot = 0.215 * H;
+    const yTop = 0.63 * H; const yBot = 0.035 * H;
+    const rTop = Math.max(0.09 * H, (m.waistW || 0) * 0.46); const rBot = 0.215 * H;
     const baseIdx = mP.length / 3;
     const stride = segs + 1;
     for (let r = 0; r <= rows; r += 1) {
       const t = r / rows;
       const y = yTop + (yBot - yTop) * t;
-      const rad = rTop + (rBot - rTop) * Math.pow(t, 1.35);
+      const rad = rTop + (rBot - rTop) * Math.pow(t, 0.70);
       for (let sg = 0; sg <= segs; sg += 1) {
         const a = (sg / segs) * Math.PI * 2;
         const x = Math.cos(a) * rad; const z = Math.sin(a) * rad;
@@ -1127,8 +1126,8 @@ function personPhotoAtlas(p) {
   {
     const headFrac = 0.155;               // of the figure, in the photo
     const destHead = HH * 0.130;          // the head is the top 13% of the mesh
-    const hairFrac = 0.58;                // of the photo's head band
-    const hairDest = destHead * 0.60;
+    const hairFrac = 0.52;                // of the photo's head band
+    const hairDest = destHead * 0.34;
     // the head crop keeps the photo's own alpha, so the background around the head
     // never paints over the skin and turns the face into a white mask
     const bhCut = Math.max(2, Math.round(bh * headFrac));
