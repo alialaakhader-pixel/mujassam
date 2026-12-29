@@ -1,5 +1,5 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js";
+import { buildMesh, depthMask } from "./mesh-core.js?v=144";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -90,7 +90,7 @@ const I18N = {
 
 // prototype switch: ?depth=1 fuses real depth maps instead of silhouettes alone
 const USE_DEPTH = new URLSearchParams(location.search).has("depth");
-const MAX_PHOTOS = 8;
+const MAX_PHOTOS = 16;
 const USE_PICK = new URLSearchParams(location.search).has("pick");
 let depthPipe = null;
 async function depthOf(dataUrl) {
