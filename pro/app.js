@@ -1741,6 +1741,35 @@ async function run(file) {
             const wallPt = [0.5, 0.06];
             const square = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
             const ambiguous = square < 0.18;
+            // is the photo looking down into the object? A plan view has a round
+            // outline and a darker middle (the opening). That is an analysis, not
+            // a guess from the aspect alone, so the right face is chosen for the
+            // user instead of leaving them a button to press.
+            let planView = false;
+            let planWhy = "outline is not round";
+            try {
+              if (square < 0.35) {
+                const pcv = document.createElement("canvas");
+                pcv.width = d.width; pcv.height = d.height;
+                pcv.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
+                const px = pcv.getContext("2d").getImageData(0, 0, d.width, d.height).data;
+                const cx2 = (x0 + x1) / 2; const cy2 = (y0 + y1) / 2;
+                const rad = Math.min(bw, bh) / 2;
+                let cS = 0; let cN = 0; let rS = 0; let rN = 0;
+                for (let yy = y0; yy <= y1; yy += 2) {
+                  for (let xx = x0; xx <= x1; xx += 2) {
+                    if (!mask[yy * d.width + xx]) continue;
+                    const dd = Math.hypot(xx - cx2, yy - cy2) / rad;
+                    const o = (yy * d.width + xx) * 4;
+                    const lum = 0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2];
+                    if (dd < 0.35) { cS += lum; cN += 1; } else if (dd > 0.6 && dd < 0.95) { rS += lum; rN += 1; }
+                  }
+                }
+                const dark = cN && rN ? (rS / rN) - (cS / cN) : 0;
+                planView = dark > 12;
+                planWhy = "middle is " + dark.toFixed(0) + " darker than the rim";
+              }
+            } catch (e) { planView = false; planWhy = "analysis failed"; }
             const applyCupUV = (mode) => {
               for (let v = 0; v * 2 < U3.length; v += 1) {
                 const i2 = v * 2; const j2 = v * 3;
@@ -1757,7 +1786,7 @@ async function run(file) {
                 } else { U3[i2] = wallPt[0]; U3[i2 + 1] = wallPt[1]; }
               }
             };
-            applyCupUV("wall");
+            applyCupUV(planView ? "lid" : "wall");
             window.__cupUV = () => {
               let u0 = 9; let u1 = -9; let v0 = 9; let v1 = -9;
               for (let v = 0; v * 2 < U3.length; v += 1) {
@@ -1767,7 +1796,7 @@ async function run(file) {
               }
               return [window.__cupShape ? window.__cupShape.mode : '?', +u0.toFixed(3), +u1.toFixed(3), +v0.toFixed(3), +v1.toFixed(3)];
             };
-            window.__cupShape = { mode: "wall", ambiguous, span, apply: applyCupUV, uv: U3, wallPt };
+            window.__cupShape = { mode: planView ? "lid" : "wall", ambiguous, planView, planWhy, span, apply: applyCupUV, uv: U3, wallPt };
           } else {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
@@ -1925,6 +1954,10 @@ async function run(file) {
     // asking anyone, but only when the silhouette really is ambiguous
     const cs = window.__cupShape;
     const sb = document.getElementById("cupShapeBtn");
+    if (cs && cs.planView) {
+      const vv = window.__viewer;
+      if (vv && vv.applyCam) { vv.pitch = 0.6; vv.applyCam(); }
+    }
     if (sb) {
       if (cs && cs.ambiguous) {
         sb.hidden = false;
