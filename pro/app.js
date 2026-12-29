@@ -1682,6 +1682,7 @@ async function run(file) {
         window.__cupShape = null;
         const BUILD2 = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
         const m3 = await import("./m360.js?v=" + BUILD2);
+        const eng = await import("./engine113.js?v=168");
         // a photo taken from above shows the opening, not the height. Revolving that
         // wide silhouette makes a pot. When the shape is round and about as wide as
         // it is tall, read it as a plan view: turn a cylinder whose height is
@@ -1718,12 +1719,24 @@ async function run(file) {
         }
         // a plan view is an opening on top of a straight wall, not a revolved
         // ellipse (that came out as a pot, wide in the middle and pinched at the rim)
-        const g = window.__cupPlan && m3.cylinderBody
-          ? m3.cylinderBody({ segments: 96, radius: 0.5, height: 0.75, wallUV: [0.5, 0.06] })
-          : m3.latheBody(useMask, { segments: 96, extent: 1 });
+        // a cup is a vessel: build it hollow with a real opening and inner walls.
+        // The closed cylinder stays as the fallback if the hollow build fails.
+        let hollow = null;
+        try { hollow = eng.hollowLathe(useMask.m, useMask.w, useMask.h, { segments: 96, flatEnds: true }); } catch (e) { hollow = null; }
+        const g = (hollow && hollow.mesh && hollow.mesh.indices.length > 300)
+          ? hollow.mesh
+          : (window.__cupPlan && m3.cylinderBody
+            ? m3.cylinderBody({ segments: 96, radius: 0.5, height: 0.75, wallUV: [0.5, 0.06] })
+            : m3.latheBody(useMask, { segments: 96, extent: 1 }));
+        const hollowUsed = !!(hollow && hollow.mesh && g === hollow.mesh);
+        window.__m360 = window.__m360 || {};
+        window.__m360.hollow = hollowUsed;
         if (g && g.indices && g.indices.length > 300) {
           const P3 = g.positions; const U3 = g.uvs;
-          if (window.__cupPlan) {
+          if (hollowUsed) {
+            // hollowLathe's own uvs wrap the photo round the outside and darken
+            // the inside; nothing to rewrite
+          } else if (window.__cupPlan) {
             // two honest readings of one photo. Shot from above, the picture is the
             // opening: it belongs on the lid and the wall is one colour. Shot from
             // the side, the picture belongs wrapped round the wall. The lid shares
