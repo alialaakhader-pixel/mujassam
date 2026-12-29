@@ -1679,6 +1679,7 @@ async function run(file) {
     // every row. The texture is cropped to the object so the wrap lines up.
     if (!mesh && picked === "cup") {
       try {
+        window.__cupShape = null;
         const BUILD2 = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
         const m3 = await import("./m360.js?v=" + BUILD2);
         // a photo taken from above shows the opening, not the height. Revolving that
@@ -1723,31 +1724,38 @@ async function run(file) {
         if (g && g.indices && g.indices.length > 300) {
           const P3 = g.positions; const U3 = g.uvs;
           if (window.__cupPlan) {
-            // a cup photo is a front view: wrap it once round the wall, mirrored on
-            // the back, and give the lid one flat colour. The lid shares vertices
-            // with the wall's top rim, so pick by vertex order (wall first, then
-            // top centre + lid ring, then bottom centre + base ring) rather than
-            // by height, or the rim drags the photo down the wall.
+            // two honest readings of one photo. Shot from above, the picture is the
+            // opening: it belongs on the lid and the wall is one colour. Shot from
+            // the side, the picture belongs wrapped round the wall. The lid shares
+            // vertices with the wall's top rim, so pick by vertex order (wall first,
+            // then top centre + lid ring, then bottom centre + base ring) rather
+            // than by height, or the rim drags the photo down the wall.
             const segN = 96;
             const wallVerts = segN * 2;
-            // keep the photo's own proportions: it should cover as much of the
-            // wall as its aspect allows, and the rest of the wall is the photo's
-            // edge pixel instead of the picture stretched round the whole cup
             const aspect = bw / Math.max(1, bh);
+            // keep the photo's own proportions: it covers as much of the wall as
+            // its aspect allows, and the rest of the wall is the photo's edge pixel
             const span = Math.min(1, (aspect * 0.75) / (Math.PI * 0.5));
-            for (let v = 0; v * 2 < U3.length; v += 1) {
-              const i2 = v * 2; const j2 = v * 3;
-              if (v < wallVerts) {
-                // centre the photo on the front of the wall (theta 0 is +x) and
-                // mirror it on the back: cos() put the middle of the photo at the
-                // back, so the front showed one stretched edge of it
-                const th = Math.atan2(P3[j2 + 2], P3[j2]);
-                U3[i2] = 0.5 - 0.5 * Math.sin(th) * span;
-                U3[i2 + 1] = P3[j2 + 1] / 0.75;
-              } else {
-                U3[i2] = 0.5; U3[i2 + 1] = 0.06;
+            const square = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
+            const ambiguous = square < 0.18;
+            const applyCupUV = (mode) => {
+              for (let v = 0; v * 2 < U3.length; v += 1) {
+                const i2 = v * 2; const j2 = v * 3;
+                const wall = v < wallVerts;
+                if (mode === "lid") {
+                  if (wall) { U3[i2] = 0.5; U3[i2 + 1] = 0.06; } else {
+                    U3[i2] = 0.5 + P3[j2];
+                    U3[i2 + 1] = 0.5 + P3[j2 + 2];
+                  }
+                } else if (wall) {
+                  const th = Math.atan2(P3[j2 + 2], P3[j2]);
+                  U3[i2] = 0.5 - 0.5 * Math.sin(th) * span;
+                  U3[i2 + 1] = P3[j2 + 1] / 0.75;
+                } else { U3[i2] = 0.5; U3[i2 + 1] = 0.06; }
               }
-            }
+            };
+            applyCupUV("lid");
+            window.__cupShape = { mode: "lid", ambiguous, span, apply: applyCupUV };
           } else {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
@@ -1880,6 +1888,21 @@ async function run(file) {
     };
     await showModel(url, glb, stats);
     await setModel(mesh, texCanvas, stats, glb);
+    // one photo cannot say which way the cup was shot: let it be flipped without
+    // asking anyone, but only when the silhouette really is ambiguous
+    const cs = window.__cupShape;
+    const sb = document.getElementById("cupShapeBtn");
+    if (sb) {
+      if (cs && cs.ambiguous) {
+        sb.hidden = false;
+        sb.textContent = lang === "en" ? "Change shape" : "غيّر الشكل";
+        sb.onclick = () => {
+          cs.mode = cs.mode === "lid" ? "wall" : "lid";
+          cs.apply(cs.mode);
+          setModel(mesh, texCanvas, stats, glb);
+        };
+      } else sb.hidden = true;
+    }
     setStage(5, "done"); progress(100);
     await saveHistory(glb, thumb(img.canvas), file.name || "model", mesh, img.canvas.toDataURL("image/png"), stats);
   } catch (e) {
