@@ -142,7 +142,7 @@ html,body{max-width:100%;overflow-x:hidden}
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const state = { items: [], view: [], shown: 0, sec: '', cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, loading: true };
+const state = { items: [], view: [], shown: 0, sec: 'faraena', cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, loading: true };
 const PAGE = 48;
 const AR_CATS = {
   'science-technology': 'علوم وتقنية', 'cultural-heritage-history': 'تراث وتاريخ', 'animals-pets': 'حيوانات',
@@ -385,12 +385,13 @@ new IntersectionObserver((entries) => {
     apply();
   });
   secs.append(secAll);
+  if (state.sec) secAll.setAttribute('aria-pressed', 'false');
   for (const s of (meta.sections || [])) {
     const b = document.createElement('button');
     b.className = 'chip sec';
     b.textContent = `${s.title} (${s.n.toLocaleString('ar-EG')})`;
     b.dataset.sec = s.id;
-    b.setAttribute('aria-pressed', 'false');
+    b.setAttribute('aria-pressed', String(s.id === state.sec));
     b.addEventListener('click', () => {
       state.sec = s.id; state.cat = '';
       [...secs.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
