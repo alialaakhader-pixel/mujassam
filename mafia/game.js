@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2046';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2049';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -702,8 +702,8 @@ function refreshVisuals() {
     if (!alive) {
       const dx = o.model.position.x; const dz = o.model.position.z;
       const L = Math.hypot(dx, dz) || 1;
-      o.model.position.x = dx + (dx / L) * 0.85;
-      o.model.position.z = dz + (dz / L) * 0.85;
+      o.model.position.x = dx + (dx / L) * 0.35;
+      o.model.position.z = dz + (dz / L) * 0.35;
       o.model.position.y = 0.16;
     }
     o.label.material.opacity = alive ? 1 : 0.4;
