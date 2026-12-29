@@ -1696,7 +1696,12 @@ async function run(file) {
         let useMask = { m: mask, w: d.width, h: d.height };
         let latheH = d.height;
         const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
-        if (bw > 8 && bh > 8 && bh / bw > 0.75 && bh / bw < 1.35) {
+        window.__m360 = window.__m360 || {};
+        window.__m360.cupMask = [bw, bh, +(bh / bw).toFixed(3)];
+        // a mug photographed from a normal angle is wider than it is tall; the old
+        // band only accepted a near-square footprint, so most real cup photos fell
+        // through to the plain revolve
+        if (bw > 8 && bh > 8 && bh / bw > 0.45 && bh / bw < 1.9) {
           const dia = Math.max(bw, bh);
           const hh = Math.round(dia * 0.8);
           const synth = new Uint8Array(dia * hh);
