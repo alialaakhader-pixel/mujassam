@@ -735,7 +735,7 @@ function personFromBase(base, m) {
     const a1 = Math.atan2(dy, dx) - sgn * 1.32;
     return [sgn * shX + Math.cos(a1) * r, shY + Math.sin(a1) * r, z];
   });
-  place("helper-tights", null);
+  place("helper-tights", (x, y, z) => [x * 1.012, y, z * 1.012]);
   // the skirt: sink its top rim inside the body so it cannot show a scalloped edge
   {
     const g = G["helper-skirt"];
@@ -744,7 +744,7 @@ function personFromBase(base, m) {
     place("helper-skirt", (x, y, z) => {
       const t = (y - sy0) / Math.max(1e-6, sy1 - sy0);
       if (t < 0.05) return [x * 0.80, y, z * 0.80];
-      return [x * 0.97, y, z * 0.97];
+      return [x * 0.985, y, z * 0.985];
     });
   }
   place("helper-hair", null);
