@@ -1126,9 +1126,9 @@ function personPhotoAtlas(p) {
   // the only part of the body the photo actually describes.
   {
     const headFrac = 0.155;               // of the figure, in the photo
-    const destHead = HH * 0.175;          // of the mesh, in the atlas
-    const hairFrac = 0.50;                // of the photo's head band
-    const hairDest = destHead * 0.62;
+    const destHead = HH * 0.130;          // the head is the top 13% of the mesh
+    const hairFrac = 0.58;                // of the photo's head band
+    const hairDest = destHead * 0.60;
     // the head crop keeps the photo's own alpha, so the background around the head
     // never paints over the skin and turns the face into a white mask
     const bhCut = Math.max(2, Math.round(bh * headFrac));
@@ -1163,8 +1163,11 @@ function personPhotoAtlas(p) {
   }
   // Right half: the dress, as cloth, wrapped around the skirt.
   {
-    const top = y0 + bh * 0.05; const bot = y0 + bh * 0.63;
-    g.drawImage(p.canvas, x0, top, bw, bot - top, half, HH * 0.36, half, HH * 0.64);
+    // the skirt samples rows 0.40..0.97 of the atlas, so the dress is stretched to
+    // fill that band and the whole half width: no flat skin at the wrap edges
+    const top = y0 + bh * 0.06; const bot = y0 + bh * 0.64;
+    const left = x0 + bw * 0.12; const wid = bw * 0.76;
+    g.drawImage(p.canvas, left, top, wid, bot - top, half, HH * 0.40, half, HH * 0.57);
   }
   return cv;
 }
