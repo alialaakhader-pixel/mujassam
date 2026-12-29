@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2103';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2118';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -73,7 +73,7 @@ controls.dampingFactor = 0.08;
 controls.minDistance = 3.5;
 controls.maxDistance = 18;
 controls.maxPolarAngle = 1.42;
-controls.minPolarAngle = 0.28;
+controls.minPolarAngle = 0.62;
 controls.enablePan = false;
 controls.target.set(0, 1.05, 0);
 
@@ -370,6 +370,18 @@ function buildTableAndSeats() {
     table.position.y -= box2.min.y;
     table.position.y += 0.0;
     tableGroup.add(table);
+    // the whole table has to read as black lacquer: the wooden apron and legs
+    // were what made it look like plain wood from low camera angles
+    table.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => {
+        if (m.color) m.color.setHex(0x141013);
+        if (m.roughness !== undefined) m.roughness = 0.3;
+        if (m.metalness !== undefined) m.metalness = 0.35;
+        m.needsUpdate = true;
+      });
+    });
     // felt top, sitting on the real table surface
     const topY = new THREE.Box3().setFromObject(table).max.y;
     // the top has to read as one glossy black lacquer surface: covering only
