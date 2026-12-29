@@ -1148,8 +1148,18 @@ function personPhotoAtlas(p) {
     }
     tg.putImageData(id, 0, 0);
     const hairH = Math.round(bhCut * hairFrac);
-    g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, half, hairDest);
-    g.drawImage(tmp, 0, hairH, bw, bhCut - hairH, 0, hairDest, half, destHead - hairDest);
+    // the body's front faces sample u 0..0.25 and the back 0.25..0.5, so the head
+    // crop goes into the front quarter and a mirrored copy into the back quarter
+    const q = half / 2;
+    g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, q, hairDest);
+    g.drawImage(tmp, 0, hairH, bw, bhCut - hairH, 0, hairDest, q, destHead - hairDest);
+    g.save();
+    g.translate(half, 0); g.scale(-1, 1);
+    try { g.filter = "blur(10px) brightness(0.92)"; } catch (e) { /* older canvas */ }
+    g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, q, hairDest);
+    g.drawImage(tmp, 0, hairH, bw, bhCut - hairH, 0, hairDest, q, destHead - hairDest);
+    try { g.filter = "none"; } catch (e) { /* older canvas */ }
+    g.restore();
   }
   // Right half: the dress, as cloth, wrapped around the skirt.
   {
