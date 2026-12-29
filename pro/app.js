@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=183";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=183";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=183";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=183";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=183";
+import { buildMesh, depthMask } from "./mesh-core.js?v=184";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=184";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=184";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=184";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=184";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=183", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=184", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1128,7 +1128,38 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
     }
     if (an > 100) {
       const cx = ax / an; const cy = ay / an;
-      const r = Math.sqrt(an / Math.PI);
+      let r = Math.sqrt(an / Math.PI);
+      // the mask keeps table and shadow, so the area radius is too big. Find
+      // the cup's own rim instead: walk out from the centre in rings and stop
+      // where the ring's brightness jumps (the cup ends, the table starts).
+      try {
+        const sc = document.createElement("canvas");
+        sc.width = mw; sc.height = mh;
+        const sg = sc.getContext("2d", { willReadFrequently: true });
+        sg.drawImage(canvas, 0, 0, mw, mh);
+        const sd = sg.getImageData(0, 0, mw, mh).data;
+        const ringLum = (rr) => {
+          let sum = 0; let cnt = 0;
+          for (let a = 0; a < 360; a += 6) {
+            const x = Math.round(cx + Math.cos((a * Math.PI) / 180) * rr);
+            const y = Math.round(cy + Math.sin((a * Math.PI) / 180) * rr);
+            if (x < 0 || y < 0 || x >= mw || y >= mh) continue;
+            const o = (y * mw + x) * 4;
+            sum += 0.2126 * sd[o] + 0.7152 * sd[o + 1] + 0.0722 * sd[o + 2];
+            cnt += 1;
+          }
+          return cnt ? sum / cnt : null;
+        };
+        let prev = ringLum(Math.max(6, r * 0.35));
+        let found = 0;
+        for (let rr = Math.max(8, r * 0.4); rr <= r * 1.25; rr += Math.max(2, r * 0.03)) {
+          const cur = ringLum(rr);
+          if (cur === null || prev === null) { prev = cur; continue; }
+          if (Math.abs(cur - prev) > 9 && rr > r * 0.45) { found = rr; break; }
+          prev = cur;
+        }
+        if (found > 12) r = found;
+      } catch (e) { /* keep the area radius */ }
       const side = Math.round(r * 2);
       if (side > 12) {
         const nx = Math.round(cx - side / 2); const ny = Math.round(cy - side / 2);
