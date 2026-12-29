@@ -1735,7 +1735,9 @@ async function run(file) {
             const aspect = bw / Math.max(1, bh);
             // keep the photo's own proportions: it covers as much of the wall as
             // its aspect allows, and the rest of the wall is the photo's edge pixel
-            const span = Math.min(1, (aspect * 0.75) / (Math.PI * 0.5));
+            // the default has to show the picture: a full wrap across the front
+            // reads as a printed cup, a narrow band reads as a blank one
+            const span = 1;
             const square = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
             const ambiguous = square < 0.18;
             const applyCupUV = (mode) => {
@@ -1754,7 +1756,7 @@ async function run(file) {
                 } else { U3[i2] = 0.5; U3[i2 + 1] = 0.06; }
               }
             };
-            applyCupUV("lid");
+            applyCupUV("wall");
             window.__cupUV = () => {
               let u0 = 9; let u1 = -9; let v0 = 9; let v1 = -9;
               for (let v = 0; v * 2 < U3.length; v += 1) {
@@ -1764,7 +1766,7 @@ async function run(file) {
               }
               return [window.__cupShape ? window.__cupShape.mode : '?', +u0.toFixed(3), +u1.toFixed(3), +v0.toFixed(3), +v1.toFixed(3)];
             };
-            window.__cupShape = { mode: "lid", ambiguous, span, apply: applyCupUV };
+            window.__cupShape = { mode: "wall", ambiguous, span, apply: applyCupUV };
           } else {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
@@ -1906,7 +1908,7 @@ async function run(file) {
         sb.hidden = false;
         sb.textContent = lang === "en" ? "Change shape" : "غيّر الشكل";
         sb.onclick = () => {
-          cs.mode = cs.mode === "lid" ? "wall" : "lid";
+          cs.mode = cs.mode === "wall" ? "lid" : "wall";
           cs.apply(cs.mode);
           setModel(mesh, texCanvas, stats, glb).catch((e) => { window.__cupErr2 = String((e && e.message) || e); });
         };
