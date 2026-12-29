@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=175";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=175";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=175";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=175";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=175";
+import { buildMesh, depthMask } from "./mesh-core.js?v=176";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=176";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=176";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=176";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=176";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=175", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=176", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1135,7 +1135,10 @@ function boxTemplate(mask, w, h, ratio) {
     const start = pos.length / 3;
     [a, b, c, d].forEach((p) => { pos.push(p[0], p[1], p[2]); nrm.push(n[0], n[1], n[2]); });
     uvs.forEach((t) => uv.push(t[0], t[1]));
+    // both windings: a face must never vanish because of the renderer's
+    // culling order, and a box has few enough faces for the cost to be nil
     idx.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    idx.push(start, start + 2, start + 1, start, start + 3, start + 2);
   };
   // front (z+): the picture, upright
   quad([-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz], [0, 0, 1],
