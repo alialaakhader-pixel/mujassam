@@ -15,9 +15,11 @@ const d2 = new THREE.DirectionalLight(0xffffff, 1.1); d2.position.set(-4,2,-3); 
 const cam = new THREE.PerspectiveCamera(32, 1, 0.01, 200);
 new GLTFLoader().load(u, (g)=>{
   const o = g.scene; sc.add(o);
+  o.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(o); const c = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3()).length();
-  o.position.sub(c);
+  o.position.set(-c.x, -c.y, -c.z);
+  o.updateMatrixWorld(true);
   const dist = size * 1.15;
   cam.position.set(dist*0.62, dist*0.5, dist*0.85); cam.lookAt(0,0,0);
   cam.updateProjectionMatrix();
