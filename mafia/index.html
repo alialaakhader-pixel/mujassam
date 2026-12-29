@@ -34,7 +34,7 @@
   .hint{pointer-events:none;align-self:center;background:rgba(10,10,12,.72);border:1px solid var(--line);
     border-radius:999px;padding:6px 14px;font-size:12.5px;color:#d8cfbc}
   .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;pointer-events:auto}
-  button{font-family:inherit;font-weight:700;font-size:14px;border-radius:12px;border:1px solid var(--line);
+  button{white-space:nowrap;font-family:inherit;font-weight:700;font-size:14px;border-radius:12px;border:1px solid var(--line);
     background:linear-gradient(180deg,#1a1814,#12110e);color:#f0e8d8;padding:11px 18px;cursor:pointer;transition:.15s transform,.15s background}
   button:active{transform:scale(.97)}
   button.primary{background:linear-gradient(180deg,#d8b45e,#b58c33);color:#20170a;border-color:#e8cd8c}
@@ -42,7 +42,7 @@
   button.danger{background:linear-gradient(180deg,#a52a2a,#7a1a1a);border-color:#d06a6a;color:#fff}
   button:disabled{opacity:.42;cursor:not-allowed}
   .screen{position:fixed;inset:0;display:none;place-items:center;background:radial-gradient(120% 120% at 50% 0%,#151109 0%,#07070a 60%,#050507 100%);
-    z-index:20;padding:16px;overflow:auto}
+    z-index:10000;padding:16px;overflow:auto}
   .screen.on{display:grid}
   .card{width:min(680px,94vw);background:linear-gradient(180deg,rgba(24,21,16,.97),rgba(12,11,9,.98));
     border:1px solid var(--line);border-radius:20px;padding:20px 18px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
@@ -55,14 +55,17 @@
     border-radius:12px;padding:9px 10px;font-size:13px;cursor:pointer;transition:.15s}
   .pick:hover{background:rgba(200,162,74,.1)}
   .pick.sel{border-color:var(--gold);background:rgba(200,162,74,.18)}
-  .pick .n{color:#9d947f;font-size:11px;min-width:16px}
+  .pick .n{color:#8d8571;font-size:10px;min-width:14px;opacity:.8}
+  .pick .nm{flex:1;font-weight:700;font-size:13.5px;color:#f2e9d6}
+  #modalCard .row{gap:12px}
+  #modalCard .row button{flex:1 1 auto;min-height:50px;padding:13px 18px;font-size:15.5px}
   .role{display:inline-flex;align-items:center;gap:8px;background:rgba(200,162,74,.12);border:1px solid var(--line);
     border-radius:999px;padding:6px 12px;font-size:13px;color:var(--gold-soft);margin:2px 0}
   .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
   .tag{display:inline-block;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:2px 8px;font-size:11.5px;color:#c9c0ad}
   .tag.mafia{border-color:rgba(190,70,70,.6);color:#e79a9a}
   .tag.good{border-color:rgba(110,150,90,.6);color:#b6d29a}
-  #loader{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#07070a;transition:opacity .5s}
+  #loader{position:fixed;inset:0;z-index:10100;display:grid;place-items:center;background:#07070a;transition:opacity .5s}
   #loader .box{width:min(420px,86vw);text-align:center}
   #loader .t{font-size:22px;color:var(--gold-soft);font-weight:800;margin-bottom:12px}
   #loader .bar{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
@@ -76,9 +79,9 @@
   .list .li:last-child{border:0}
   .dead{opacity:.45;text-decoration:line-through}
   .toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:rgba(20,18,14,.95);
-    border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;z-index:30;opacity:0;transition:.3s;pointer-events:none}
+    border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;z-index:10060;opacity:0;transition:.3s;pointer-events:none}
   .toast.on{opacity:1}
-  @media(max-width:520px){ .log{width:56vw;font-size:11.5px} .card{padding:16px 14px} }
+  @media(max-width:520px){ .log{width:min(210px,54vw);max-height:32vh;font-size:11px;padding:6px 8px} .card{padding:16px 14px} }
 
   /* ---- El6 mafia splash ---- */
   .el6-wordmark{display:flex;align-items:baseline;gap:12px;justify-content:center;
@@ -182,10 +185,10 @@
   <div class="s" id="loadTxt">٠٪</div>
 </div></div>
 
-<script src="./lib/peerjs.min.js?v=20261229-2354"></script>
+<script src="./lib/peerjs.min.js?v=20261230-0015"></script>
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261229-2354","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-0015","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-0010"></script>
+<script type="module" src="./game.js?v=20261230-0015"></script>
 </body>
 </html>

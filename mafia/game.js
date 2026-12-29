@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2354';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2354';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2354';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2354';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2354';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2354';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2354';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0015';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0015';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0015';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0015';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0015';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0015';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0015';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
@@ -298,7 +298,8 @@ async function setupHand() {
   // view-model pass) and draw that on top of the room.
   const handScene = new THREE.Scene();
   handScene.add(new THREE.HemisphereLight(0xfff0dd, 0x2a2028, 1.6));
-  const key = new THREE.DirectionalLight(0xffe8c8, 1.5); key.position.set(1.2, 2.0, 1.4); handScene.add(key);
+  const key = new THREE.DirectionalLight(0xffe8c8, 2.4); key.position.set(1.2, 2.0, 1.4); handScene.add(key);
+  handScene.add(new THREE.AmbientLight(0xfff2e0, 0.55));
   const rim = new THREE.DirectionalLight(0xbfd4ff, 0.8); rim.position.set(-1.5, 1.0, -1.0); handScene.add(rim);
 
   src.traverse((o) => {
@@ -346,21 +347,46 @@ function fpFrame() {
   const cam = FP.cam, hb = FP.handBone;
   if (!cam || !hb) return;
   const aspect = cam.aspect || 1.6;
-  const f = Math.min(1.4, Math.max(1, Math.sqrt(1.6 / aspect)));
   const hp = new THREE.Vector3(); hb.getWorldPosition(hp);
   const sp = new THREE.Vector3();
   const armDir = FP.shoulderBone
     ? (FP.shoulderBone.getWorldPosition(sp), hp.clone().sub(sp).normalize())
     : new THREE.Vector3(0, 0, -1);
-  cam.up.set(0, 1, 0);
-  cam.position.copy(hp).addScaledVector(armDir, -0.95 * f)
-    .add(new THREE.Vector3(0.20 * f, 0.34 * f, 0));
-  cam.lookAt(hp.clone().addScaledVector(armDir, 0.55 * f)
-    .add(new THREE.Vector3(-0.08 * f, -0.12 * f, 0)));
-  cam.updateMatrixWorld();
+  const up0 = new THREE.Vector3(0, 1, 0);
+  const side = new THREE.Vector3().crossVectors(armDir, up0).normalize();
+  const upv = new THREE.Vector3().crossVectors(side, armDir).normalize();
+  const dir = armDir.clone()
+    .addScaledVector(side, 0.55)
+    .addScaledVector(upv, 0.42)
+    .normalize();
+  const tanV = Math.tan((cam.fov * Math.PI / 180) / 2);
+  const handSize = 0.62;
+  const aiming = !!FP.aim;
+  const want = aiming ? 0.24 : (aspect < 1 ? 0.28 : 0.24);
+  const px = aiming ? 0.38 : 0.62;
+  const py = aiming ? -0.34 : -0.60;
+  const dist = handSize / (2 * tanV * want);
+  cam.up.copy(upv);
+  cam.position.copy(hp).addScaledVector(dir, -dist);
+  const right = new THREE.Vector3().crossVectors(dir, upv).normalize();
+  const vh = 2 * tanV * dist, vw = vh * aspect;
+  cam.position.addScaledVector(right, -0.30 * vw).addScaledVector(upv, -0.45 * vh);
+  const tgt = hp.clone().addScaledVector(armDir, 0.35);
+  cam.lookAt(tgt); cam.updateMatrixWorld();
+  for (let i = 0; i < 3; i++) {
+    const pr = hp.clone().project(cam);
+    const dx = pr.x - px, dy = pr.y - py;
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) break;
+    const d2 = cam.position.distanceTo(hp);
+    const vh2 = 2 * Math.tan((cam.fov * Math.PI / 180) / 2) * d2, vw2 = vh2 * aspect;
+    const rr = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+    const uu = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    tgt.addScaledVector(rr, dx * vw2 / 2).addScaledVector(uu, dy * vh2 / 2);
+    cam.lookAt(tgt); cam.updateMatrixWorld();
+  }
 }
 // ===== منظور أول من مقعد اللاعب =====
-const EYE = { on: false, baseYaw: 0, yaw: 0, pitch: -0.16, dragging: false, lx: 0, ly: 0 };
+const EYE = { on: false, baseYaw: 0, yaw: 0, pitch: -0.16, dragging: false, lx: 0, ly: 0, forceAim: false };
 function eyeEnter() {
   const o = charObjs[S.myId];
   if (!o || !o.model) return false;
@@ -373,13 +399,17 @@ function eyeEnter() {
   const dir = new THREE.Vector3(-pos.x, 0, -pos.z).normalize();
   EYE.baseYaw = Math.atan2(-dir.x, -dir.z);
   EYE.yaw = 0; EYE.pitch = -0.16; EYE.pitchRest = -0.16; EYE.lastMove = 0;
-  if (FP.scene) { FP.show = true; if (FP.anim) FP.anim.point(); }
+  if (FP.scene) { FP.show = true; if (FP.anim) FP.anim.lower(); }
+  if (new URLSearchParams(location.search).get('point') === '1') {
+    EYE.forceAim = true;
+    setTimeout(() => { try { FP.anim && FP.anim.point(); } catch (e) {} }, 400);
+  }
   camera.rotation.order = 'YXZ';
   camera.rotation.set(EYE.pitch, EYE.baseYaw, 0);
   return true;
 }
 function eyeExit() {
-  EYE.on = false;
+  EYE.on = false; FP.aim = false;
   FP.show = false;
   controls.enabled = true;
   charObjs.forEach(c => { if (c.model) c.model.visible = true; });
@@ -397,10 +427,12 @@ function eyeUpdate() {
   // الجسم يلف مع الراس
   const own = charObjs[S.myId];
   if (own && own.model) own.model.rotation.y = own.baseRot + EYE.yaw * 0.5;
-  // الإيد تأشر على اللي في وشك
+  // الإيد مرتاحة في الوضع المحايد، وبتأشر بس وهو بيأشر فعلاً
   if (FP.anim) {
     const hit = fpAimTarget();
-    if (hit && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
+    FP.aim = !!(EYE.forceAim || (EYE.dragging && hit));
+    if (EYE.dragging && hit && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
+    if (!EYE.dragging && FP.lastAim) { FP.lastAim = null; FP.aim = false; FP.anim.lower(); }
     if (FP.rig) {
       const d = hit ? hit.head.clone().sub(camera.position) : new THREE.Vector3(0, 0, -1);
       const yaw = Math.atan2(-d.x, -d.z) - (EYE.baseYaw + EYE.yaw);
@@ -413,7 +445,12 @@ function eyeUpdate() {
     FP.anim.update(1 / 60);
   }
 }
-const EYE_YAW_MAX = 80 * Math.PI / 180;    // يمين/شمال
+const EYE_YAW_MAX_DEG = 80;                 // الحد النظري يمين/شمال
+function eyeYawMax() {
+  const n = (S && S.cast && S.cast.length) || 10;
+  // كل ما اللاعبين يزيدوا، المقاعد تقرب من بعضها؛ نقلل اللفة عشان الكاميرا ما تدخلش في جارك
+  return Math.min(EYE_YAW_MAX_DEG, Math.max(45, 1200 / n)) * Math.PI / 180;
+}
 const EYE_PITCH_MIN = -35 * Math.PI / 180; // تحت
 const EYE_PITCH_MAX = 35 * Math.PI / 180;  // فوق
 function eyeBindDrag() {
@@ -426,7 +463,8 @@ function eyeBindDrag() {
   };
   const move = (e) => {
     if (!EYE.on || !EYE.dragging) return;
-    EYE.yaw = Math.max(-EYE_YAW_MAX, Math.min(EYE_YAW_MAX, EYE.yaw - (e.clientX - EYE.lx) * 0.0045));
+    const ym = eyeYawMax();
+    EYE.yaw = Math.max(-ym, Math.min(ym, EYE.yaw - (e.clientX - EYE.lx) * 0.0045));
     EYE.pitch = Math.max(EYE_PITCH_MIN, Math.min(EYE_PITCH_MAX, EYE.pitch - (e.clientY - EYE.ly) * 0.0032));
     EYE.lx = e.clientX; EYE.ly = e.clientY; EYE.lastMove = performance.now();
     if (e.cancelable) e.preventDefault();
@@ -648,7 +686,8 @@ function buildTableAndSeats() {
   TABLE.h = topY;
 
   // chairs + characters
-  const seats = seatPositions(n, R + 0.45);
+  const seatR = R + 0.62 + n * 0.014;
+  const seats = seatPositions(n, seatR);
   S.cast.forEach((c, i) => {
     const seat = seats[i] || seats[0];
     const chair = cloneModel('./assets/decor-glb/dining_chair_02.glb');
@@ -656,16 +695,13 @@ function buildTableAndSeats() {
       fitHeight(chair, 1.0);
       const b = new THREE.Box3().setFromObject(chair);
       chair.position.set(seat.x, -b.min.y, seat.z);
-      chair.rotation.y = seat.rot;
+      chair.rotation.y = seat.rot + Math.PI;   // الكرسي يبقى ضهره بره والقعدة قصاد الطاولة
       tableGroup.add(chair);
     }
     const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb');
     if (model) {
       const info = fitHeight(model, 1.74);
-      const dx = seat.x, dz = seat.z;
-      const L = Math.hypot(dx, dz) || 1;
-      const outX = dx + (dx / L) * 0.05;
-      const outZ = dz + (dz / L) * 0.05;
+      const outX = seat.x, outZ = seat.z;   // نفس مكان الكرسي بالظبط
       model.position.set(outX, -info.bottom - 0.52, outZ);
       model.traverse(o => { if (o.isMesh) o.castShadow = false; });
       model.rotation.y = Math.atan2(-outX, -outZ);
@@ -899,6 +935,7 @@ function newGame(myId) {
     said: 0, suspicion: {},
   }));
   S.players.forEach(p => S.players.forEach(q => { if (p.id !== q.id) p.suspicion[q.id] = 0.2 + Math.random() * 0.35; }));
+  applyRoleFlag();
   // mafia know each other
   const mafia = S.players.filter(p => ROLES[p.role].team === 'mafia');
   mafia.forEach(m => mafia.forEach(o => { if (m.id !== o.id) m.suspicion[o.id] = 0; }));
@@ -910,8 +947,20 @@ function newGame(myId) {
   const me = S.players[myId];
   $('myChip').innerHTML = `🎭 <b>${me.name}</b>`;
   logEl.innerHTML = '';
+  try {
+    const tb = document.querySelector('.topbar');
+    if (tb) logEl.style.top = Math.round(tb.getBoundingClientRect().bottom + 4) + 'px';
+  } catch (e) {}
   logEl.classList.add('on');
   log('الحكم: المجلس اتقفل. ٢٠ كرسي، عشرين دور، ومحدش عارف مين مين.', 'الحكم:');
+}
+
+function applyRoleFlag() {
+  // ?role=mafia للتست: يديك قيادة المافيا عشان مسار اختيار القتيل يتجرب
+  let forced = new URLSearchParams(location.search).get('role');
+  if (!forced) return;
+  if (forced === 'mafia') forced = 'leader';
+  if (ROLES[forced] && S.myId != null && S.players[S.myId]) S.players[S.myId].role = forced;
 }
 
 function me() { return S.players[S.myId]; }
@@ -1003,8 +1052,7 @@ function eyesDay() {
 }
 
 function startNight() {
-  const forced = new URLSearchParams(location.search).get('role');
-  if (forced && ROLES[forced] && S.myId != null && S.players[S.myId]) S.players[S.myId].role = forced;
+  applyRoleFlag();
   try { SFX.startNight(); } catch (e) {}
   S.phase = 'night';
   phaseChip();
@@ -1039,7 +1087,7 @@ function askTarget(title, desc, filter, onPick, opts = {}) {
   list.forEach(p => {
     const d = document.createElement('div');
     d.className = 'pick';
-    d.innerHTML = `<span class="n">${p.id + 1}</span> ${p.name}`;
+    d.innerHTML = `<span class="n">${p.id + 1}</span><span class="nm">${p.name}</span>`;
     d.onclick = () => { showScreen('modal', false); onPick(p); };
     grid.appendChild(d);
   });
@@ -1297,6 +1345,7 @@ function accusePick() {
 }
 
 function voting() {
+  try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
   const tally = {};
   alive.forEach(p => {
@@ -1386,7 +1435,14 @@ function checkWin() {
 function endGame(team) {
   S.over = true;
   setActions([]);
-  try { document.querySelector('.eyes-scene')?.classList.remove('on', 'closed', 'waking'); } catch (e) {}
+  // شاشة النتيجة لازم تبان فوق مشهد العين — ننضّف الـoverlay الأول
+  try {
+    document.querySelectorAll('.eyes-scene').forEach(el => {
+      el.classList.remove('on', 'closed', 'waking');
+      el.style.display = 'none';
+      el.style.zIndex = '0';
+    });
+  } catch (e) {}
   const card = $('modalCard');
   const iWin = ROLES[me().role].team === team;
   try { SFX.stopMusic(); (iWin ? SFX.win : SFX.lose)(); } catch (e) {}
@@ -1531,7 +1587,13 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+window.__endGame = (t) => endGame(t || 'mafia');
+window.__forceAim = (v) => {
+  EYE.forceAim = !!v;
+  try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
+};
 window.__dbg = () => ({
+  aim: !!FP.aim,
   eye: { on: EYE.on, pos: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], myId: S.myId },
   chars: charObjs.length,
   first: charObjs[0] ? {
