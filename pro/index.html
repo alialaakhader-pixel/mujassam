@@ -87,6 +87,11 @@ h1 span{background:linear-gradient(100deg,var(--blue),var(--purple));-webkit-bac
 footer{margin-top:22px;color:var(--mut);font-size:11.5px;text-align:center;line-height:1.8}
 footer a{color:var(--blue)}
 .tips{font-size:11.5px;color:var(--mut);line-height:1.8;padding:0 14px 14px;margin:0}
+.samples{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 0}
+.samples span{font-size:12.5px;color:var(--mut);font-weight:700}
+.samples button{border:1px solid var(--line);background:transparent;color:var(--txt);border-radius:999px;padding:10px 14px;min-height:44px;cursor:pointer;font:inherit;font-size:13px;font-weight:700}
+.samples button:active{transform:scale(.96)}
+#maskBtn{margin-top:10px;width:100%}
 </style>
 </head>
 <body>
@@ -110,7 +115,7 @@ footer a{color:var(--blue)}
         <span class="pill" id="tBadge">مجاني · بدون حساب · بدون سيرفر</span>
         <h3 id="tDrop">اسحب صورة هنا أو اضغط للاختيار</h3>
         <p id="tDropSub">JPG · PNG · WebP · HEIC — بنصغّرها لوحدنا</p>
-        <p id="tMultiNote" style="margin:8px auto 0;max-width:34ch;font-size:12px;line-height:1.7;opacity:.72">لأجسام بسيطة زي الكوباية والمزهرية والبرطمان. لو جسمك غير كده، استخدم صورة واحدة.</p>
+        <p id="tMultiNote" style="margin:8px auto 0;max-width:34ch;font-size:12px;line-height:1.7;opacity:.72">وضع فوتوجرامتري من غير AI: صوّر نفس الحاجة من ٨ لـ١٦ زاوية حوالينها (كل ٤٥ درجة) — نفس الارتفاع والمسافة والإضاءة، خلفية سادة بلون مختلف عن الجسم، والجسم مالي الكادر، وارفعهم بالترتيب.</p>
         <button class="btn primary" id="pickBtn" type="button">اختار صورة</button>
         <button class="btn" id="camBtn" type="button" style="margin-top:8px">صوّر بالكاميرا</button>
         <input id="file" type="file" accept="image/*" multiple hidden />
@@ -129,17 +134,39 @@ footer a{color:var(--blue)}
             <option value="phone">تليفون</option>
             <option value="book">كتاب</option>
             <option value="shoe">جزمة</option>
+            <option value="vessel">إناء</option>
+            <option value="fruit">فاكهة</option>
+            <option value="generic">جسم عام</option>
           </select>
+        </label>
+        <p id="detectedLine" class="tips" style="padding:8px 0 0" hidden></p>
+        <button class="btn ghost" id="maskBtn" type="button" hidden>✏️ عدّل القناع</button>
+        <div class="samples" id="samples" role="group" aria-label="samples">
+          <span>جرّب من غير رفع:</span>
+          <button type="button" data-sample="cup">☕ كوباية</button>
+          <button type="button" data-sample="vessel">🏺 إناء</button>
+          <button type="button" data-sample="fruit">🍎 فاكهة</button>
+          <button type="button" data-sample="book">📕 كتاب</button>
+        </div>
+        <label class="typebar" for="buildMode">
+          <span id="tBuild">طريقة البناء</span>
+          <select id="buildMode">
+            <option value="photo" selected>محرك كلاسيكي — من غير AI نهائيًا (صورة لحد ١٦ زاوية)</option>
+          </select>
+        </label>
+        <label class="typebar" id="depthRow" for="depthStrength">
+          <span id="tDepth">قوة العمق</span>
+          <input id="depthStrength" type="range" min="20" max="200" value="100" style="flex:1" />
+        </label>
+        <label class="typebar" id="sensRow" for="cutSens">
+          <span id="tSens">حساسية قص الخلفية</span>
+          <input id="cutSens" type="range" min="0" max="100" value="50" style="flex:1" />
         </label>
         <div class="modes" role="group" aria-label="quality">
           <button class="mode" data-q="fast" type="button" aria-pressed="false"><b id="q1">سريع</b><small>~25k مثلث</small></button>
           <button class="mode" data-q="balanced" type="button" aria-pressed="true"><b id="q2">متوازن</b><small>~70k مثلث</small></button>
-          <button class="mode" data-q="ultra" type="button" aria-pressed="false"><b id="q3">واقعي</b><small>~110k مثلث</small></button>
+          <button class="mode" data-q="ultra" type="button" aria-pressed="false"><b id="q3">عالي</b><small>~110k مثلث</small></button>
         </div>
-        <button class="btn ghost" id="smartBtn" hidden type="button" style="width:100%;margin-top:8px">
-          <b>موديل ذكي</b> <small>TripoSR · تحميل مرة واحدة ٤٨٥ ميجا · كمبيوتر بكروم</small>
-        </button>
-        <p class="tips" id="smartNote" hidden></p>
         <ul class="stages" id="stages"></ul>
         <div class="bar"><i id="bar"></i></div>
         <p class="err" id="err" hidden></p>
@@ -156,7 +183,6 @@ footer a{color:var(--blue)}
         <div class="actions">
           <a class="btn primary" id="dl" href="#" download="lite3d.glb" aria-disabled="true">تحميل GLB</a>
           <button class="btn ghost" id="stlBtn" type="button" aria-disabled="true">STL للطباعة</button>
-          <button class="btn ghost" id="cupShapeBtn" type="button" hidden>غيّر الشكل</button>
           <button class="btn ghost" id="shareBtn" type="button">مشاركة</button>
           <button class="btn ghost" id="arBtn" type="button" hidden>AR</button>
           <button class="btn ghost" id="fsBtn" type="button">شاشة كاملة</button>
@@ -183,10 +209,10 @@ footer a{color:var(--blue)}
   </div>
 
   <footer>
-    <span id="tFoot">مجاني للأبد · الصور مش بتطلع من جهازك · Depth Anything + WebGL</span><br />
+    <span id="tFoot">مجاني للأبد · الصور مش بتطلع من جهازك · فوتوجرامتري من غير AI + WebGL</span><br />
     <a href="/mujassam/">مجسم — المكتبة</a>
   </footer>
 </div>
-<script type="module" src="./app.js?v=169"></script>
+<script type="module" src="./app.js?v=170"></script>
 </body>
 </html>

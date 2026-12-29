@@ -1,5 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=144";
+import { buildMesh, depthMask } from "./mesh-core.js?v=170";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=170";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=170";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=170";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=170";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -24,15 +28,15 @@ const I18N = {
     cropAuto: "تلقائي",
     cropSkip: "من غير قص",
     cropDone: "كمّل",
-    multiNote: "لأجسام بسيطة زي الكوباية والمزهرية والبرطمان. لو جسمك غير كده، استخدم صورة واحدة. تقدر تبعت لحد ٨ صور — أي زيادة عن ٨ بتترمي.",
+    multiNote: "وضع فوتوجرامتري من غير AI: صوّر نفس الحاجة من ٨ لـ١٦ زاوية حوالينها (كل ٤٥ درجة، أو كل ٢٢٫٥ لو ١٦ صورة) — نفس الارتفاع والمسافة والإضاءة، خلفية سادة بلون مختلف عن الجسم، والجسم مالي الكادر. ارفعهم بالترتيب حوالين الجسم. كل زاوية زيادة = شكل وخامة أدق.",
     pick: "اختار صورة",
-    q1: "سريع", q2: "متوازن", q3: "واقعي",
+    q1: "سريع", q2: "متوازن", q3: "عالي",
     hist: "آخر اللي عملته",
     empty: "المجسم يظهر هنا بعد المعالجة",
-    dl: "تحميل GLB", share: "مشاركة", rot: "دوران تلقائي", reset: "إعادة الزاوية",
+    dl: "تحميل GLB", stl: "STL للطباعة", share: "مشاركة", rot: "دوران تلقائي", reset: "إعادة الزاوية",
     tips: "على موبايل ضعيف: اختار «سريع» واقفل باقي التطبيقات — المعالجة كلها على المعالج بتاعك.",
-    foot: "مجاني للأبد · الصور مش بتطلع من جهازك · Depth Anything + WebGL",
-    stages: ["تحليل الصورة والإضاءة", "توليد خريطة العمق", "بناء الشكل ثلاثي الأبعاد", "تطبيق النسيج والإضاءة", "تحسين الميش للموبايل", "الضغط النهائي (GLB)"],
+    foot: "مجاني للأبد · الصور مش بتطلع من جهازك · فوتوجرامتري من غير AI + WebGL",
+    stages: ["تحميل ومعالجة الصور والتحليل الأولي", "قص الخلفية وخريطة عمق كلاسيكية (من غير AI)", "بناء الميش حسب نوع الجسم", "إسقاط الخامة وضبط UV", "تنظيف الميش وتقليل المثلثات", "تصدير GLB وSTL"],
     errImage: "الملف ده مش صورة مقروءة. جرّب JPG أو PNG.",
     errRead: "المتصفح مش قادر يقرا الملف ده. جرّب تختار الصورة من «الملفات» بدل جوجل فوتوز، أو صوّرها تاني.",
     errHeic: "صور HEIC (آيفون) مش بتتفتح على المتصفح ده. حوّلها لـ JPG من الإعدادات ← الكاميرا ← التنسيقات.",
@@ -61,15 +65,15 @@ const I18N = {
     cropAuto: "Auto",
     cropSkip: "No crop",
     cropDone: "Continue",
-    multiNote: "For simple objects like a mug, a vase or a jar. If your object is not one of those, use a single photo. Up to 8 photos — anything past 8 is ignored.",
+    multiNote: "Photogrammetry, no AI: photograph the same subject from 8-16 angles around it (every 45 degrees, or 22.5 for 16) — same height, distance and light, a plain background that contrasts with the subject, subject filling the frame. Upload in order around it. Every extra angle sharpens shape and texture.",
     pick: "Choose photo",
     q1: "Fast", q2: "Balanced", q3: "Ultra",
     hist: "Recent",
     empty: "Your model appears here",
-    dl: "Download GLB", share: "Share", rot: "Auto-rotate", reset: "Reset view",
+    dl: "Download GLB", stl: "STL (print)", share: "Share", rot: "Auto-rotate", reset: "Reset view",
     tips: "On a weak phone: pick Fast and close other apps — everything runs on your own CPU.",
-    foot: "Free forever · Photos never leave your device · Depth Anything + WebGL",
-    stages: ["Analyzing image & lighting", "Generating depth map", "Reconstructing geometry", "Applying texture & light", "Optimizing mesh for mobile", "Final compression (GLB)"],
+    foot: "Free forever · Photos never leave your device · No-AI photogrammetry + WebGL",
+    stages: ["Loading, preparing & initial analysis", "Background cut & classical depth (no AI)", "Building mesh by object type", "Texture projection & UV", "Mesh cleanup & decimation", "Exporting GLB & STL"],
     errImage: "That file is not a readable image. Try JPG or PNG.",
     errRead: "The browser could not read that file. Pick it from Files instead of Google Photos, or take the photo again.",
     errHeic: "HEIC photos (iPhone) do not open in this browser. Switch the camera format to JPG, or convert the photo first.",
@@ -91,7 +95,6 @@ const I18N = {
 // prototype switch: ?depth=1 fuses real depth maps instead of silhouettes alone
 const USE_DEPTH = new URLSearchParams(location.search).has("depth");
 const MAX_PHOTOS = 16;
-const USE_PICK = new URLSearchParams(location.search).has("pick");
 let depthPipe = null;
 async function depthOf(dataUrl) {
   const mod = await import(CDN);
@@ -107,6 +110,13 @@ async function depthOf(dataUrl) {
 const $ = (id) => document.getElementById(id);
 let lang = localStorage.getItem("l3d:lang") || "ar";
 let quality = localStorage.getItem("l3d:q") || "balanced";
+// photogrammetry (no AI at all: flood-fill cut + silhouette carving + photo
+// projection) is the default the user asked for; "ai" keeps the old
+// depth-model + u2netp path as an explicit opt-in.
+let buildMode = "photo"; // v111: classical engine only, no AI models at all
+let cutSens = parseFloat(localStorage.getItem("l3d:sens") || "0.5");
+if (!Number.isFinite(cutSens)) cutSens = 0.5;
+const photoMode = () => buildMode !== "ai";
 let current = null; // {blob, url, stats}
 
 /* ---------- i18n + theme ---------- */
@@ -126,6 +136,7 @@ function applyLang() {
   $("tHist").textContent = t.hist;
   $("empty").textContent = t.empty;
   $("dl").textContent = t.dl;
+  if ($("stlBtn")) $("stlBtn").textContent = t.stl;
   $("shareBtn").textContent = t.share;
   $("rotBtn").textContent = t.rot;
   $("resetBtn").textContent = t.reset;
@@ -163,11 +174,15 @@ function clearModel() {
     viewer.scene.remove(viewer.root);
     viewer.root = null;
   }
+  if (viewer && viewer.shadow && viewer.scene) {
+    viewer.scene.remove(viewer.shadow);
+    viewer.shadow = null;
+  }
   current = null;
+  if ($("stlBtn")) $("stlBtn").setAttribute("aria-disabled", "true");
   $("empty").hidden = false;
   $("empty").textContent = I18N[lang].notSimple;
   $("dl").setAttribute("aria-disabled", "true");
-  if ($("stlBtn")) $("stlBtn").setAttribute("aria-disabled", "true");
 }
 function progress(p) { $("bar").style.width = Math.max(0, Math.min(100, p)) + "%"; }
 
@@ -252,39 +267,6 @@ function textureBlob(canvas, maxTex) {
   c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
   return new Promise((res) => c.toBlob(res, "image/png"));
 }
-// STL is what a slicer eats: Z-up, millimetres, model height fixed at 100 mm. The
-// GLB stays the pretty file; this is the one you can print.
-function downloadStl() {
-  if (!viewer || !viewer.obj || !current) { toast(I18N[lang].arWait); return; }
-  const g = viewer.obj.geometry;
-  const p = g.attributes.position.array;
-  const idx = g.index.array;
-  const n = idx.length / 3;
-  const buf = new ArrayBuffer(84 + n * 50);
-  const dv = new DataView(buf);
-  dv.setUint32(80, n, true);
-  let o = 84;
-  const SIZE = 100;
-  g.computeBoundingBox();
-  const k = SIZE / Math.max(1e-6, g.boundingBox.max.y - g.boundingBox.min.y);
-  for (let t = 0; t < n; t += 1) {
-    o += 12;
-    for (let c = 0; c < 3; c += 1) {
-      const i = idx[t * 3 + c] * 3;
-      dv.setFloat32(o, p[i] * k, true);
-      dv.setFloat32(o + 4, -p[i + 2] * k, true);
-      dv.setFloat32(o + 8, p[i + 1] * k, true);
-      o += 12;
-    }
-    o += 2;
-  }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([buf], { type: "model/stl" }));
-  a.download = "lite3d-" + Date.now() + ".stl";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
-
 function thumb(canvas) {
   const c = document.createElement("canvas");
   c.width = 160; c.height = 160;
@@ -296,14 +278,14 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=170", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
       const core = await import(coreUrl);
       try {
         const mesh = payload.solid
-          ? core.buildSolid(payload.depth, payload.dw, payload.dh, payload.mask, payload.segments, payload.thickness, payload.detail, false, payload.flat)
+          ? core.buildSolid(payload.depth, payload.dw, payload.dh, payload.mask, payload.segments, payload.thickness, payload.detail, !!payload.human, !!payload.flat)
           : core.buildMesh(payload.depth, payload.dw, payload.dh, payload.mask, payload.strength, payload.smooth, payload.segments, payload.bevel, payload.frameBevel, payload.mirror);
         self.postMessage({ ok: true, mesh }, [mesh.positions.buffer, mesh.normals.buffer, mesh.uvs.buffer, mesh.indices.buffer]);
       } catch (err) {
@@ -407,53 +389,80 @@ function writeGlb(mesh, pngBytes) {
 /* ---------- pipeline ---------- */
 let running = false;
 
-/* ---------- mask cleanup for the single-photo relief ---------- */
-// A cut-out that keeps only part of the object (a chair leg, a thin frame) turns
-// into a smeared sheet: keep the biggest connected blob, fill its holes, then grow
-// it back so the relief follows the whole object and not a fragment of it.
-function cleanMask(mask, w, h, grow) {
+/* ---------- mask cleanup ---------- */
+// Keep every component that is at least 2% of the largest and near it (hair,
+// a separated arm, a handle): largest-only deleted real parts of the subject.
+// Far small blobs are backdrop noise and still go.
+function keepComponents(mask, w, h) {
   const n = w * h;
+  const label = new Int32Array(n).fill(-1);
+  const comps = [];
   const stack = new Int32Array(n);
-  const seen = new Uint8Array(n);
-  let best = -1; let bestLen = 0;
-  for (let i = 0; i < n; i += 1) {
-    if (!mask[i] || seen[i]) continue;
-    let sp = 0; stack[sp++] = i; seen[i] = 1; let len = 0;
+  for (let start = 0; start < n; start += 1) {
+    if (!mask[start] || label[start] !== -1) continue;
+    const id = comps.length;
+    let sp = 0; stack[sp++] = start; label[start] = id;
+    let size = 0; let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
     while (sp) {
-      const p = stack[--sp]; len += 1;
+      const p = stack[--sp]; size += 1;
       const x = p % w; const y = (p - x) / w;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
       for (let dy = -1; dy <= 1; dy += 1) {
         for (let dx = -1; dx <= 1; dx += 1) {
           const nx = x + dx; const ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
           const q = ny * w + nx;
-          if (mask[q] && !seen[q]) { seen[q] = 1; stack[sp++] = q; }
+          if (mask[q] && label[q] === -1) { label[q] = id; stack[sp++] = q; }
         }
       }
     }
-    if (len > bestLen) { bestLen = len; best = i; }
+    comps.push({ id, size, x0, x1, y0, y1 });
+  }
+  if (!comps.length) return new Uint8Array(n);
+  comps.sort((a, b) => b.size - a.size);
+  const big = comps[0];
+  const near = Math.max(w, h) * 0.10;
+  const keep = new Set([big.id]);
+  for (const c of comps.slice(1)) {
+    if (c.size < big.size * 0.02) continue;
+    const dx = Math.max(0, Math.max(big.x0 - c.x1, c.x0 - big.x1));
+    const dy = Math.max(0, Math.max(big.y0 - c.y1, c.y0 - big.y1));
+    if (Math.hypot(dx, dy) <= near) keep.add(c.id);
   }
   const out = new Uint8Array(n);
-  if (best >= 0) {
-    let sp = 0; stack[sp++] = best; out[best] = 1;
-    while (sp) {
-      const p = stack[--sp];
-      const x = p % w; const y = (p - x) / w;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = x + dx; const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-          const q = ny * w + nx;
-          if (mask[q] && !out[q]) { out[q] = 1; stack[sp++] = q; }
-        }
+  for (let i = 0; i < n; i += 1) if (label[i] >= 0 && keep.has(label[i])) out[i] = 255;
+  return out;
+}
+function morphMask(mask, w, h, dilate) {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      if (dilate) {
+        out[i] = (mask[i] || (x > 0 && mask[i - 1]) || (x < w - 1 && mask[i + 1])
+          || (y > 0 && mask[i - w]) || (y < h - 1 && mask[i + w])) ? 255 : 0;
+      } else {
+        out[i] = (mask[i] && (x === 0 || mask[i - 1]) && (x === w - 1 || mask[i + 1])
+          && (y === 0 || mask[i - w]) && (y === h - 1 || mask[i + w])) ? 255 : 0;
       }
     }
   }
-  // holes inside the object become dents in the relief: flood the outside and
-  // anything the flood never reaches is a hole
+  return out;
+}
+// Clean without growing into the background: the old version dilated the mask
+// by ~1.5% of the width, which pulled a halo of backdrop colour into every
+// texture. Now: keep real components, close pinholes, fill interior holes,
+// and only fill concave notches (a pixel with 3+ neighbours inside).
+function cleanMask(mask, w, h, grow) {
+  const n = w * h;
+  let cur = keepComponents(mask, w, h);
+  cur = morphMask(morphMask(cur, w, h, true), w, h, false); // close
+  // holes inside the object become dents: flood the outside, fill the rest
   const outside = new Uint8Array(n);
+  const stack = new Int32Array(n);
   let sp = 0;
-  const push = (p) => { if (!out[p] && !outside[p]) { outside[p] = 1; stack[sp++] = p; } };
+  const push = (p) => { if (!cur[p] && !outside[p]) { outside[p] = 1; stack[sp++] = p; } };
   for (let x = 0; x < w; x += 1) { push(x); push((h - 1) * w + x); }
   for (let y = 0; y < h; y += 1) { push(y * w); push(y * w + w - 1); }
   while (sp) {
@@ -464,23 +473,21 @@ function cleanMask(mask, w, h, grow) {
     if (y > 0) push(p - w);
     if (y < h - 1) push(p + w);
   }
-  for (let i = 0; i < n; i += 1) if (!out[i] && !outside[i]) out[i] = 1;
-  let cur = out;
-  for (let r = 0; r < (grow || 0); r += 1) {
+  for (let i = 0; i < n; i += 1) if (!cur[i] && !outside[i]) cur[i] = 255;
+  const rounds = Math.min(1, grow || 0);
+  for (let r = 0; r < rounds; r += 1) {
     const nxt = Uint8Array.from(cur);
     for (let y = 1; y < h - 1; y += 1) {
       for (let x = 1; x < w - 1; x += 1) {
         const i = y * w + x;
         if (cur[i]) continue;
-        if (cur[i - 1] || cur[i + 1] || cur[i - w] || cur[i + w]) nxt[i] = 1;
+        const nb = (cur[i - 1] ? 1 : 0) + (cur[i + 1] ? 1 : 0) + (cur[i - w] ? 1 : 0) + (cur[i + w] ? 1 : 0);
+        if (nb >= 3) nxt[i] = 255;
       }
     }
     cur = nxt;
   }
-  // the mesh builder samples the mask as an 8-bit field, so 1 is not "inside"
-  const fin = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) fin[i] = cur[i] ? 255 : 0;
-  return fin;
+  return cur;
 }
 
 
@@ -608,178 +615,13 @@ function buildCylinderTex(views, srcs, sideIdx, norm, S, W, mapIdx) {
 // Revolving or carving a person gives a blob. Build a body instead: a mannequin
 // with named parts, its proportions measured from the front silhouette, and its
 // colours sampled from the photos.
-
-/* ---------- the human body comes from MakeHuman (CC0), not from a silhouette ----------
-   base.obj is not one surface: it carries the body, MakeHuman's own CC0 clothing
-   (helper-tights, helper-skirt) and hair (helper-hair) meshes, plus about 160 joint
-   helpers and face parts. Drawing all of them as one body is what put shards at the
-   hips. Keep the body, the clothes and the hair; drop the rest. */
-let BASE_PERSON = null;
-async function loadBasePerson() {
-  if (BASE_PERSON) return BASE_PERSON;
-  const B = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
-  const res = await fetch("./models/person/base.obj?v=" + B);
-  if (!res.ok) throw new Error("base.obj " + res.status);
-  const txt = await res.text();
-  const KEEP = new Set(["body", "helper-tights", "helper-skirt", "helper-hair", "helper-l-eye", "helper-r-eye"]);
-  const V = []; const T = [];
-  const groups = {}; let curFaces = null;
-  for (const line of txt.split("\n")) {
-    if (line.startsWith("v ")) { const a = line.split(/\s+/); V.push(+a[1], +a[2], +a[3]); continue; }
-    if (line.startsWith("vt ")) { const a = line.split(/\s+/); T.push(+a[1], +a[2]); continue; }
-    if (line.startsWith("g ")) {
-      const name = line.split(/\s+/)[1];
-      if (KEEP.has(name)) { groups[name] = { P: [], U: [], I: [], map: new Map() }; curFaces = groups[name]; }
-      else curFaces = null;
-      continue;
-    }
-    if (line.startsWith("f ") && curFaces) {
-      const g = curFaces;
-      const idx = line.trim().split(/\s+/).slice(1).map((tok) => {
-        const bits = tok.split("/");
-        const key = bits[0] + "/" + (bits[1] || "0");
-        let k = g.map.get(key);
-        if (k === undefined) {
-          k = g.P.length / 3;
-          g.map.set(key, k);
-          const vn = (+bits[0] - 1) * 3;
-          g.P.push(V[vn], V[vn + 1], V[vn + 2]);
-          if (bits[1]) { const tn = (+bits[1] - 1) * 2; g.U.push(T[tn], T[tn + 1]); } else { g.U.push(0, 0); }
-        }
-        return k;
-      });
-      for (let i = 1; i + 1 < idx.length; i += 1) g.I.push(idx[0], idx[i], idx[i + 1]);
-    }
-  }
-  BASE_PERSON = { groups };
-  return BASE_PERSON;
-}
-
-// Fit the template to the photo, dress it with its own clothes and hair, and paint
-// it by region: skin on the body, cloth on the dress, hair on the hair.
-function personFromBase(base, m) {
-  const H = m.H;
-  const G = base.groups;
-  const body = G.body;
-  if (!body) throw new Error("base.obj has no body group");
-  const P0 = body.P;
-  let y0 = 1e9; let y1 = -1e9;
-  for (let i = 1; i < P0.length; i += 3) { if (P0[i] < y0) y0 = P0[i]; if (P0[i] > y1) y1 = P0[i]; }
-  const srcH = Math.max(1e-6, y1 - y0);
-  const scaleY = H / srcH;
-  // the shoulders are measured on the template exactly the way the photo measures
-  // them: the widest row in the band 14..30% down from the top of the figure
-  let shoulderSrc = 0;
-  for (let i = 0; i < P0.length; i += 3) {
-    const yy = (P0[i + 1] - y0) / srcH;
-    if (yy < 0.70 || yy > 0.86) continue;
-    const ax = Math.abs(P0[i]);
-    if (ax > shoulderSrc) shoulderSrc = ax;
-  }
-  if (shoulderSrc < 1e-6) shoulderSrc = 1;
-  const wantShoulder = Math.max(0.1, m.shoulderW) / 2;
-  const gotShoulder = shoulderSrc * scaleY;
-  const widthNudge = Math.max(0.88, Math.min(1.16, wantShoulder / Math.max(1e-6, gotShoulder)));
-  const scaleXZ = scaleY * widthNudge;
-  const shY = 0.877 * H;                     // the template's shoulder height
-  const shX = 0.141 * H * widthNudge;        // and its shoulder joint
-  const CLOTH = [0.66, 0.27];                // the atlas's cloth block
-  const HAIRUV = [0.30, 0.10];               // the atlas's hair block
-  const SKIN = [0.08, 0.55];                 // plain skin
-
-  const outP = []; const outU = []; const outI = [];
-  const place = (name, fn) => {
-    const g = G[name];
-    if (!g) return;
-    const baseIdx = outP.length / 3;
-    const nv = g.P.length / 3;
-    for (let i = 0; i < nv; i += 1) {
-      let x = g.P[i * 3] * scaleXZ;
-      let y = (g.P[i * 3 + 1] - y0) * scaleY;
-      let z = g.P[i * 3 + 2] * scaleXZ;
-      let uv = null;
-      if (fn) { const r = fn(x, y, z, i); if (r) { x = r[0]; y = r[1]; z = r[2]; if (r.length > 3) uv = r[3]; } }
-      outP.push(x, y, z);
-      if (uv) outU.push(uv[0], uv[1]);
-      else if (name === "body") {
-        const xMax = Math.max(m.shoulderW * 0.55, 0.05);
-        const xn = Math.max(-1, Math.min(1, x / xMax));
-        const vv = Math.max(0, Math.min(1, y / H));
-        // the dress covers the torso: the body's own surface carries the cloth from
-        // the waist to the shoulders, so the figure is dressed without a second shell
-        // that would fight the skin in the depth test
-        if (y > 0.44 * H && y < 0.845 * H && Math.abs(x) < shX * 1.25) outU.push(CLOTH[0], CLOTH[1]);
-        else outU.push(z >= 0 ? 0.125 * (1 + xn) : 0.375 - 0.125 * xn, vv);
-      } else if (name === "helper-skirt" || name === "helper-tights") outU.push(CLOTH[0], CLOTH[1]);
-      else if (name === "helper-hair") outU.push(HAIRUV[0], HAIRUV[1]);
-      else outU.push(SKIN[0], SKIN[1]);
-    }
-    const tri = [];
-    for (let t = 0; t + 2 < g.I.length; t += 3) {
-      let a = g.I[t]; let b = g.I[t + 1]; let c = g.I[t + 2];
-      if (name === "helper-hair") {
-        // the hair hangs in strands over the face; keep the back long and the front
-        // only above eye level so the face is not covered
-        const cy = (outP[(baseIdx + a) * 3 + 1] + outP[(baseIdx + b) * 3 + 1] + outP[(baseIdx + c) * 3 + 1]) / 3;
-        const cz = (outP[(baseIdx + a) * 3 + 2] + outP[(baseIdx + b) * 3 + 2] + outP[(baseIdx + c) * 3 + 2]) / 3;
-        if (cy < 0.885 * H && cz > 0.02 * H) continue;
-      }
-      tri.push(baseIdx + a, baseIdx + b, baseIdx + c);
-    }
-    for (const v of tri) outI.push(v);
-  };
-
-  // the body: bring the template's A-pose arms down about the shoulder
-  place("body", (x, y, z) => {
-    if (Math.abs(x) < shX * 1.02 || y < 0.55 * H) return null;
-    const sgn = x >= 0 ? 1 : -1;
-    const dx = x - sgn * shX; const dy = y - shY;
-    const r = Math.hypot(dx, dy);
-    if (r < 1e-6 || r > 0.95 * H) return null;
-    const a1 = Math.atan2(dy, dx) - sgn * 1.32;
-    return [sgn * shX + Math.cos(a1) * r, shY + Math.sin(a1) * r, z];
-  });
-  place("helper-tights", (x, y, z) => [x * 1.012, y, z * 1.012]);
-  // the skirt: sink its top rim inside the body so it cannot show a scalloped edge
-  {
-    const g = G["helper-skirt"];
-    let sy0 = 1e9; let sy1 = -1e9;
-    if (g) for (let i = 1; i < g.P.length; i += 3) { const yy = (g.P[i] - y0) * scaleY; if (yy < sy0) sy0 = yy; if (yy > sy1) sy1 = yy; }
-    place("helper-skirt", (x, y, z) => {
-      const t = (y - sy0) / Math.max(1e-6, sy1 - sy0);
-      if (t < 0.05) return [x * 0.80, y, z * 0.80];
-      return [x * 0.985, y, z * 0.985];
-    });
-  }
-  place("helper-hair", null);
-  place("helper-l-eye", null);
-  place("helper-r-eye", null);
-
-  const PM = new Float32Array(outP);
-  const UM = new Float32Array(outU);
-  const IM = outI;
-  const NM = new Float32Array(PM.length);
-  for (let t = 0; t < IM.length; t += 3) {
-    const ia = IM[t] * 3; const ib = IM[t + 1] * 3; const ic = IM[t + 2] * 3;
-    const e1x = PM[ib] - PM[ia]; const e1y = PM[ib + 1] - PM[ia + 1]; const e1z = PM[ib + 2] - PM[ia + 2];
-    const e2x = PM[ic] - PM[ia]; const e2y = PM[ic + 1] - PM[ia + 1]; const e2z = PM[ic + 2] - PM[ia + 2];
-    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
-    for (const ii of [ia, ib, ic]) { NM[ii] += nx; NM[ii + 1] += ny; NM[ii + 2] += nz; }
-  }
-  for (let i = 0; i < NM.length; i += 3) {
-    const l = Math.hypot(NM[i], NM[i + 1], NM[i + 2]) || 1;
-    NM[i] /= l; NM[i + 1] /= l; NM[i + 2] /= l;
-  }
-  return { positions: PM, normals: NM, uvs: UM, indices: new Uint32Array(IM), person: true };
-}
-
 function personGeometry(m, rows) {
   const P = []; const N = []; const U = []; const I = [];
   // u runs with the ring angle: the front half of the texture is the photo, the
   // back half is its mirrored blur, so the two sides of the body always match.
   const pushV = (x, y, z, nx, ny, nz, row, u) => {
     P.push(x, y, z); N.push(nx, ny, nz);
-    U.push(u === undefined ? 0.25 : u, 1 - (row + 0.5) / 8);
+    U.push(u === undefined ? 0.25 : u, 1 - (row + 0.5) / 8); // row 0 = atlas top; flipY + GLB flip agree on this
     return P.length / 3 - 1;
   };
   const quad = (a, b, c, d) => I.push(a, b, c, a, c, d);
@@ -1023,190 +865,189 @@ function personColours(p) {
   if (feet) out.shoes = feet;
   return out;
 }
-function personPalette(c) {
-  const cv = document.createElement("canvas");
-  cv.width = 8; cv.height = 8;
-  const g = cv.getContext("2d");
-  const rows = [c.skin, c.hair, c.shirt, c.trousers, c.shoes, c.skin, c.skin, c.skin];
-  rows.forEach((rgb, i) => {
-    g.fillStyle = "rgb(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ")";
-    g.fillRect(0, i, 8, 1);
-  });
-  return cv;
+// Push foreground colours outward into the background (edge extension), so
+// rim/side texels sample the object's own edge colour instead of the backdrop.
+// Adapted from the user's own bleedEdges in their v47 copy.
+function extendEdges(canvas, mask, mw, mh, reach) {
+  const W = canvas.width; const H = canvas.height;
+  const g = canvas.getContext("2d");
+  let img;
+  try { img = g.getImageData(0, 0, W, H); } catch (e) { return canvas; }
+  const px = img.data;
+  let cur = new Uint8Array(W * H);
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      cur[y * W + x] = mask[Math.min(mh - 1, Math.floor((y * mh) / H)) * mw + Math.min(mw - 1, Math.floor((x * mw) / W))] ? 1 : 0;
+    }
+  }
+  // trust only pixels a couple of steps inside the cut: the outline itself
+  // already carries background colour
+  for (let p = 0; p < 2; p += 1) {
+    const next = Uint8Array.from(cur);
+    for (let i = W; i < cur.length - W; i += 1) {
+      if (cur[i] && (!cur[i - 1] || !cur[i + 1] || !cur[i - W] || !cur[i + W])) next[i] = 0;
+    }
+    cur = next;
+  }
+  let edge = [];
+  for (let i = 0; i < cur.length; i += 1) if (cur[i]) edge.push(i);
+  const steps = reach || 28;
+  for (let p = 0; p < steps && edge.length; p += 1) {
+    const grown = [];
+    for (const i of edge) {
+      const x = i % W;
+      const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W];
+      for (const j of nb) {
+        if (j < 0 || j >= cur.length || cur[j]) continue;
+        cur[j] = 1;
+        px[j * 4] = px[i * 4]; px[j * 4 + 1] = px[i * 4 + 1]; px[j * 4 + 2] = px[i * 4 + 2]; px[j * 4 + 3] = 255;
+        grown.push(j);
+      }
+    }
+    edge = grown;
+  }
+  g.putImageData(img, 0, 0);
+  return canvas;
 }
-// The body's texture is the photo itself, not five flat swatches: one row per part,
-// the front half of each row is the real pixels (so the face lands on the face), the
-// back half is the same band mirrored, blurred and lifted so no cut line shows where
-// the two halves meet. Background never gets in: every pixel outside the silhouette
-// is replaced by that row's own colour before the band is drawn.
-// The photo, not a band per part: left half is the figure's own pixels, right
-// half the same mirrored, so the body wears the clothes it was photographed in.
-function personPhotoAtlas(p) {
-  const W = 1024; const HH = 1024;
-  const cv = document.createElement("canvas");
-  cv.width = W; cv.height = HH;
-  const g = cv.getContext("2d", { willReadFrequently: true });
-  const m = p.m; const w = p.w; const h = p.h;
-  let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      if (!m[y * w + x]) continue;
-      if (x < x0) x0 = x; if (x > x1) x1 = x;
-      if (y < y0) y0 = y; if (y > y1) y1 = y;
-    }
-  }
-  if (x1 < x0 || y1 < y0) return cv;
-  const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
-  const half = W / 2;
-
-  // One skin colour for the whole body. Painting the photo across the body is what
-  // made the back read as bare skin and the chest as a stained patch: cloth belongs
-  // to the skirt, skin belongs to the body, and they get separate halves of the atlas.
-  let skin = [200, 170, 150];
-  let hair = [70, 52, 40];
+// two-panel texture for the inflated solid: left half = the photo with its
+// edges extended, right half = the same mirrored and blurred (the back nobody
+// photographed). buildSolid's UV is assumed two-panel always (front u in
+// [0,.5], back u in [.5,1], v=1 at the photo top).
+function solidAtlas(p) {
+  const W = p.canvas.width; const H = p.canvas.height;
+  const front = document.createElement("canvas");
+  front.width = W; front.height = H;
+  front.getContext("2d").drawImage(p.canvas, 0, 0);
+  if (p.m) extendEdges(front, p.m, p.w, p.h, 32);
+  const out = document.createElement("canvas");
+  out.width = W * 2; out.height = H;
+  const g = out.getContext("2d");
+  // v112 smart colour on the front, improved mirrored back (blurred,
+  // desaturated, vignette) instead of a raw mirror stamp
   try {
-    const src = p.canvas.getContext("2d", { willReadFrequently: true })
-      .getImageData(x0, y0, bw, bh).data;
-    const band = [];
-    const yA = Math.floor(bh * 0.03); const yB = Math.floor(bh * 0.13);
-    for (let y = yA; y < yB; y += 2) {
-      for (let x = Math.floor(bw * 0.3); x < Math.floor(bw * 0.7); x += 2) {
-        if (!m[(y + y0) * w + (x + x0)]) continue;
-        const o = (y * bw + x) * 4;
-        const lum = src[o] * 0.3 + src[o + 1] * 0.59 + src[o + 2] * 0.11;
-        band.push([lum, src[o], src[o + 1], src[o + 2]]);
-      }
-    }
-    if (band.length > 40) {
-      band.sort((a, b) => a[0] - b[0]);
-      // the middle of the range is cheek and forehead; the darkest is hair, the
-      // brightest is highlight
-      // the face is the light cluster in the head band; the dark cluster is hair
-      const lo = Math.floor(band.length * 0.72); const hi = Math.floor(band.length * 0.93);
-      let r = 0; let gg = 0; let bb = 0; let n = 0;
-      for (let i = lo; i < hi; i += 1) { r += band[i][1]; gg += band[i][2]; bb += band[i][3]; n += 1; }
-      if (n) skin = [r / n, gg / n, bb / n];
-      // the darkest part of the head band is the hair
-      let hr = 0; let hg = 0; let hb = 0; let hn = 0;
-      const hEnd = Math.max(1, Math.floor(band.length * 0.10));
-      for (let i = 0; i < hEnd; i += 1) { hr += band[i][1]; hg += band[i][2]; hb += band[i][3]; hn += 1; }
-      if (hn) hair = [hr / hn, hg / hn, hb / hn];
-    }
-  } catch (e) { /* keep the fallback tone */ }
-  g.fillStyle = `rgb(${Math.round(skin[0])},${Math.round(skin[1])},${Math.round(skin[2])})`;
-  g.fillRect(0, 0, W, HH);
-  // A solid hair block the hair mesh samples: one colour, no atlas leak.
-  g.fillStyle = `rgb(${Math.round(hair[0])},${Math.round(hair[1])},${Math.round(hair[2])})`;
-  g.fillRect(W * 0.24, HH * 0.02, W * 0.12, HH * 0.16);
-  // and a solid cloth block for the dress, sampled from the photo's own dress
-  {
-    let r = 60; let gg = 52; let bb = 48;
-    try {
-      const src = p.canvas.getContext("2d", { willReadFrequently: true })
-        .getImageData(x0, y0, bw, bh).data;
-      let sr = 0; let sg = 0; let sb = 0; let sn = 0;
-      for (let y = Math.floor(bh * 0.35); y < Math.floor(bh * 0.62); y += 2) {
-        for (let x = Math.floor(bw * 0.28); x < Math.floor(bw * 0.72); x += 2) {
-          if (!m[(y + y0) * w + (x + x0)]) continue;
-          const o = (y * bw + x) * 4;
-          sr += src[o]; sg += src[o + 1]; sb += src[o + 2]; sn += 1;
-        }
-      }
-      if (sn > 30) { r = sr / sn; gg = sg / sn; bb = sb / sn; }
-    } catch (e) { /* keep the fallback */ }
-    g.fillStyle = `rgb(${Math.round(r)},${Math.round(gg)},${Math.round(bb)})`;
-    g.fillRect(W * 0.60, HH * 0.20, W * 0.12, HH * 0.15);
-  }
-
-  // Left half: the body. Only the head band carries photo pixels, because that is
-  // the only part of the body the photo actually describes.
-  {
-    const headFrac = 0.155;               // of the figure, in the photo
-    const destHead = HH * 0.130;          // the head is the top 13% of the mesh
-    const hairFrac = 0.52;                // of the photo's head band
-    const hairDest = destHead * 0.34;
-    // the head crop keeps the photo's own alpha, so the background around the head
-    // never paints over the skin and turns the face into a white mask
-    const bhCut = Math.max(2, Math.round(bh * headFrac));
-    const tmp = document.createElement("canvas");
-    tmp.width = bw; tmp.height = bhCut;
-    const tg = tmp.getContext("2d", { willReadFrequently: true });
-    tg.drawImage(p.canvas, x0, y0, bw, bhCut, 0, 0, bw, bhCut);
-    const id = tg.getImageData(0, 0, bw, bhCut);
-    const px = id.data;
-    for (let yy = 0; yy < bhCut; yy += 1) {
-      const my = Math.round(y0 + yy);
-      for (let xx = 0; xx < bw; xx += 1) {
-        const mx = x0 + xx;
-        const a = (mx >= 0 && mx < w && my >= 0 && my < h) ? m[my * w + mx] : 0;
-        px[(yy * bw + xx) * 4 + 3] = Math.round(255 * Math.max(0, Math.min(1, a)));
-      }
-    }
-    tg.putImageData(id, 0, 0);
-    const hairH = Math.round(bhCut * hairFrac);
-    // the body's front faces sample u 0..0.25 and the back 0.25..0.5, so the head
-    // crop goes into the front quarter and a mirrored copy into the back quarter
-    const q = half / 2;
-    g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, q, hairDest);
-    // the face only covers the middle of the head, so the sides of the skull stay skin
-    const faceW = q * 0.62; const faceX = (q - faceW) / 2;
-    const fw = bw * 0.62; const fx = bw * 0.19;
-    g.drawImage(tmp, fx, hairH, fw, bhCut - hairH, faceX, hairDest, faceW, destHead - hairDest);
+    const fg = front.getContext("2d", { willReadFrequently: true });
+    const fd = fg.getImageData(0, 0, W, H);
+    fd.data.set(enhanceTexturePixels(fd.data, W, H));
+    fg.putImageData(fd, 0, 0);
+  } catch (e) { /* colour enhancement never blocks */ }
+  g.drawImage(front, 0, 0);
+  try {
+    const fg = front.getContext("2d", { willReadFrequently: true });
+    const fd = fg.getImageData(0, 0, W, H);
+    const back = document.createElement("canvas");
+    back.width = W; back.height = H;
+    const bg = back.getContext("2d");
+    const bd = bg.createImageData(W, H);
+    bd.data.set(improveBackPixels(fd.data, W, H));
+    bg.putImageData(bd, 0, 0);
+    g.drawImage(back, W, 0);
+  } catch (e) {
     g.save();
-    g.translate(half, 0); g.scale(-1, 1);
-    try { g.filter = "blur(10px) brightness(0.92)"; } catch (e) { /* older canvas */ }
-    g.drawImage(tmp, 0, 0, bw, hairH, 0, 0, q, hairDest);
-    g.drawImage(tmp, fx, hairH, fw, bhCut - hairH, faceX, hairDest, faceW, destHead - hairDest);
-    try { g.filter = "none"; } catch (e) { /* older canvas */ }
+    try { g.filter = "blur(5px) brightness(1.04)"; } catch (e2) { /* plain mirror */ }
+    g.translate(W * 2, 0); g.scale(-1, 1);
+    g.drawImage(front, 0, 0);
     g.restore();
   }
-  // Right half: the dress, as cloth, wrapped around the skirt.
-  {
-    // the skirt samples rows 0.40..0.97 of the atlas, so the dress is stretched to
-    // fill that band and the whole half width: no flat skin at the wrap edges
-    const top = y0 + bh * 0.06; const bot = y0 + bh * 0.64;
-    const left = x0 + bw * 0.20; const wid = bw * 0.60;
-    g.drawImage(p.canvas, left, top, wid, bot - top, half, HH * 0.40, half, HH * 0.57);
-  }
-  return cv;
-}
-// Outside the silhouette the photo is still backdrop, and any face that samples
-// there (the top of an extruded box, the sides of a shell) turns white. Every
-// outside pixel takes its own row's average colour instead, so the edges of a
-// model are the object's colour, never the studio's.
-function fillOutside(canvas, mask, w, h) {
-  const out = document.createElement("canvas");
-  out.width = w; out.height = h;
-  const g = out.getContext("2d");
-  g.drawImage(canvas, 0, 0, w, h);
-  let dat = null;
-  try { dat = g.getImageData(0, 0, w, h); } catch (e) { return out; }
-  const d = dat.data;
-  for (let y = 0; y < h; y += 1) {
-    let r = 0; let gg = 0; let b = 0; let n = 0;
-    for (let x = 0; x < w; x += 1) {
-      if (!mask[y * w + x]) continue;
-      const k = (y * w + x) * 4;
-      if (d[k + 3] < 200) continue;
-      r += d[k]; gg += d[k + 1]; b += d[k + 2]; n += 1;
-    }
-    if (n < 3) continue;
-    const ar = Math.round(r / n); const ag = Math.round(gg / n); const ab = Math.round(b / n);
-    for (let x = 0; x < w; x += 1) {
-      if (mask[y * w + x]) continue;
-      const k = (y * w + x) * 4;
-      d[k] = ar; d[k + 1] = ag; d[k + 2] = ab; d[k + 3] = 255;
-    }
-  }
-  try { g.putImageData(dat, 0, 0); } catch (e) { /* keep the copy */ }
   return out;
 }
-function personAtlas(p) {
-  const RH = 64; const ROWS = 8; const FW = 512; const W = FW * 2;
-  const cv = document.createElement("canvas");
-  cv.width = W; cv.height = RH * ROWS;
-  const g = cv.getContext("2d");
-  g.fillStyle = "#b8b2aa"; g.fillRect(0, 0, W, cv.height);
+// One photo of a cup: a cup is turned, not inflated — revolve the
+// silhouette's own half-width at every row, wrap the photo once across the
+// front and mirror it on the back. A round, near-square silhouette is a
+// plan view (shot from above): turn a cylinder whose height is estimated
+// from its own diameter. (Merged from live gh-pages external work, v107.)
+async function singleCupLathe(mask, w, h, canvas) {
+  try {
+    const BUILD2 = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
+    const m3 = await import("./m360.js?v=" + BUILD2);
+    let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (!mask[y * w + x]) continue;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+    if (x1 <= x0 || y1 <= y0) return null;
+    let useMask = { m: mask, w, h };
+    const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+    let plan = false;
+    const sfPlan = silhouetteFeatures(mask, w, h);
+    // a side-view mug with a handle is also near-square: only a filled,
+    // symmetric disc is really a plan (top-down) view
+    if (bw > 8 && bh > 8 && bh / bw > 0.75 && bh / bw < 1.35 && sfPlan && sfPlan.fill > 0.68 && sfPlan.symmetry > 0.85) {
+      const dia = Math.max(bw, bh);
+      const hh = Math.round(dia * 0.8);
+      const synth = new Uint8Array(dia * hh);
+      for (let y = 0; y < hh; y += 1) {
+        for (let x = 0; x < dia; x += 1) {
+          const dx = x - dia / 2; const dy = y - hh / 2;
+          if (Math.hypot(dx / (dia / 2), dy / (hh / 2)) <= 1) synth[y * dia + x] = 255;
+        }
+      }
+      useMask = { m: synth, w: dia, h: hh };
+      plan = true;
+    }
+    const g = m3.latheBody(useMask, { segments: 96, extent: 1 });
+    if (!g || !g.indices || g.indices.length <= 300) return null;
+    const P3 = g.positions; const U3 = g.uvs;
+    for (let i = 0, j = 0; i < U3.length; i += 2, j += 3) {
+      const th = Math.atan2(P3[j + 2], P3[j]);
+      U3[i] = 0.5 - 0.5 * Math.cos(th);
+    }
+    const cc = document.createElement("canvas");
+    cc.width = bw; cc.height = bh;
+    const mc2 = document.createElement("canvas");
+    mc2.width = w; mc2.height = h;
+    mc2.getContext("2d").drawImage(canvas, 0, 0, w, h);
+    cc.getContext("2d").drawImage(mc2, x0, y0, bw, bh, 0, 0, bw, bh);
+    return { mesh: g, texCanvas: cc, plan };
+  } catch (e) { return null; }
+}
+// v113 hollow lathe (engine-pro idea, vanilla): cup/vessel get a real
+// opening and inner walls down to an inner floor instead of a closed lid.
+// Same plan-view handling as singleCupLathe; fruit keeps the closed lathe.
+async function hollowCupLathe(mask, w, h, canvas, flatEnds) {
+  try {
+    let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (!mask[y * w + x]) continue;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+    if (x1 <= x0 || y1 <= y0) return null;
+    let useMask = mask; let uw = w; let uh = h; let plan = false;
+    const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+    const sfPlan = silhouetteFeatures(mask, w, h);
+    // a side-view mug with a handle is also near-square: only a filled,
+    // symmetric disc is really a plan (top-down) view
+    if (bw > 8 && bh > 8 && bh / bw > 0.75 && bh / bw < 1.35 && sfPlan && sfPlan.fill > 0.68 && sfPlan.symmetry > 0.85) {
+      const dia = Math.max(bw, bh);
+      const hh = Math.round(dia * 0.8);
+      const synth = new Uint8Array(dia * hh);
+      for (let y = 0; y < hh; y += 1) {
+        for (let x = 0; x < dia; x += 1) {
+          const dx = x - dia / 2; const dy = y - hh / 2;
+          if (Math.hypot(dx / (dia / 2), dy / (hh / 2)) <= 1) synth[y * dia + x] = 255;
+        }
+      }
+      useMask = synth; uw = dia; uh = hh; plan = true;
+    }
+    const hl = hollowLathe(useMask, uw, uh, { segments: 96, flatEnds: !!flatEnds });
+    if (!hl || hl.mesh.indices.length <= 300) return null;
+    const cc = document.createElement("canvas");
+    cc.width = bw; cc.height = bh;
+    const mc2 = document.createElement("canvas");
+    mc2.width = w; mc2.height = h;
+    mc2.getContext("2d").drawImage(canvas, 0, 0, w, h);
+    cc.getContext("2d").drawImage(mc2, x0, y0, bw, bh, 0, 0, bw, bh);
+    return { mesh: hl.mesh, texCanvas: cc, plan, hollow: hl };
+  } catch (e) { return null; }
+}
+// Prepare one photo for atlas bands: outside the silhouette every pixel takes
+// its row's own average colour, so bands never sample the backdrop.
+function atlasSource(p) {
   const m = p.m; const w = p.w; const h = p.h;
   let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
   for (let y = 0; y < h; y += 1) {
@@ -1216,13 +1057,13 @@ function personAtlas(p) {
       if (y < y0) y0 = y; if (y > y1) y1 = y;
     }
   }
-  if (x1 < x0 || y1 < y0) return cv;
+  if (x1 < x0 || y1 < y0) return null;
   const src = document.createElement("canvas");
   src.width = w; src.height = h;
   const sg = src.getContext("2d");
   sg.drawImage(p.canvas, 0, 0, w, h);
   let dat = null;
-  try { dat = sg.getImageData(0, 0, w, h); } catch (e) { return cv; }
+  try { dat = sg.getImageData(0, 0, w, h); } catch (e) { return null; }
   const d = dat.data;
   for (let y = 0; y < h; y += 1) {
     let r = 0; let gg = 0; let b = 0; let n = 0;
@@ -1233,26 +1074,39 @@ function personAtlas(p) {
       r += d[k]; gg += d[k + 1]; b += d[k + 2]; n += 1;
     }
     if (n < 4) continue;
-    const ar = Math.round(r / n); const ag2 = Math.round(gg / n); const ab = Math.round(b / n);
+    const ar = Math.round(r / n); const ag = Math.round(gg / n); const ab = Math.round(b / n);
     for (let x = 0; x < w; x += 1) {
       if (m[y * w + x]) continue;
       const k = (y * w + x) * 4;
-      d[k] = ar; d[k + 1] = ag2; d[k + 2] = ab; d[k + 3] = 255;
+      d[k] = ar; d[k + 1] = ag; d[k + 2] = ab; d[k + 3] = 255;
     }
   }
   sg.putImageData(dat, 0, 0);
-  // rows: skin, hair, shirt, trousers, shoes, then spares for the parts whose
-  // colour nobody can see in the photo
-  // each row samples the part of the figure that row is: torso from the chest band,
-  // legs from the lower half. Bands that drifted read as the wrong clothes.
-  const bands = [[0.03, 0.11], [0.0, 0.05], [0.18, 0.45], [0.55, 0.90], [0.94, 1.0], [0.12, 0.20], [0.45, 0.62], [0.62, 0.80]];
-  const Hpx = y1 - y0 + 1;
-  const bw = x1 - x0 + 1;
+  return { src, data: d, x0, x1, y0, y1, bw: x1 - x0 + 1, Hpx: y1 - y0 + 1, w, h, m };
+}
+// The body's texture is the photo itself, not five flat swatches: one row per
+// part, the front half of each row is the real pixels (so the face lands on
+// the face). The back half is a real back photo's bands when one was given
+// (mirrored: seen from behind, left and right swap), otherwise the front band
+// mirrored, blurred and lifted so no cut line shows where the halves meet.
+// Row 0 is the top strip of the canvas; geometry v = 1-(row+.5)/8 matches it
+// under the viewer's flipY and writeGlb's glTF v-flip.
+function personAtlas(p, backP, bandsIn) {
+  const RH = 64; const ROWS = 8; const FW = 512; const W = FW * 2;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = RH * ROWS;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#b8b2aa"; g.fillRect(0, 0, W, cv.height);
+  const front = atlasSource(p);
+  if (!front) return cv;
+  const back = backP && backP.canvas && backP.m ? atlasSource(backP) : null;
+  const bands = bandsIn || [[0.03, 0.11], [0.0, 0.05], [0.18, 0.45], [0.55, 0.90], [0.94, 1.0], [0.12, 0.20], [0.45, 0.62], [0.62, 0.80]];
   // hair is the darkest cluster at the top of the figure. Averaging that band
   // instead caught the white margin of a photo card and gave the model a white
   // helmet, so the hair row is the darkest quarter of the top band, flat.
   let hairRGB = null;
   {
+    const { m, w, h, x0, x1, y0, Hpx, data: d } = front;
     const ya = Math.max(0, Math.round(y0 + Hpx * 0.0));
     const yb = Math.min(h - 1, Math.round(y0 + Hpx * 0.07));
     const lum = [];
@@ -1272,55 +1126,555 @@ function personAtlas(p) {
       hairRGB = [Math.round(r / q.length), Math.round(g2 / q.length), Math.round(b2 / q.length)];
     }
   }
+  const drawBand = (S, bf, row, rightHalf, mirror, blur) => {
+    const ya = Math.max(0, Math.round(S.y0 + S.Hpx * bf[0]));
+    const yb = Math.min(S.h - 1, Math.round(S.y0 + S.Hpx * bf[1]));
+    const bh = Math.max(2, yb - ya + 1);
+    g.save();
+    if (blur) { try { g.filter = "blur(6px) brightness(1.05)"; } catch (e) { /* plain */ } }
+    if (mirror) {
+      // draw into the right half flipped left-right
+      g.translate(W, 0); g.scale(-1, 1);
+      g.drawImage(S.src, S.x0, ya, S.bw, bh, 0, row * RH, FW, RH);
+    } else {
+      g.drawImage(S.src, S.x0, ya, S.bw, bh, rightHalf ? FW : 0, row * RH, FW, RH);
+    }
+    g.restore();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  };
   bands.forEach((bf, i) => {
-    if (i === 1 && hairRGB) {
-      g.setTransform(1, 0, 0, 1, 0, 0);
+    if (i === 1 && hairRGB && !back) {
       g.fillStyle = "rgb(" + hairRGB[0] + "," + hairRGB[1] + "," + hairRGB[2] + ")";
       g.fillRect(0, i * RH, W, RH);
       return;
     }
-    const ya = Math.max(0, Math.round(y0 + Hpx * bf[0]));
-    const yb = Math.min(h - 1, Math.round(y0 + Hpx * bf[1]));
-    const bh = Math.max(2, yb - ya + 1);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(src, x0, ya, bw, bh, 0, i * RH, FW, RH);
-    g.save();
-    try { g.filter = "blur(6px) brightness(1.05)"; } catch (e) { /* no filter: plain mirror */ }
-    g.translate(W, 0); g.scale(-1, 1);
-    g.drawImage(src, x0, ya, bw, bh, 0, i * RH, FW, RH);
-    g.restore();
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    drawBand(front, bf, i, false, false, false);
+    if (back) drawBand(back, bf, i, true, true, false);
+    else drawBand(front, bf, i, true, true, true);
   });
   return cv;
 }
-// A standing person is tall, narrow, and splits into two legs near the bottom.
-// That split is what tells a person from a bottle, which is also tall and narrow.
-function looksLikePerson(p) {
-  if (!p || !p.m) return false;
-  const w = p.w; const h = p.h;
-  let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
+
+/* ---------- multi-angle texture: every photo paints the side it saw ---------- */
+// Angle convention (shared with m360/fuse-core): a view's angle is the azimuth
+// of the camera around the subject, 0 = front (+z), +90deg = the subject's
+// left side (+x), 180 = back. The body/barrel UV runs u = 0.25 - theta/2pi,
+// so the front centre lands at u=0.25 and the back centre at u=0.75.
+// Each atlas pixel blends every photo that can see that surface direction,
+// weighted by cos^2 of the angle between them (square-on photos dominate,
+// grazing photos only fill seams), with per-photo exposure normalised to the
+// median so a brighter side photo does not leave a visible step. Vertical
+// registration is by silhouette bbox (top/bottom landmarks), horizontal by
+// each row's own silhouette span, so different crops/distances still line up.
+const wrapPi = (a) => { let d = a % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+function multiAngleAtlas(views, bandsIn, optsIn) {
+  const bands = bandsIn || [[0, 1]];
+  const ROWS = bands.length;
+  const sharp = !!(optsIn && optsIn.sharp);
+  const W = sharp ? 2048 : 1024; const H = ROWS === 1 ? (sharp ? 1024 : 512) : 64 * ROWS;
+  const RH = H / ROWS;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#b8b2aa"; g.fillRect(0, 0, W, H);
+  const prep = [];
+  for (const v of views || []) {
+    if (!v || !v.p || !v.p.canvas || !v.p.m) continue;
+    const S = atlasSource(v.p);
+    if (!S) continue;
+    const lo = new Int32Array(S.h).fill(-1); const hi = new Int32Array(S.h).fill(-1);
+    let lum = 0; let ln = 0;
+    for (let y = 0; y < S.h; y += 1) {
+      for (let x = 0; x < S.w; x += 1) {
+        if (!S.m[y * S.w + x]) continue;
+        if (lo[y] < 0) lo[y] = x;
+        hi[y] = x;
+        if ((x + y) % 3 === 0) { const k = (y * S.w + x) * 4; lum += 0.299 * S.data[k] + 0.587 * S.data[k + 1] + 0.114 * S.data[k + 2]; ln += 1; }
+      }
+    }
+    prep.push({ S, lo, hi, angle: v.angle || 0, lum: ln ? lum / ln : 128, gain: 1 });
+  }
+  if (!prep.length) return cv;
+  const lums = prep.map((q) => q.lum).sort((a, b) => a - b);
+  const medLum = lums[lums.length >> 1] || 128;
+  for (const q of prep) q.gain = Math.min(1.14, Math.max(0.88, medLum / Math.max(20, q.lum)));
+  const img = g.createImageData(W, H);
+  const out = img.data;
+  for (let row = 0; row < ROWS; row += 1) {
+    const bf = bands[row];
+    for (let yy = 0; yy < RH; yy += 1) {
+      const y = row * RH + yy;
+      const vf = (yy + 0.5) / RH;
+      // per-view source row for this atlas row (bbox-registered)
+      const srcY = prep.map((q) => Math.round(q.S.y0 + q.S.Hpx * (bf[0] + (bf[1] - bf[0]) * vf)));
+      for (let x = 0; x < W; x += 1) {
+        const thetaS = Math.PI / 2 - ((x + 0.5) / W) * Math.PI * 2;
+        let r = 0; let gg = 0; let b = 0; let wsum = 0;
+        let best = null; let bestAbs = 1e9;
+        for (let i = 0; i < prep.length; i += 1) {
+          const q = prep[i];
+          const d = wrapPi(thetaS - q.angle);
+          const ad = Math.abs(d);
+          if (ad < bestAbs) { bestAbs = ad; best = { q, d, py: srcY[i] }; }
+          if (ad >= Math.PI / 2) continue;
+          const py = srcY[i];
+          if (py < 0 || py >= q.S.h) continue;
+          const lo = q.lo[py]; const hi = q.hi[py];
+          if (lo < 0) continue;
+          const mid = (lo + hi) / 2; const half = Math.max(1, (hi - lo) / 2);
+          const fpx = mid + Math.sin(d) * half;
+          if (fpx < 0 || fpx >= q.S.w) continue;
+          // bilinear sample: nearest-neighbour stepped hard where the sample
+          // crossed a content edge (arm/shirt) inside the photo
+          const x0 = Math.floor(fpx); const x1 = Math.min(q.S.w - 1, x0 + 1); const fx = fpx - x0;
+          const k0 = (py * q.S.w + x0) * 4; const k1 = (py * q.S.w + x1) * 4;
+          if (q.S.data[k0 + 3] < 8 && q.S.data[k1 + 3] < 8) continue;
+          const cd = Math.cos(d);
+          let w = sharp ? Math.pow(cd, 8) : cd * cd;
+          // soft silhouette factor: a sample near the mask edge (arm gap,
+          // hair edge) fades out instead of stepping to row-average filler
+          let mf = 0;
+          for (let ox = -2; ox <= 2; ox += 1) {
+            const xx = Math.round(fpx) + ox;
+            if (xx >= 0 && xx < q.S.w && q.S.m[py * q.S.w + xx]) mf += 1;
+          }
+          w *= 0.08 + 0.92 * (mf / 5);
+          r += (q.S.data[k0] * (1 - fx) + q.S.data[k1] * fx) * q.gain * w;
+          gg += (q.S.data[k0 + 1] * (1 - fx) + q.S.data[k1 + 1] * fx) * q.gain * w;
+          b += (q.S.data[k0 + 2] * (1 - fx) + q.S.data[k1 + 2] * fx) * q.gain * w;
+          wsum += w;
+        }
+        const o = (y * W + x) * 4;
+        if (wsum > 0.02) {
+          out[o] = Math.min(255, r / wsum); out[o + 1] = Math.min(255, gg / wsum); out[o + 2] = Math.min(255, b / wsum); out[o + 3] = 255;
+        } else if (best) {
+          // no photo saw this direction: stretch the nearest view's edge,
+          // slightly darkened, instead of a grey hole
+          const q = best.q; const py = Math.min(q.S.h - 1, Math.max(0, best.py));
+          const lo = q.lo[py]; const hi = q.hi[py];
+          if (lo >= 0) {
+            const mid = (lo + hi) / 2; const half = Math.max(1, (hi - lo) / 2);
+            const dc = Math.max(-1.35, Math.min(1.35, best.d));
+            const px = Math.min(q.S.w - 1, Math.max(0, Math.round(mid + Math.sin(dc) * half)));
+            const k = (py * q.S.w + px) * 4;
+            out[o] = q.S.data[k] * q.gain * 0.92; out[o + 1] = q.S.data[k + 1] * q.gain * 0.92; out[o + 2] = q.S.data[k + 2] * q.gain * 0.92; out[o + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return cv;
+}
+// scale a built body/bust in z (depth measured from a side photo) and rebuild
+// normals, since scaling z changes every face angle
+function scaleMeshZ(mesh, f) {
+  if (!mesh || !f || Math.abs(f - 1) < 0.02) return mesh;
+  const P = mesh.positions;
+  for (let i = 2; i < P.length; i += 3) P[i] *= f;
+  const NN = new Float32Array(P.length);
+  const I = mesh.indices;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3; const b = I[t + 1] * 3; const c = I[t + 2] * 3;
+    const e1x = P[b] - P[a]; const e1y = P[b + 1] - P[a + 1]; const e1z = P[b + 2] - P[a + 2];
+    const e2x = P[c] - P[a]; const e2y = P[c + 1] - P[a + 1]; const e2z = P[c + 2] - P[a + 2];
+    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
+    for (const ii of [a, b, c]) { NN[ii] += nx; NN[ii + 1] += ny; NN[ii + 2] += nz; }
+  }
+  for (let i = 0; i < NN.length; i += 3) {
+    const l = Math.hypot(NN[i], NN[i + 1], NN[i + 2]) || 1;
+    NN[i] /= l; NN[i + 1] /= l; NN[i + 2] /= l;
+  }
+  mesh.normals = NN;
+  return mesh;
+}
+
+function applyStripUV(mesh, isHull) {
+  // unweld first: seam shifting moves a vertex by +1 in u, and a welded
+  // vertex shared with a non-seam face would drag that face across the strip
+  {
+    const P0 = mesh.positions; const N0 = mesh.normals; const U0 = mesh.uvs; const I0 = mesh.indices;
+    const P = new Float32Array(I0.length * 3); const N = new Float32Array(I0.length * 3);
+    const U = new Float32Array(I0.length * 2); const I = new Uint32Array(I0.length);
+    for (let t = 0; t < I0.length; t += 1) {
+      const vi = I0[t];
+      P.set(P0.subarray(vi * 3, vi * 3 + 3), t * 3);
+      if (N0) N.set(N0.subarray(vi * 3, vi * 3 + 3), t * 3);
+      if (U0) U.set(U0.subarray(vi * 2, vi * 2 + 2), t * 2);
+      I[t] = t;
+    }
+    mesh.positions = P; mesh.normals = N; mesh.uvs = U; mesh.indices = I;
+  }
+  const U = mesh.uvs; const P = mesh.positions;
+  let yMin = 1e9; let yMax = -1e9;
+  for (let j = 1; j < P.length; j += 3) { if (P[j] < yMin) yMin = P[j]; if (P[j] > yMax) yMax = P[j]; }
+  const yRange = Math.max(1e-6, yMax - yMin);
+  for (let i = 0, j = 0; i < U.length; i += 2, j += 3) {
+    U[i] = 0.25 - Math.atan2(P[j], P[j + 2]) / (Math.PI * 2);
+    U[i + 1] = isHull ? (P[j + 1] - yMin) / yRange : 1 - U[i + 1];
+  }
+  const I2 = mesh.indices;
+  for (let t = 0; t < I2.length; t += 3) {
+    const us = [U[I2[t] * 2], U[I2[t + 1] * 2], U[I2[t + 2] * 2]];
+    if (Math.max(...us) - Math.min(...us) > 0.5) {
+      for (let k = 0; k < 3; k += 1) if (U[I2[t + k] * 2] < 0.5) U[I2[t + k] * 2] += 1;
+    }
+    // near the axis (cap centres) azimuth is meaningless and u jumps around
+    // the strip: pin those vertices to their face's other corners
+    for (let k = 0; k < 3; k += 1) {
+      const vi = I2[t + k];
+      if (Math.hypot(P[vi * 3], P[vi * 3 + 2]) < 0.02) {
+        const o1 = U[I2[t + ((k + 1) % 3)] * 2]; const o2 = U[I2[t + ((k + 2) % 3)] * 2];
+        U[vi * 2] = (o1 + o2) / 2;
+      }
+    }
+  }
+  return mesh;
+}
+const ANGLE_LABELS = [
+  [0, "وش", "front"], [45, "وش يمين", "front-right"], [90, "جنب يمين", "right"],
+  [135, "ضهر يمين", "back-right"], [180, "ضهر", "back"], [225, "ضهر شمال", "back-left"],
+  [270, "جنب شمال", "left"], [315, "وش شمال", "front-left"],
+];
+function angleLabel(deg) {
+  const d = ((Math.round(deg) % 360) + 360) % 360;
+  let best = ANGLE_LABELS[0]; let bd = 1e9;
+  for (const L of ANGLE_LABELS) {
+    const dd = Math.min(Math.abs(d - L[0]), 360 - Math.abs(d - L[0]));
+    if (dd < bd) { bd = dd; best = L; }
+  }
+  return (lang === "ar" ? best[1] : best[2]) + " " + d + "°";
+}
+
+/* ---------- figure classification: full body / bust crop / thing ---------- */
+// A cropped torso (head + shoulders + chest, no legs) used to fail the old
+// full-body test and fall into the inflated-silhouette path, which turned a
+// person into a stretched plate. Classify from the row-width profile instead:
+// a head is narrow, the shoulders jump wide right under it, and the torso
+// stays wide to the cut. A cup/box/phone fills its box with straight edges;
+// a vase bulges low; a bottle is a straight tube under a cap. Self-contained
+// (no DOM, no globals) so it can be unit-tested in node on synthetic masks.
+function classifyFigure(p) {
+  if (!p || !p.m || !p.w || !p.h) return "thing";
+  const w = p.w; const h = p.h; const m = p.m;
+  let x0 = w; let x1 = -1; let y0 = h; let y1 = -1; let area = 0;
+  const rowCount = new Float64Array(h);
+  const rowSpan = new Float64Array(h);
+  for (let y = 0; y < h; y += 1) {
+    let lo = -1; let hi = -1; let c = 0;
+    for (let x = 0; x < w; x += 1) {
+      if (!m[y * w + x]) continue;
+      if (lo < 0) lo = x;
+      hi = x; c += 1;
+    }
+    rowCount[y] = c;
+    rowSpan[y] = hi >= lo ? hi - lo + 1 : 0;
+    if (c) {
+      area += c;
+      if (lo < x0) x0 = lo;
+      if (hi > x1) x1 = hi;
+      if (y < y0) y0 = y;
+      y1 = y;
+    }
+  }
+  if (x1 < x0 || y1 < y0 || area < 40) return "thing";
+  const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+  const aspect = bh / bw;
+  const fill = area / (bw * bh);
+  // effective width = filled pixels in the row (two bag handles span wide but
+  // fill little; a head fills its span)
+  const prof = [];
+  for (let y = y0; y <= y1; y += 1) prof.push(rowCount[y] / bw);
+  const band = (f0, f1, pick) => {
+    const a = Math.max(0, Math.floor(bh * f0));
+    const b = Math.min(bh - 1, Math.ceil(bh * f1));
+    const vals = [];
+    for (let i = a; i <= b; i += 1) if (prof[i] > 0.02) vals.push(prof[i]);
+    if (!vals.length) return 0;
+    vals.sort((u, v) => u - v);
+    if (pick === "max") return vals[vals.length - 1];
+    if (pick === "min") return vals[0];
+    return vals[vals.length >> 1]; // median: one stray row must not decide
+  };
+  const headW = band(0.03, 0.14, "med");
+  const shoulderW = band(0.14, 0.62, "max"); // a bust head can fill the top third
+  const chestW = band(0.55, 0.82, "med");
+  const waistW = band(0.62, 0.90, "min");
+  const bottomW = band(0.88, 0.99, "med");
+  const topW = band(0.0, 0.05, "med");
+  let straight = 0;
+  for (let i = 0; i < bh; i += 1) if (prof[i] >= 0.92) straight += 1;
+  straight /= bh;
+  let argmax = 0;
+  for (let i = 0; i < bh; i += 1) if (prof[i] > prof[argmax]) argmax = i;
+  const argmaxF = argmax / Math.max(1, bh - 1);
+  // two separated leg runs in the bottom third, each a real leg not a notch
+  let two = 0; let legRows = 0;
+  for (let y = y0 + Math.floor(bh * 0.66); y <= y1; y += 1) {
+    legRows += 1;
+    let runs = 0; let runLen = 0; let bigRuns = 0;
+    for (let x = x0; x <= x1; x += 1) {
+      if (m[y * w + x]) { runLen += 1; }
+      else {
+        if (runLen >= bw * 0.07) bigRuns += 1;
+        if (runLen) runs += 1;
+        runLen = 0;
+      }
+    }
+    if (runLen >= bw * 0.07) bigRuns += 1;
+    if (bigRuns >= 2) two += 1;
+    void runs;
+  }
+  const legSplit = legRows ? two / legRows : 0;
+  const headRatio = shoulderW > 0 ? headW / shoulderW : 1;
+  // a head fills its span; bag handles / chair slats span wide and fill little
+  const solids = [];
+  for (let i = Math.floor(bh * 0.03); i <= Math.ceil(bh * 0.14) && i < bh; i += 1) {
+    const span = rowSpan[y0 + i];
+    if (span > bw * 0.08) solids.push(rowCount[y0 + i] / span);
+  }
+  solids.sort((u, v) => u - v);
+  const headSolid = solids.length ? solids[solids.length >> 1] : 0;
+  classifyFigure.last = { aspect: +aspect.toFixed(2), fill: +fill.toFixed(2), headW: +headW.toFixed(2), shoulderW: +shoulderW.toFixed(2), chestW: +chestW.toFixed(2), waistW: +waistW.toFixed(2), bottomW: +bottomW.toFixed(2), straight: +straight.toFixed(2), argmaxF: +argmaxF.toFixed(2), legSplit: +legSplit.toFixed(2), headSolid: +headSolid.toFixed(2) };
+  // hard thing guards first: a filled rectangle / straight tube is never a
+  // person, however narrow its top is (phone, box, bottle, cup body)
+  if (fill > 0.86 && straight > 0.62) return "thing";
+  if (aspect < 0.92) return "thing"; // wider than tall: no head+torso crop
+  if (topW > 0.82 && headRatio > 0.8) return "thing"; // flat wide top: cup/box/chair back
+  const headNarrow = headRatio <= 0.68 && shoulderW >= 0.62;
+  const shoulderJump = shoulderW >= headW * 1.45;
+  if (!headNarrow || !shoulderJump || headSolid < 0.6) return "thing";
+  // full body: tall, legs split (or legs together but clearly narrower than
+  // the hips/shoulders with a waist), head small against the whole height
+  if (aspect >= 1.95 && legSplit >= 0.22) return "full";
+  if (aspect >= 2.3 && bottomW >= shoulderW * 1.12 && waistW <= bottomW * 0.82) return "full"; // dress flare
+  if (aspect >= 2.55 && bottomW <= shoulderW * 0.78 && waistW <= shoulderW * 0.92 && fill < 0.82) return "full";
+  // bust: shoulders are the widest part and sit in the upper third, the torso
+  // is still wide at the cut (a vase narrows to a foot, a bottle never tapers)
+  if (aspect >= 0.95 && aspect <= 2.45 && shoulderW >= 0.78 && argmaxF <= 0.62
+    && bottomW >= shoulderW * 0.52 && chestW >= shoulderW * 0.58) {
+    if (fill > 0.84 && straight > 0.45) return "thing";
+    if (straight > 0.6 && waistW > shoulderW * 0.97) return "thing"; // a tube under a cap
+    return "bust";
+  }
+  return "thing";
+}
+function looksLikePerson(p) { return classifyFigure(p) !== "thing"; }
+
+/* ---------- bust: head + neck + shoulders + torso, capped, no invented legs ---------- */
+// Proportions come from the silhouette's own row profile, in units where the
+// bust height is 1. Widths are fractions of the silhouette height, capped to
+// anatomy so a wide crop does not become a barrel.
+function bustMeasure(p) {
+  const m = p.m; const w = p.w; const h = p.h;
+  let y0 = -1; let y1 = -1; let x0 = w; let x1 = -1;
+  const lo = new Int32Array(h).fill(-1); const hi = new Int32Array(h).fill(-1);
+  const cnt = new Float64Array(h);
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
-      if (!p.m[y * w + x]) continue;
-      if (x < x0) x0 = x; if (x > x1) x1 = x;
-      if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (!m[y * w + x]) continue;
+      if (y0 < 0) y0 = y;
+      y1 = y;
+      if (lo[y] < 0) lo[y] = x;
+      hi[y] = x;
+      cnt[y] += 1;
     }
   }
-  if (x1 < x0 || y1 < y0) return false;
-  const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
-  if (bh / bw < 2.0) return false;
-  let two = 0; let rows = 0;
-  for (let y = y0 + Math.floor(bh * 0.66); y <= y1; y += 1) {
-    rows += 1;
-    let runs = 0; let inRun = false;
-    for (let x = x0; x <= x1; x += 1) {
-      const on = !!p.m[y * w + x];
-      if (on && !inRun) { runs += 1; inRun = true; } else if (!on) inRun = false;
+  for (let y = 0; y < h; y += 1) if (lo[y] >= 0) { if (lo[y] < x0) x0 = lo[y]; if (hi[y] > x1) x1 = hi[y]; }
+  if (y0 < 0 || x1 < x0) return null;
+  const bh = y1 - y0 + 1; const bw = x1 - x0 + 1;
+  const bandW = (f0, f1, pick) => {
+    const vals = [];
+    for (let i = Math.floor(bh * f0); i <= Math.ceil(bh * f1) && i < bh; i += 1) {
+      if (cnt[y0 + i] > 2) vals.push(cnt[y0 + i] / bh);
     }
-    if (runs >= 2) two += 1;
+    if (!vals.length) return null;
+    vals.sort((a, b) => a - b);
+    return pick === "max" ? vals[vals.length - 1] : pick === "min" ? vals[0] : vals[vals.length >> 1];
+  };
+  const cap = (v, lo2, hi2, dflt) => Math.min(hi2, Math.max(lo2, v === null || v === undefined ? dflt : v));
+  const headW = cap(bandW(0.04, 0.16, "max"), 0.13, 0.34, 0.2);
+  const shoulderW = cap(bandW(0.16, 0.62, "max"), headW * 1.5, 0.92, 0.62);
+  const chestW = cap(bandW(0.45, 0.72, "med"), 0.3, shoulderW, shoulderW * 0.86);
+  const waistW = cap(bandW(0.62, 0.9, "min"), 0.26, chestW, chestW * 0.9);
+  const bottomW = cap(bandW(0.9, 0.995, "med"), 0.28, shoulderW, waistW);
+  // where the shoulders actually start: first row reaching 85% of shoulder width
+  let shoulderF = 0.34;
+  for (let i = Math.floor(bh * 0.1); i < bh; i += 1) {
+    if (cnt[y0 + i] / bh >= shoulderW * 0.85) { shoulderF = i / bh; break; }
   }
-  return rows > 0 && two / rows >= 0.3;
+  shoulderF = Math.min(0.55, Math.max(0.2, shoulderF));
+  return {
+    H: 1, headW, shoulderW, chestW, waistW, bottomW,
+    headH: Math.min(0.42, Math.max(0.2, shoulderF * 0.82)),
+    shoulderF, aspect: bh / bw,
+    arms: shoulderW >= headW * 1.9,
+  };
 }
+function bustGeometry(m, rows) {
+  const P = []; const U = []; const I = [];
+  // v: row 0 is the TOP strip of the atlas canvas. The viewer samples with
+  // flipY (v=1 = canvas top) and writeGlb flips v for glTF (v=0 = top), so
+  // v = 1-(row+.5)/8 is the one value both paths agree on. The old
+  // (row+.5)/8 put the skin row on the leg band and hair on the waist band.
+  const pushV = (x, y, z, row, u) => {
+    P.push(x, y, z);
+    U.push(u === undefined ? 0.25 : u, 1 - (row + 0.5) / 8);
+    return P.length / 3 - 1;
+  };
+  // rings bottom->top, angle x=cos z=sin: (a,d,c,b) winds outward
+  const loft = (rings, sides, row, capTop, capBottom) => {
+    const base = P.length / 3;
+    const n = sides + 1;
+    for (const r of rings) {
+      for (let s = 0; s <= sides; s += 1) {
+        const a = (s / sides) * Math.PI * 2;
+        pushV((r.cx || 0) + Math.cos(a) * r.rx, r.y, Math.sin(a) * r.rz, row, s / sides);
+      }
+    }
+    for (let i = 0; i < rings.length - 1; i += 1) {
+      for (let s = 0; s < sides; s += 1) {
+        const a = base + i * n + s; const b = a + 1;
+        const d = base + (i + 1) * n + s; const c = d + 1;
+        I.push(a, d, c, a, c, b);
+      }
+    }
+    if (capBottom) {
+      const c0 = pushV(rings[0].cx || 0, rings[0].y, 0, row, 0.25);
+      for (let s = 0; s < sides; s += 1) I.push(c0, base + s, base + s + 1);
+    }
+    if (capTop) {
+      const last = base + (rings.length - 1) * n;
+      const rl = rings[rings.length - 1];
+      const c1 = pushV(rl.cx || 0, rl.y, 0, row, 0.25);
+      for (let s = 0; s < sides; s += 1) I.push(c1, last + s + 1, last + s);
+    }
+  };
+  const limb = (p0, p1, r0, r1, sides, row, capEnd) => {
+    const dx = p1[0] - p0[0]; const dy = p1[1] - p0[1]; const dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const d = [dx / len, dy / len, dz / len];
+    const up = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let sx = d[1] * up[2] - d[2] * up[1];
+    let sy = d[2] * up[0] - d[0] * up[2];
+    let sz = d[0] * up[1] - d[1] * up[0];
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    sx /= sl; sy /= sl; sz /= sl;
+    const ux = sy * d[2] - sz * d[1];
+    const uy = sz * d[0] - sx * d[2];
+    const uz = sx * d[1] - sy * d[0];
+    const base = P.length / 3;
+    const n = sides + 1;
+    for (const t of [0, 0.55, 1]) {
+      const cx = p0[0] + dx * t; const cy = p0[1] + dy * t; const cz = p0[2] + dz * t;
+      const rr = r0 + (r1 - r0) * t;
+      for (let k = 0; k <= sides; k += 1) {
+        const a = (k / sides) * Math.PI * 2;
+        const ca = Math.cos(a); const sa = Math.sin(a);
+        pushV(cx + (sx * ca + ux * sa) * rr, cy + (sy * ca + uy * sa) * rr, cz + (sz * ca + uz * sa) * rr, row, k / sides);
+      }
+    }
+    for (let i = 0; i < 2; i += 1) {
+      for (let k = 0; k < sides; k += 1) {
+        const a = base + i * n + k; const b = a + 1;
+        const dd = base + (i + 1) * n + k; const c = dd + 1;
+        I.push(a, dd, c, a, c, b);
+      }
+    }
+    if (capEnd) {
+      const c1 = pushV(p1[0] + d[0] * r1 * 0.7, p1[1] + d[1] * r1 * 0.7, p1[2] + d[2] * r1 * 0.7, row, 0.25);
+      const last = base + 2 * n;
+      for (let k = 0; k < sides; k += 1) I.push(c1, last + k + 1, last + k);
+    }
+  };
+  const H = m.H;
+  const shoulderY = H * (1 - m.shoulderF);
+  const chinY = H - m.headH;
+  const chestY = shoulderY - 0.16 * H;
+  const waistY = Math.max(0.14 * H, shoulderY - 0.34 * H);
+  const depth = (wd, k) => Math.max(0.07 * H, wd * k);
+  // torso: rounded closed bottom (the crop cut, capped like a bust statue),
+  // elliptical sections measured from the silhouette
+  loft([
+    { y: 0.012 * H, rx: m.bottomW * 0.30, rz: depth(m.bottomW, 0.22) },
+    { y: 0.055 * H, rx: m.bottomW * 0.47, rz: depth(m.bottomW, 0.34) },
+    { y: Math.max(0.09 * H, waistY - 0.1 * H), rx: m.waistW * 0.5, rz: depth(m.waistW, 0.36) },
+    { y: waistY, rx: m.waistW * 0.5, rz: depth(m.waistW, 0.37) },
+    { y: chestY, rx: m.chestW * 0.5, rz: depth(m.chestW, 0.40) },
+    { y: shoulderY, rx: m.shoulderW * 0.5, rz: depth(m.shoulderW, 0.36) },
+    { y: shoulderY + 0.045 * H, rx: m.shoulderW * 0.33, rz: depth(m.shoulderW, 0.25) },
+    { y: shoulderY + 0.075 * H, rx: m.headW * 0.52, rz: m.headW * 0.46 },
+  ], 20, rows.shirt, true, true);
+  // neck + head + hair shell, same construction as the full body
+  limb([0, shoulderY - 0.02 * H, 0], [0, chinY + 0.02 * H, 0], m.headW * 0.30, m.headW * 0.26, 12, rows.skin, false);
+  const hr = m.headW * 0.5;
+  loft([
+    { y: chinY - 0.01 * H, rx: hr * 0.60, rz: hr * 0.62 },
+    { y: chinY + m.headH * 0.28, rx: hr * 0.95, rz: hr * 0.96 },
+    { y: chinY + m.headH * 0.58, rx: hr, rz: hr * 1.04 },
+    { y: H - m.headH * 0.16, rx: hr * 0.74, rz: hr * 0.80 },
+    { y: H, rx: hr * 0.16, rz: hr * 0.18 },
+  ], 18, rows.skin, true, true);
+  loft([
+    { y: chinY + m.headH * 0.42, rx: hr * 1.06, rz: hr * 1.08 },
+    { y: H - m.headH * 0.14, rx: hr * 0.94, rz: hr * 0.98 },
+    { y: H + 0.012 * H, rx: hr * 0.32, rz: hr * 0.34 },
+  ], 18, rows.hair, true, false);
+  // faint face features in the hair colour, as on the full body
+  const blob = (cx, cy, cz, rx, ry, rz, row) => {
+    const n = 8; const mm = 4;
+    const base = P.length / 3;
+    for (let i = 0; i <= mm; i += 1) {
+      const phi = (i / mm) * Math.PI;
+      const y = cy + Math.cos(phi) * ry;
+      const rr = Math.sin(phi);
+      for (let k = 0; k <= n; k += 1) {
+        const a = (k / n) * Math.PI * 2;
+        pushV(cx + Math.cos(a) * rr * rx, y, cz + Math.sin(a) * rr * rz, row, k / n);
+      }
+    }
+    for (let i = 0; i < mm; i += 1) {
+      for (let k = 0; k < n; k += 1) {
+        const a = base + i * (n + 1) + k; const b = a + 1;
+        const d = base + (i + 1) * (n + 1) + k; const c = d + 1;
+        I.push(a, b, c, a, c, d);
+      }
+    }
+  };
+  const eyeY = chinY + m.headH * 0.52;
+  for (const sgn of [-1, 1]) {
+    blob(sgn * hr * 0.36, eyeY, hr * 0.86, hr * 0.15, hr * 0.11, hr * 0.16, rows.hair);
+    blob(sgn * hr * 0.37, eyeY + m.headH * 0.16, hr * 0.82, hr * 0.21, hr * 0.045, hr * 0.14, rows.hair);
+  }
+  blob(0, chinY + m.headH * 0.18, hr * 0.86, hr * 0.24, hr * 0.05, hr * 0.14, rows.hair);
+  // short upper arms, only when the silhouette is wide enough to carry them
+  if (m.arms) {
+    for (const sgn of [-1, 1]) {
+      const top = [sgn * m.shoulderW * 0.44, shoulderY - 0.01 * H, 0];
+      const end = [sgn * m.shoulderW * 0.56, Math.max(0.1 * H, shoulderY - 0.30 * H), 0.01 * H];
+      limb(top, end, m.shoulderW * 0.085, m.shoulderW * 0.068, 12, rows.shirt, true);
+    }
+  }
+  // smooth normals from the (outward-wound) faces
+  const NN = new Float32Array(P.length);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3; const b = I[t + 1] * 3; const c = I[t + 2] * 3;
+    const e1x = P[b] - P[a]; const e1y = P[b + 1] - P[a + 1]; const e1z = P[b + 2] - P[a + 2];
+    const e2x = P[c] - P[a]; const e2y = P[c + 1] - P[a + 1]; const e2z = P[c + 2] - P[a + 2];
+    const nx = e1y * e2z - e1z * e2y; const ny = e1z * e2x - e1x * e2z; const nz = e1x * e2y - e1y * e2x;
+    for (const ii of [a, b, c]) { NN[ii] += nx; NN[ii + 1] += ny; NN[ii + 2] += nz; }
+  }
+  for (let i = 0; i < NN.length; i += 3) {
+    const l = Math.hypot(NN[i], NN[i + 1], NN[i + 2]) || 1;
+    NN[i] /= l; NN[i + 1] /= l; NN[i + 2] /= l;
+  }
+  return { positions: new Float32Array(P), normals: NN, uvs: new Float32Array(U), indices: new Uint32Array(I), person: true, bust: true, closed: true };
+}
+// bust bands: face / hair / shirt chest / shirt lower / bottom cut / neck / spares
+function bustAtlas(p, backP) {
+  return personAtlas(p, backP, [[0.05, 0.17], [0.0, 0.06], [0.30, 0.58], [0.58, 0.88], [0.86, 1.0], [0.17, 0.28], [0.42, 0.70], [0.70, 0.95]]);
+}
+
 // the silhouette decides the build: a standing figure is tall and narrow
 function personMeasure(p, S) {
   const mask = p.m; const mw = p.w; const mh = p.h;
@@ -1369,7 +1723,7 @@ function personMeasure(p, S) {
 
 // The user knows what the thing is; a silhouette only guesses. These are the
 // thickness-to-width ratios each kind needs, and "auto" falls back to the shape.
-const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35 };
+const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35 };
 function typeChoice() {
   const el = document.getElementById("objType");
   const v = el && el.value ? el.value : "auto";
@@ -1433,6 +1787,59 @@ function shapeDepth(mesh, ratio) {
   return { positions: P, normals: NN, uvs: mesh.uvs, indices: I };
 }
 
+// A light backdrop and a photo card's white margin end up inside the mask, and
+// every colour band then samples paper. Flood the border through pixels close to
+// the border's own colour and drop what it reaches, but never most of the subject.
+function cutBackground(canvas, mask, w, h) {
+  let dat = null;
+  try { dat = canvas.getContext("2d").getImageData(0, 0, w, h).data; } catch (e) { return mask; }
+  let r = 0; let g = 0; let b = 0; let n = 0;
+  const ring = (x, y) => {
+    const k = (y * w + x) * 4;
+    if (dat[k + 3] < 200) return;
+    r += dat[k]; g += dat[k + 1]; b += dat[k + 2]; n += 1;
+  };
+  for (let x = 0; x < w; x += 1) { ring(x, 0); ring(x, 1); ring(x, h - 1); ring(x, h - 2); }
+  for (let y = 0; y < h; y += 1) { ring(0, y); ring(1, y); ring(w - 1, y); ring(w - 2, y); }
+  if (n < 20) return mask;
+  const br = r / n; const bg = g / n; const bb = b / n;
+  const tol = 120;
+  const near = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i += 1) {
+    const k = i * 4;
+    if (dat[k + 3] < 200) { near[i] = 1; continue; }
+    const d = Math.abs(dat[k] - br) + Math.abs(dat[k + 1] - bg) + Math.abs(dat[k + 2] - bb);
+    near[i] = d < tol ? 1 : 0;
+  }
+  const bgm = new Uint8Array(w * h);
+  const st = [];
+  const seed = (i) => { if (near[i] && !bgm[i]) { bgm[i] = 1; st.push(i); } };
+  for (let x = 0; x < w; x += 1) { seed(x); seed((h - 1) * w + x); }
+  for (let y = 0; y < h; y += 1) { seed(y * w); seed(y * w + w - 1); }
+  while (st.length) {
+    const i = st.pop();
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x > 0) seed(i - 1);
+    if (x < w - 1) seed(i + 1);
+    if (y > 0) seed(i - w);
+    if (y < h - 1) seed(i + w);
+  }
+  let kept = 0; let was = 0; let removed = 0;
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) {
+    if (!mask[i]) continue;
+    was += 1;
+    if (bgm[i]) { removed += 1; continue; }
+    // masks in this pipeline are 0/255, and the mesh samples them bilinearly:
+    // 0/1 reads as "all background" and the build comes out empty
+    out[i] = 255; kept += 1;
+  }
+  window.__bgCut = { was, removed, kept };
+  if (was > 200 && removed > was * 0.25) return mask; // never delete more than a quarter of the subject
+  return out;
+}
+
 // A shadow at the object's edge eats a bite out of the mask, and the mesh then
 // wears that bite as a torn outline. Closing (dilate, then erode) bridges bites
 // narrower than the window without growing the object, and fills pinholes.
@@ -1491,57 +1898,7 @@ function closeMask(mask, w, h, r) {
 // A light backdrop and a photo card's white margin end up inside the mask, and
 // every colour band then samples paper. Flood the border through pixels close to
 // the border's own colour and drop what it reaches, but never most of the subject.
-function cutBackground(canvas, mask, w, h) {
-  let dat = null;
-  try { dat = canvas.getContext("2d").getImageData(0, 0, w, h).data; } catch (e) { return mask; }
-  let r = 0; let g = 0; let b = 0; let n = 0;
-  const ring = (x, y) => {
-    const k = (y * w + x) * 4;
-    if (dat[k + 3] < 200) return;
-    r += dat[k]; g += dat[k + 1]; b += dat[k + 2]; n += 1;
-  };
-  for (let x = 0; x < w; x += 1) { ring(x, 0); ring(x, 1); ring(x, h - 1); ring(x, h - 2); }
-  for (let y = 0; y < h; y += 1) { ring(0, y); ring(1, y); ring(w - 1, y); ring(w - 2, y); }
-  if (n < 20) return mask;
-  const br = r / n; const bg = g / n; const bb = b / n;
-  const tol = 120;
-  const near = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i += 1) {
-    const k = i * 4;
-    if (dat[k + 3] < 200) { near[i] = 1; continue; }
-    const d = Math.abs(dat[k] - br) + Math.abs(dat[k + 1] - bg) + Math.abs(dat[k + 2] - bb);
-    near[i] = d < tol ? 1 : 0;
-  }
-  const bgm = new Uint8Array(w * h);
-  const st = [];
-  const seed = (i) => { if (near[i] && !bgm[i]) { bgm[i] = 1; st.push(i); } };
-  for (let x = 0; x < w; x += 1) { seed(x); seed((h - 1) * w + x); }
-  for (let y = 0; y < h; y += 1) { seed(y * w); seed(y * w + w - 1); }
-  while (st.length) {
-    const i = st.pop();
-    const x = i % w;
-    const y = (i - x) / w;
-    if (x > 0) seed(i - 1);
-    if (x < w - 1) seed(i + 1);
-    if (y > 0) seed(i - w);
-    if (y < h - 1) seed(i + w);
-  }
-  let kept = 0; let was = 0; let removed = 0;
-  const out = new Uint8Array(mask.length);
-  for (let i = 0; i < mask.length; i += 1) {
-    if (!mask[i]) continue;
-    was += 1;
-    if (bgm[i]) { removed += 1; continue; }
-    // masks in this pipeline are 0/255, and the mesh samples them bilinearly:
-    // 0/1 reads as "all background" and the build comes out empty
-    out[i] = 255; kept += 1;
-  }
-  window.__bgCut = { was, removed, kept };
-  if (was > 200 && kept < was * 0.4) return mask;
-  return out;
-}
-
-async function run(file) {
+async function run(file, backFile) {
   if (running) return;
   running = true;
   const started = performance.now();
@@ -1549,7 +1906,6 @@ async function run(file) {
   $("err").hidden = true;
   $("skel").hidden = false;
   $("dl").setAttribute("aria-disabled", "true");
-  if ($("stlBtn")) $("stlBtn").setAttribute("aria-disabled", "true");
   resetStages();
   progress(3);
 
@@ -1560,6 +1916,115 @@ async function run(file) {
     setStage(0, "done"); progress(10);
 
     setStage(1, "run");
+    if (photoMode()) {
+      // one photo, no AI: flood cut + shading-detail relief. Honest ceiling:
+      // a relief of the front, the back is estimated — many angles is where
+      // photogrammetry gets real.
+      const W = img.w; const H = img.h;
+      let mask = await cutMask(img.canvas, W, H);
+      mask = cleanMask(mask, W, H, 1);
+      // v113 manual mask edits: saved per file, re-applied on every rebuild
+      const maskKey = (file.name || "photo") + ":" + (file.size || 0);
+      window.__maskState = { canvas: img.canvas, mask: Uint8Array.from(mask), w: W, h: H, key: maskKey };
+      const mb = document.getElementById("maskBtn");
+      if (mb) mb.hidden = false;
+      let maskEditInfo = null;
+      if (window.__maskEdits && window.__maskEdits.key === maskKey
+          && window.__maskEdits.w === W && window.__maskEdits.h === H) {
+        const ap = applyMaskEdits(mask, W, H, window.__maskEdits.edits);
+        mask = ap.mask;
+        maskEditInfo = { added: ap.added, erased: ap.erased };
+      }
+      window.__maskEditInfo = maskEditInfo;
+      const g = img.canvas.getContext("2d", { willReadFrequently: true });
+      const px = g.getImageData(0, 0, W, H).data;
+      const analysis = analyzePixels(px, mask, W, H);
+      // v113 guided filter: depth smoothed flat, sharp edges kept sharp
+      const shape = guidedDepthBytes(smartDepth(px, mask, W, H, { detail: 0.16 }), mask, W, H);
+      setStage(1, "done"); progress(55);
+      setStage(2, "run");
+      const pm0 = { m: mask, w: W, h: H };
+      const pickedRaw = typeChoice();
+      const figure = classifyFigure(pm0);
+      // v112: our engine recognises the object itself (silhouette rules,
+      // no AI model) and shows its confidence; a manual pick always wins.
+      const detected = classifyObject(mask, W, H, figure, px);
+      const picked = pickedRaw === "auto"
+        ? (detected.confidence >= 0.45 ? detected.type : "generic")
+        : pickedRaw;
+      window.__detected = { ...detected, picked, manual: pickedRaw !== "auto" };
+      const dl2 = document.getElementById("detectedLine");
+      if (dl2) {
+        dl2.hidden = false;
+        dl2.textContent = lang === "ar"
+          ? `🧠 المحرك عرفها: ${TYPE_AR[detected.type] || detected.type} — ثقة ${Math.round(detected.confidence * 100)}٪${detected.reasons.length ? " (" + detected.reasons.join("، ") + ")" : ""}${pickedRaw !== "auto" ? " — واختيارك اليدوي هو اللي اتنفذ" : " — غيّر النوع فوق لو غلط"}`
+          : `Detected: ${detected.type} (${Math.round(detected.confidence * 100)}%)`;
+      }
+      if (pickedRaw === "auto") {
+        toast(lang === "ar"
+          ? `المحرك عرفها: ${TYPE_AR[picked] || picked} (ثقة ${Math.round(detected.confidence * 100)}٪) — غيّر النوع لو غلط`
+          : `Detected: ${picked} (${Math.round(detected.confidence * 100)}% confidence)`);
+      }
+      const wantFigure = picked === "person";
+      let mesh = null; let texCanvas = img.canvas;
+      if (wantFigure) {
+        const front = { m: mask, w: W, h: H, canvas: img.canvas };
+        let back = null;
+        if (backFile) {
+          try {
+            const bimg = await prepare(await maybeConvertHeic(backFile));
+            let bmask = await cutMask(bimg.canvas, bimg.w, bimg.h);
+            bmask = cleanMask(bmask, bimg.w, bimg.h, 1);
+            back = { m: bmask, w: bimg.w, h: bimg.h, canvas: bimg.canvas };
+          } catch (e) { back = null; }
+        }
+        const kind = figure === "full" ? "full" : "bust";
+        if (kind === "full") {
+          const meas = personMeasure(front, 160);
+          if (meas) { mesh = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 }); mesh.person = true; mesh.palette = personAtlas(front, back); texCanvas = mesh.palette; }
+        } else {
+          const meas = bustMeasure(front);
+          if (meas) { mesh = bustGeometry(meas, { skin: 0, hair: 1, shirt: 2 }); mesh.palette = bustAtlas(front, back); texCanvas = mesh.palette; }
+        }
+        if (mesh) window.__m360 = { build: "113", photos: back ? 2 : 1, method: kind + "1-photo", figure: kind, picked, detected: window.__detected, maskEdits: maskEditInfo, backReal: !!back, tris: mesh.indices.length / 3 };
+      }
+      if (!mesh && (picked === "chair" || picked === "bag" || picked === "shoe")) {
+        // v112 parametric template fitted to the silhouette, photo-coloured
+        try {
+          const tm = templateMesh(picked, silhouetteFeatures(mask, W, H), W, H);
+          if (tm && tm.indices.length > 90) {
+            mesh = tm;
+            texCanvas = solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
+            window.__m360 = { build: "113", photos: 1, method: "template-" + picked, picked, detected: window.__detected, maskEdits: maskEditInfo, figure, tris: mesh.indices.length / 3 };
+          }
+        } catch (e) { mesh = null; }
+      }
+      if (!mesh && STRATEGY[picked] === "lathe") {
+        // v113: cup/vessel are hollow (opening + inner walls); fruit is solid
+        const cup = (picked === "cup" || picked === "vessel")
+          ? await hollowCupLathe(mask, W, H, img.canvas, picked === "cup")
+          : await singleCupLathe(mask, W, H, img.canvas);
+        if (cup) {
+          mesh = cup.mesh; texCanvas = cup.texCanvas;
+          window.__m360 = { build: "113", photos: 1, method: cup.hollow ? "hollow-lathe1-photo" : "lathe1-photo", figure, picked, detected: window.__detected, maskEdits: maskEditInfo, cupPlan: cup.plan, hollow: cup.hollow ? { openingRadius: cup.hollow.openingRadius, outerTopRadius: cup.hollow.outerTopRadius, wall: cup.hollow.wall, innerFloorY: cup.hollow.innerFloorY } : null, tris: mesh.indices.length / 3 };
+        }
+      }
+      if (!mesh) {
+        const dp = depthFor(mask, W, H);
+        const fixed = TYPE_DEPTH[picked];
+        const ratio = fixed === null || fixed === undefined ? dp.ratio : fixed;
+        // flat-faced kinds get a real extrusion; round/organic keep inflation
+        const flatKind = picked === "box" || picked === "phone" || picked === "book"
+          || (picked === "auto" && (dp.kind === "flat" || dp.kind === "box"));
+        mesh = await buildInWorker({ depth: shape, dw: W, dh: H, mask, segments: cfg.segments, solid: true, human: false, thickness: ratio, detail: flatKind ? 0 : 0.1, flat: flatKind });
+        mesh.closed = true;
+        texCanvas = solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
+        window.__m360 = { build: "113", photos: 1, method: flatKind ? "extrude-photo" : "solid-photo", strategy: STRATEGY[picked] || "auto", picked, detected: window.__detected, maskEdits: maskEditInfo, analysis, figure, tris: mesh.indices.length / 3 };
+      }
+      setStage(2, "done"); progress(72);
+      await finishBuild(mesh, texCanvas, file.name || "model", started, cfg);
+      return;
+    }
     const mod = await import(CDN);
     mod.env.allowLocalModels = false;
     const pipe = await mod.pipeline("depth-estimation", MODEL, {
@@ -1580,18 +2045,18 @@ async function run(file) {
     let shape = data;
     try {
       mask = await cutMask(img.canvas, d.width, d.height);
-      mask = cleanMask(mask, d.width, d.height, Math.max(1, Math.round(d.width * 0.015)));
+      mask = cleanMask(mask, d.width, d.height, 1);
+      const mc = document.createElement("canvas");
+      mc.width = d.width; mc.height = d.height;
+      mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
       try {
-        const mc = document.createElement("canvas");
-        mc.width = d.width; mc.height = d.height;
-        mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
         mask = cutBackground(mc, mask, d.width, d.height);
         // closing never shrinks a convex shape and only fills what is narrower than
         // the window, so a wider window bridges a shadow bite without bloat
         mask = closeMask(mask, d.width, d.height, Math.max(3, Math.round(d.width * 0.025)));
         // a shadowed face of the object falls out of the cut and leaves a bite. The
         // depth map still sees that face as near, so grow the mask into it a few
-        // cells, and no further.
+        // cells, and no further. (merged from live v103)
         try {
           const dm = depthMask(data, d.width, d.height, cfg.pct);
           for (let pass = 0; pass < 6; pass += 1) {
@@ -1608,7 +2073,7 @@ async function run(file) {
           }
         } catch (e) { /* the depth union is an improvement, not a requirement */ }
       } catch (e) { /* the cut is an improvement, never a blocker */ }
-      shape = reliefField(data, mask, d.width, d.height, 0.16);
+      shape = reliefField(data, mask, d.width, d.height, 0.16, mc);
       let on = 0;
       for (let i = 0; i < mask.length; i += 1) if (mask[i]) on += 1;
       window.__cutDbg = "cut cov=" + (on / mask.length * 100).toFixed(1) + "% relief=on";
@@ -1616,385 +2081,108 @@ async function run(file) {
       window.__cutDbg = "fallback " + (err && err.message);
       mask = depthMask(data, d.width, d.height, cfg.pct);
     }
-    // one photo of a standing person: the relief sheet is what turned a person into
-    // a crumpled plate. A person is a body, built from the silhouette's own
-    // measurements and textured with the photo.
+    // One photo of a person is a body, never an inflated silhouette plate:
+    // full body when the legs are in frame, a capped bust when the crop cuts
+    // at the torso. Manual "person" respects the crop the same way — a torso
+    // photo must not grow invented legs. A second photo, when given, is the
+    // real back and paints the atlas back half.
     let mesh = null;
     let texCanvas = img.canvas;
     const pm0 = { m: mask, w: d.width, h: d.height };
     const picked = typeChoice();
-    if ((picked === "person" || (picked === "auto" && looksLikePerson(pm0))) && !window.__personSolid) {
+    const figure = classifyFigure(pm0);
+    const wantFigure = picked === "person" || (picked === "auto" && figure !== "thing");
+    if (window.__m360 !== undefined) window.__classify = { figure, picked, info: classifyFigure.last };
+    if (wantFigure) {
       const mc = document.createElement("canvas");
       mc.width = d.width; mc.height = d.height;
       mc.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
-      const meas = personMeasure({ m: mask, w: d.width, h: d.height }, 160);
-      if (meas) {
-        meas.proj = true; // the photo itself on the front, mirrored on the back
+      const front = { m: mask, w: d.width, h: d.height, canvas: mc };
+      let back = null;
+      if (backFile) {
         try {
-          const baseBody = await loadBasePerson();
-          if (baseBody && baseBody.groups && baseBody.groups.body) {
-            const pmb = personFromBase(baseBody, meas);
-            pmb.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
-            window.__personAtlas = pmb.palette;
-            try {
-              let mx0 = d.width; let mx1 = -1; let my0 = d.height; let my1 = -1;
-              for (let yy = 0; yy < d.height; yy += 1) {
-                for (let xx = 0; xx < d.width; xx += 1) {
-                  if (!mask[yy * d.width + xx]) continue;
-                  if (xx < mx0) mx0 = xx; if (xx > mx1) mx1 = xx;
-                  if (yy < my0) my0 = yy; if (yy > my1) my1 = yy;
-                }
-              }
-              window.__personDbg = { w: d.width, h: d.height, x0: mx0, x1: mx1, y0: my0, y1: my1 };
-            } catch (e) { /* debug only */ }
-            mesh = pmb;
-            texCanvas = pmb.palette;
-            window.__smartInput = { canvas: mc, mask, w: d.width, h: d.height, H: meas.H };
-            window.__m360 = {
-              build: (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0",
-              photos: 1,
-              method: "person-base",
-              tris: pmb.indices.length / 3,
-              personDims: [meas.shoulderW, meas.hipW, meas.waistW, meas.headW].map((v) => +v.toFixed(2)),
-            };
-          }
-        } catch (e) { window.__baseErr = String(e && e.message || e); }
-        const pm = mesh ? null : personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
-        if (pm) {
-        pm.person = true;
-        pm.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
-        mesh = pm;
-        texCanvas = pm.palette;
-        window.__m360 = {
-          build: (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0",
-          photos: 1,
-          method: "person1",
-          tris: pm.indices.length / 3,
-          personDims: [meas.shoulderW, meas.hipW, meas.waistW, meas.headW].map((v) => +v.toFixed(2)),
-        };
+          const bimg = await prepare(await maybeConvertHeic(backFile));
+          let bmask = await cutMask(bimg.canvas, bimg.w, bimg.h);
+          bmask = cleanMask(bmask, bimg.w, bimg.h, 1);
+          back = { m: bmask, w: bimg.w, h: bimg.h, canvas: bimg.canvas };
+        } catch (e) {
+          back = null; // mirrored-blur back instead; never block the build
+          toast(lang === "ar" ? "ما قدرتش أقص صورة الضهر، فالضهر تقديري." : "Could not cut out the back photo; the back is estimated.");
+        }
+      }
+      const kind = figure === "full" ? "full" : "bust";
+      if (kind === "full") {
+        const meas = personMeasure(front, 160);
+        if (meas) {
+          const pm = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
+          pm.person = true;
+          pm.palette = personAtlas(front, back);
+          mesh = pm;
+          texCanvas = pm.palette;
+          window.__m360 = {
+            build: (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0",
+            photos: back ? 2 : 1, method: "person1", figure: kind, backReal: !!back,
+            tris: pm.indices.length / 3,
+            personDims: [meas.shoulderW, meas.hipW, meas.waistW, meas.headW].map((v) => +v.toFixed(2)),
+          };
+        }
+      } else {
+        const meas = bustMeasure(front);
+        if (meas) {
+          const bm = bustGeometry(meas, { skin: 0, hair: 1, shirt: 2 });
+          bm.palette = bustAtlas(front, back);
+          mesh = bm;
+          texCanvas = bm.palette;
+          window.__m360 = {
+            build: (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0",
+            photos: back ? 2 : 1, method: "bust1", figure: kind, backReal: !!back,
+            tris: bm.indices.length / 3,
+            personDims: [meas.shoulderW, meas.chestW, meas.waistW, meas.headW].map((v) => +v.toFixed(2)),
+          };
         }
       }
     }
-    // a cup is turned, not inflated: revolve the silhouette's own half-width at
-    // every row. The texture is cropped to the object so the wrap lines up.
     if (!mesh && picked === "cup") {
-      try {
-        window.__cupShape = null;
-        const BUILD2 = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
-        const m3 = await import("./m360.js?v=" + BUILD2);
-        const eng = await import("./engine113.js?v=168");
-        // a photo taken from above shows the opening, not the height. Revolving that
-        // wide silhouette makes a pot. When the shape is round and about as wide as
-        // it is tall, read it as a plan view: turn a cylinder whose height is
-        // estimated from its own diameter, which is what a cup roughly is.
-        let x0 = d.width; let x1 = -1; let y0 = d.height; let y1 = -1;
-        for (let y = 0; y < d.height; y += 1) {
-          for (let x = 0; x < d.width; x += 1) {
-            if (!mask[y * d.width + x]) continue;
-            if (x < x0) x0 = x; if (x > x1) x1 = x;
-            if (y < y0) y0 = y; if (y > y1) y1 = y;
-          }
-        }
-        let useMask = { m: mask, w: d.width, h: d.height };
-        let latheH = d.height;
-        const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+      const cup = await singleCupLathe(mask, d.width, d.height, img.canvas);
+      if (cup) {
+        mesh = cup.mesh; texCanvas = cup.texCanvas;
         window.__m360 = window.__m360 || {};
-        window.__m360.cupMask = [bw, bh, +(bh / bw).toFixed(3)];
-        // a mug photographed from a normal angle is wider than it is tall; the old
-        // band only accepted a near-square footprint, so most real cup photos fell
-        // through to the plain revolve
-        if (bw > 8 && bh > 8 && bh / bw > 0.45 && bh / bw < 1.9) {
-          const dia = Math.max(bw, bh);
-          const hh = Math.round(dia * 0.8);
-          const synth = new Uint8Array(dia * hh);
-          for (let y = 0; y < hh; y += 1) {
-            for (let x = 0; x < dia; x += 1) {
-              const dx = x - dia / 2; const dy = y - hh / 2;
-              if (Math.hypot(dx / (dia / 2), dy / (hh / 2)) <= 1) synth[y * dia + x] = 255;
-            }
-          }
-          useMask = { m: synth, w: dia, h: hh };
-          latheH = hh;
-          window.__cupPlan = true;
-        }
-        // a plan view is an opening on top of a straight wall, not a revolved
-        // ellipse (that came out as a pot, wide in the middle and pinched at the rim)
-        // a cup is a vessel: build it hollow with a real opening and inner walls.
-        // The closed cylinder stays as the fallback if the hollow build fails.
-        // the hollow lathe is right for a vessel photographed from the side: a real
-        // opening and inner walls. On a photo taken from above it revolves the
-        // round outline into a squat pot, so that case keeps the straight cylinder.
-        // decide here whether the photo looks down into the object, because the
-        // builder below needs the answer before the uv block runs
-        const planLikely = (() => {
-          try {
-            const sq = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
-            if (sq >= 0.35) return false;
-            let ax0 = d.width; let ax1 = -1; let ay0 = d.height; let ay1 = -1;
-            for (let yy = 0; yy < d.height; yy += 1) {
-              for (let xx = 0; xx < d.width; xx += 1) {
-                if (!mask[yy * d.width + xx]) continue;
-                if (xx < ax0) ax0 = xx; if (xx > ax1) ax1 = xx;
-                if (yy < ay0) ay0 = yy; if (yy > ay1) ay1 = yy;
-              }
-            }
-            if (ax1 <= ax0 || ay1 <= ay0) return false;
-            const pcv2 = document.createElement("canvas");
-            pcv2.width = d.width; pcv2.height = d.height;
-            pcv2.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
-            const px2 = pcv2.getContext("2d").getImageData(0, 0, d.width, d.height).data;
-            const ccx = (ax0 + ax1) / 2; const ccy = (ay0 + ay1) / 2;
-            const rad2 = Math.min(ax1 - ax0 + 1, ay1 - ay0 + 1) / 2;
-            let cS2 = 0; let cN2 = 0; let rS2 = 0; let rN2 = 0;
-            for (let yy = ay0; yy <= ay1; yy += 2) {
-              for (let xx = ax0; xx <= ax1; xx += 2) {
-                if (!mask[yy * d.width + xx]) continue;
-                const dd = Math.hypot(xx - ccx, yy - ccy) / rad2;
-                const o = (yy * d.width + xx) * 4;
-                const lum = 0.2126 * px2[o] + 0.7152 * px2[o + 1] + 0.0722 * px2[o + 2];
-                if (dd < 0.35) { cS2 += lum; cN2 += 1; } else if (dd > 0.6 && dd < 0.95) { rS2 += lum; rN2 += 1; }
-              }
-            }
-            return cN2 && rN2 ? ((rS2 / rN2) - (cS2 / cN2)) > 12 : false;
-          } catch (e) { return false; }
-        })();
-        let hollow = null;
-        if (!planLikely) {
-          try { hollow = eng.hollowLathe(useMask.m, useMask.w, useMask.h, { segments: 96, flatEnds: true }); } catch (e) { hollow = null; }
-        }
-        const g = (hollow && hollow.mesh && hollow.mesh.indices.length > 300)
-          ? hollow.mesh
-          : (window.__cupPlan && m3.cylinderBody
-            ? m3.cylinderBody({ segments: 96, radius: 0.5, height: 0.75, wallUV: [0.5, 0.06] })
-            : m3.latheBody(useMask, { segments: 96, extent: 1 }));
-        const hollowUsed = !!(hollow && hollow.mesh && g === hollow.mesh);
-        window.__m360 = window.__m360 || {};
-        window.__m360.hollow = hollowUsed;
-        if (g && g.indices && g.indices.length > 300) {
-          const P3 = g.positions; const U3 = g.uvs;
-          if (hollowUsed) {
-            // hollowLathe's own uvs wrap the photo round the outside and darken
-            // the inside; nothing to rewrite
-          } else if (window.__cupPlan) {
-            // two honest readings of one photo. Shot from above, the picture is the
-            // opening: it belongs on the lid and the wall is one colour. Shot from
-            // the side, the picture belongs wrapped round the wall. The lid shares
-            // vertices with the wall's top rim, so pick by vertex order (wall first,
-            // then top centre + lid ring, then bottom centre + base ring) rather
-            // than by height, or the rim drags the photo down the wall.
-            const segN = 96;
-            const wallVerts = segN * 2;
-            const aspect = bw / Math.max(1, bh);
-            // keep the photo's own proportions: it covers as much of the wall as
-            // its aspect allows, and the rest of the wall is the photo's edge pixel
-            // the default has to show the picture: a full wrap across the front
-            // reads as a printed cup, a narrow band reads as a blank one
-            const span = 1;
-            const wallPt = [0.5, 0.06];
-            const square = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
-            const ambiguous = square < 0.18;
-            // is the photo looking down into the object? A plan view has a round
-            // outline and a darker middle (the opening). That is an analysis, not
-            // a guess from the aspect alone, so the right face is chosen for the
-            // user instead of leaving them a button to press.
-            let planView = false;
-            let planWhy = "outline is not round";
-            try {
-              if (square < 0.35) {
-                const pcv = document.createElement("canvas");
-                pcv.width = d.width; pcv.height = d.height;
-                pcv.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
-                const px = pcv.getContext("2d").getImageData(0, 0, d.width, d.height).data;
-                // the crop block below re-declares x0..y1 in this same scope, so
-                // the box is measured again here under its own names
-                let ax0 = d.width; let ax1 = -1; let ay0 = d.height; let ay1 = -1;
-                for (let yy = 0; yy < d.height; yy += 1) {
-                  for (let xx = 0; xx < d.width; xx += 1) {
-                    if (!mask[yy * d.width + xx]) continue;
-                    if (xx < ax0) ax0 = xx; if (xx > ax1) ax1 = xx;
-                    if (yy < ay0) ay0 = yy; if (yy > ay1) ay1 = yy;
-                  }
-                }
-                const cx2 = (ax0 + ax1) / 2; const cy2 = (ay0 + ay1) / 2;
-                const rad = Math.min(ax1 - ax0 + 1, ay1 - ay0 + 1) / 2;
-                let cS = 0; let cN = 0; let rS = 0; let rN = 0;
-                for (let yy = ay0; yy <= ay1; yy += 2) {
-                  for (let xx = ax0; xx <= ax1; xx += 2) {
-                    if (!mask[yy * d.width + xx]) continue;
-                    const dd = Math.hypot(xx - cx2, yy - cy2) / rad;
-                    const o = (yy * d.width + xx) * 4;
-                    const lum = 0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2];
-                    if (dd < 0.35) { cS += lum; cN += 1; } else if (dd > 0.6 && dd < 0.95) { rS += lum; rN += 1; }
-                  }
-                }
-                const dark = cN && rN ? (rS / rN) - (cS / cN) : 0;
-                planView = dark > 12;
-                planWhy = "middle is " + dark.toFixed(0) + " darker than the rim";
-              }
-            } catch (e) { planView = false; planWhy = "analysis failed: " + String((e && e.message) || e); }
-            const applyCupUV = (mode) => {
-              for (let v = 0; v * 2 < U3.length; v += 1) {
-                const i2 = v * 2; const j2 = v * 3;
-                const wall = v < wallVerts;
-                if (mode === "lid") {
-                  if (wall) { U3[i2] = wallPt[0]; U3[i2 + 1] = wallPt[1]; } else {
-                    U3[i2] = 0.5 + P3[j2];
-                    U3[i2 + 1] = 0.5 + P3[j2 + 2];
-                  }
-                } else if (wall) {
-                  const th = Math.atan2(P3[j2 + 2], P3[j2]);
-                  U3[i2] = 0.5 - 0.5 * Math.sin(th) * span;
-                  U3[i2 + 1] = P3[j2 + 1] / 0.75;
-                } else { U3[i2] = wallPt[0]; U3[i2 + 1] = wallPt[1]; }
-              }
-            };
-            applyCupUV(planView ? "lid" : "wall");
-            window.__cupUV = () => {
-              let u0 = 9; let u1 = -9; let v0 = 9; let v1 = -9;
-              for (let v = 0; v * 2 < U3.length; v += 1) {
-                if (v >= wallVerts) continue;
-                u0 = Math.min(u0, U3[v * 2]); u1 = Math.max(u1, U3[v * 2]);
-                v0 = Math.min(v0, U3[v * 2 + 1]); v1 = Math.max(v1, U3[v * 2 + 1]);
-              }
-              return [window.__cupShape ? window.__cupShape.mode : '?', +u0.toFixed(3), +u1.toFixed(3), +v0.toFixed(3), +v1.toFixed(3)];
-            };
-            window.__cupShape = { mode: planView ? "lid" : "wall", ambiguous, planView, planWhy, span, apply: applyCupUV, uv: U3, wallPt };
-          } else {
-            // wrap the photo once across the front and mirror it on the back, the
-            // way the body does. A plain 0..1 wrap smears the print into ghosts.
-            for (let i2 = 0, j2 = 0; i2 < U3.length; i2 += 2, j2 += 3) {
-              const th = Math.atan2(P3[j2 + 2], P3[j2]);
-              U3[i2] = 0.5 - 0.5 * Math.cos(th);
-            }
-          }
-          let x0 = d.width; let x1 = -1; let y0 = d.height; let y1 = -1;
-          for (let y = 0; y < d.height; y += 1) {
-            for (let x = 0; x < d.width; x += 1) {
-              if (!mask[y * d.width + x]) continue;
-              if (x < x0) x0 = x; if (x > x1) x1 = x;
-              if (y < y0) y0 = y; if (y > y1) y1 = y;
-            }
-          }
-          if (x1 > x0 && y1 > y0) {
-            const cc = document.createElement("canvas");
-            cc.width = x1 - x0 + 1; cc.height = y1 - y0 + 1;
-            const cg = cc.getContext("2d");
-            const mc2 = document.createElement("canvas");
-            mc2.width = d.width; mc2.height = d.height;
-            mc2.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
-            cg.drawImage(mc2, x0, y0, cc.width, cc.height, 0, 0, cc.width, cc.height);
-            // the flat wall takes the object's own average colour: a single
-            // pixel can be the white background, which read as an empty cup
-            try {
-              const px = cg.getImageData(0, 0, cc.width, cc.height).data;
-              let sr = 0; let sg = 0; let sb = 0; let sn = 0;
-              for (let yy = 0; yy < cc.height; yy += 2) {
-                for (let xx = 0; xx < cc.width; xx += 2) {
-                  const mx = xx + x0; const my = yy + y0;
-                  if (mx >= d.width || my >= d.height || !mask[my * d.width + mx]) continue;
-                  const o = (yy * cc.width + xx) * 4;
-                  sr += px[o]; sg += px[o + 1]; sb += px[o + 2]; sn += 1;
-                }
-              }
-              if (sn > 0 && window.__cupShape) {
-                cg.fillStyle = `rgb(${Math.round(sr / sn)},${Math.round(sg / sn)},${Math.round(sb / sn)})`;
-                cg.fillRect(0, 0, 4, 4);
-                window.__cupShape.wallPt[0] = 2 / cc.width;
-                window.__cupShape.wallPt[1] = 1 - (2 / cc.height);
-                window.__cupShape.apply(window.__cupShape.mode);
-              }
-            } catch (e) { /* keep the single pixel */ }
-            mesh = g;
-            texCanvas = cc;
-            window.__m360 = window.__m360 || {};
-            window.__m360.method = "lathe1";
-            window.__m360.tris = g.indices.length / 3;
-          }
-        }
-      } catch (e) {
-        // record why the turned cup fell back, so the next check can read it
-        window.__m360 = window.__m360 || {};
-        window.__m360.cupErr = String((e && e.message) || e);
+        window.__m360.method = "lathe1";
+        window.__m360.cupPlan = cup.plan;
+        window.__m360.tris = mesh.indices.length / 3;
       }
     }
     if (!mesh) {
-      // one photo of a thing: the same shell, but the back is the front mirrored
-      // through the middle, so the object is symmetric instead of a sheet. A photo
-      // says nothing about depth, so the thickness is a mid estimate from the
-      // silhouette's own width, and the page says so.
+      // one photo of a thing: an inflated silhouette with a two-panel texture
+      // (front photo, edges extended + mirrored-blur back). buildSolid is
+      // assumed to always emit two-panel UVs, so human=false is passed and
+      // the atlas below is built to match that layout either way.
       const dp = depthFor(mask, d.width, d.height);
       const fixed = TYPE_DEPTH[picked];
       const ratio = fixed === null || fixed === undefined ? dp.ratio : fixed;
       window.__depthKind = fixed === null || fixed === undefined ? dp.kind : picked;
-      // an inflated silhouette: a dome in the middle, thin where the object is thin,
-      // a smoothed rim, and sides textured from just inside the outline
-      // flat-faced kinds get a real extrusion; round and organic ones keep the
-      // inflated body. One shape rule for everything is what made a box a cushion.
       const flatKind = picked === "box" || picked === "phone" || picked === "book"
         || (picked === "auto" && (window.__depthKind === "flat" || window.__depthKind === "box"));
-      // a flat kind is a box: the soft top corners of the silhouette are shadow,
-      // not shape. A row that is almost as wide as the widest row is squared out to
-      // it, so the top face closes on one straight edge instead of two steps.
-      if (flatKind) {
-        try {
-          const W2 = d.width; const H2 = d.height;
-          let lo = W2; let hi = -1; let maxSpan = 0;
-          for (let y = 0; y < H2; y += 1) {
-            let a = -1; let b = -1;
-            for (let x = 0; x < W2; x += 1) { if (mask[y * W2 + x]) { if (a < 0) a = x; b = x; } }
-            if (b < 0) continue;
-            if (a < lo) lo = a;
-            if (b > hi) hi = b;
-            const sp = b - a + 1;
-            if (sp > maxSpan) maxSpan = sp;
-          }
-          if (maxSpan > 8) {
-            for (let y = 0; y < H2; y += 1) {
-              let a = -1; let b = -1;
-              for (let x = 0; x < W2; x += 1) { if (mask[y * W2 + x]) { if (a < 0) a = x; b = x; } }
-              if (b < 0) continue;
-              const sp = b - a + 1;
-              if (sp >= maxSpan * 0.85 && sp < maxSpan) {
-                for (let x = lo; x <= hi; x += 1) mask[y * W2 + x] = 255;
-              }
-            }
-          }
-        } catch (e) { /* the silhouette stands as cut */ }
-      }
       mesh = await buildInWorker({
         depth: shape, dw: d.width, dh: d.height, mask,
-        segments: cfg.segments, solid: true,
+        segments: cfg.segments, solid: true, human: false,
         thickness: ratio, detail: flatKind ? 0 : 0.12, flat: flatKind,
       });
+      mesh.closed = true;
+      const mc2 = document.createElement("canvas");
+      mc2.width = d.width; mc2.height = d.height;
+      mc2.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
+      texCanvas = solidAtlas({ m: mask, w: d.width, h: d.height, canvas: mc2 });
       window.__m360 = window.__m360 || {};
       window.__m360.method = flatKind ? "extrude" : "solid";
+      window.__m360.figure = figure;
       window.__m360.depthKind = window.__depthKind;
       window.__m360.tris = mesh.indices.length / 3;
-    }
-    // whatever path built the body, a stray shard or a doubled face is what makes
-    // it read as broken. Keep the shell's own biggest pieces and drop the rest.
-    if (mesh && mesh.indices && mesh.indices.length) {
-      try {
-        const BQ = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
-        const mr = await import("./m360.js?v=" + BQ);
-        if (mr.repairMesh) {
-          const rp = mr.repairMesh(mesh, { minFrac: 0.05 });
-          if (rp && rp.indices && rp.indices.length > 300) {
-            mesh = rp;
-            window.__m360.removedTris = rp.removedTris || 0;
-            window.__m360.tris = rp.indices.length / 3;
-          }
-        }
-      } catch (e) { /* the model stands as built */ }
     }
     setStage(2, "done"); progress(72);
 
     setStage(3, "run");
-    // only the plain photo needs it: the cup and the person build their own canvas
-    if (texCanvas === img.canvas) {
-      try { texCanvas = fillOutside(img.canvas, mask, d.width, d.height); } catch (e) { /* keep the photo */ }
-    }
-    const tex = await textureBlob(texCanvas, cfg.tex);
+    const tex = await textureBlob(texCanvas, texCanvas.width > texCanvas.height * 1.4 ? cfg.tex * 2 : cfg.tex);
     const texBytes = new Uint8Array(await tex.arrayBuffer());
     setStage(3, "done"); progress(84);
 
@@ -2012,38 +2200,8 @@ async function run(file) {
     };
     await showModel(url, glb, stats);
     await setModel(mesh, texCanvas, stats, glb);
-    // one photo cannot say which way the cup was shot: let it be flipped without
-    // asking anyone, but only when the silhouette really is ambiguous
-    const cs = window.__cupShape;
-    const sb = document.getElementById("cupShapeBtn");
-    if (cs && cs.planView) {
-      const vv = window.__viewer;
-      if (vv && vv.applyCam) { vv.pitch = 0.6; vv.applyCam(); }
-    }
-    if (sb) {
-      if (cs && cs.ambiguous) {
-        sb.hidden = false;
-        sb.textContent = lang === "en" ? "Change shape" : "غيّر الشكل";
-        sb.onclick = () => {
-          cs.mode = cs.mode === "wall" ? "lid" : "wall";
-          cs.apply(cs.mode);
-          // push the new uvs straight into the geometry the viewer is drawing: the
-          // buffer it wraps is not the same array the builder handed over, so the
-          // values have to be copied in and flagged
-          const v = window.__viewer;
-          if (v && v.applyCam) { v.pitch = cs.mode === "lid" ? 0.6 : 0.12; v.applyCam(); }
-          if (v && v.obj && v.obj.geometry && v.obj.geometry.attributes.uv) {
-            const attr = v.obj.geometry.attributes.uv;
-            attr.array.set(cs.uv);
-            attr.needsUpdate = true;
-          } else {
-            setModel(mesh, texCanvas, stats, glb).catch((e) => { window.__cupErr2 = String((e && e.message) || e); });
-          }
-        };
-      } else sb.hidden = true;
-    }
     setStage(5, "done"); progress(100);
-    await saveHistory(glb, thumb(img.canvas), file.name || "model", mesh, img.canvas.toDataURL("image/png"), stats);
+    await saveHistory(glb, thumb(img.canvas), file.name || "model", mesh, texCanvas.toDataURL("image/png"), stats);
   } catch (e) {
     const t = I18N[lang];
     const raw = String((e && e.message) || e || "");
@@ -2077,16 +2235,46 @@ async function run(file) {
 }
 
 
+/* ---------- shared finish: texture -> GLB -> viewer -> history ---------- */
+async function finishBuild(mesh, texCanvas, name, started, cfg) {
+  try { mesh = cleanMesh(mesh); } catch (e) { /* cleanup never blocks */ }
+  // v113 fillHoles: cap small open loops (tube ends, missing patches);
+  // a hollow cup is already closed geometry, so its opening stays open
+  try {
+    const fh = fillHoles(mesh);
+    if (fh.filled) mesh = fh.mesh;
+    if (window.__m360) { window.__m360.holesFilled = fh.filled; window.__m360.holesSkippedLarge = fh.skippedLarge; }
+  } catch (e) { /* hole filling never blocks */ }
+  try { if (!mesh.person) smoothMesh(mesh, (mesh.template || mesh.hollow) ? 1 : 2, (mesh.template || mesh.hollow) ? 0.18 : 0.3); } catch (e) { /* smoothing never blocks */ }
+  window.__lastMesh = mesh; window.__lastTex = texCanvas; window.__depthApplied = 1;
+  const ds = $("depthStrength"); if (ds) ds.value = "100";
+  setStage(3, "run");
+  const tex = await textureBlob(texCanvas, texCanvas.width > texCanvas.height * 1.4 ? cfg.tex * 2 : cfg.tex);
+  const texBytes = new Uint8Array(await tex.arrayBuffer());
+  setStage(3, "done"); progress(84);
+  setStage(4, "run");
+  const glb = writeGlb(mesh, texBytes);
+  setStage(4, "done"); progress(94);
+  setStage(5, "run");
+  const url = URL.createObjectURL(glb);
+  const stats = { tris: mesh.indices.length / 3, bytes: glb.size, ms: performance.now() - started, mode: quality };
+  await showModel(url, glb, stats);
+  await setModel(mesh, texCanvas, stats, glb);
+  setStage(5, "done"); progress(100);
+  await saveHistory(glb, thumb(texCanvas), name, mesh, texCanvas.toDataURL("image/png"), stats);
+  $("skel").hidden = true;
+}
+
 /* ---------- multi-photo 360: silhouettes -> calibrated visual hull + torus handle ---------- */
 async function run360(files) {
   const cfg = MODES[quality];
   const BUILD = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
   window.__m360 = { build: BUILD, started: true };
+  window.__lumMed = null;
   const started = performance.now();
   $("err").hidden = true;
   $("skel").hidden = false;
   $("dl").setAttribute("aria-disabled", "true");
-  if ($("stlBtn")) $("stlBtn").setAttribute("aria-disabled", "true");
   resetStages();
   progress(3);
 
@@ -2107,7 +2295,7 @@ async function run360(files) {
   try {
     const items = prepped.map((p2) => ({ used: true, url: thumb(p2.canvas) }));
     for (let i = 0; i < unreadable; i += 1) items.push({ used: false, reason: lang === "ar" ? "فشلت في الفك" : "could not read" });
-    for (let i = MAX_PHOTOS; i < files.length; i += 1) items.push({ used: false, reason: lang === "ar" ? "زيادة عن ٨" : "over 8" });
+    for (let i = MAX_PHOTOS; i < files.length; i += 1) items.push({ used: false, reason: lang === "ar" ? "زيادة عن ١٦" : "over 16" });
     renderUsedStrip(items);
     if (window.__m360) window.__m360.usedOf = prepped.length + "/" + files.length;
   } catch (e) { /* the strip is a proof, never a blocker */ }
@@ -2124,7 +2312,7 @@ async function run360(files) {
   }
   setStage(1, "done"); progress(45);
   let depths = null;
-  if (USE_DEPTH) {
+  if (USE_DEPTH && !photoMode()) {
     depths = [];
     for (let i = 0; i < prepped.length; i += 1) {
       depths.push(await depthOf(prepped[i].dataUrl));
@@ -2138,29 +2326,131 @@ async function run360(files) {
   // imports, or the browser HTTP cache hands back the previous m360.js
   const m360 = await import("./m360.js?v=" + BUILD);
   const fc = await import("./fuse-core.js?v=" + BUILD);
-  const S = 160;
-  // which photo is the one taken from above is a guess; try every candidate as
-  // the plan constraint and keep the one the side views agree with best
-  let best = { score: -1 };
-  const cands = [];
-  for (let cand = 0; cand < src.length; cand += 1) {
-    const others = src.filter((_, i) => i !== cand);
-    if (others.length < 2) continue;
-    const nrm = m360.normalizeShared(others.map((o) => ({ m: o.m, w: o.w, h: o.h })), S);
-    const tp = m360.normalizeMask(src[cand], S, "width");
-    const c = m360.calibrateAngles(nrm, tp, { R: 40, coarse: 12, refine: 6 });
-    cands.push({ score: c.score, tp });
-    if (c.score > best.score) best = { score: c.score, cand, nrm, tp, cal: c };
+  const S = photoMode() ? 256 : 160;
+  // Person/torso set (manual, or the majority of photos classify as a
+  // figure): build the body/bust directly. Front = widest silhouette, back =
+  // the next widest that is plausibly the opposite view (similar width); a
+  // narrow side profile painted on the back reads worse than a mirrored
+  // blur, so without a plausible opposite the back stays estimated. Row
+  // atlas over a cylinder wrap: the face lands on the face and a real back
+  // photo can paint the back half, which a barrel unwrap cannot do cleanly.
+  const figures = src.map((p2) => classifyFigure(p2));
+  const personish = figures.filter((f) => f !== "thing").length;
+  const personMode = typeChoice() === "person" || (typeChoice() === "auto" && personish > src.length / 2);
+  if (window.__m360) { window.__m360.figures = figures; window.__m360.personMode = personMode; }
+  if (personMode) {
+    const ratio = src.map((p2) => {
+      let x0 = p2.w; let x1 = -1; let y0 = p2.h; let y1 = -1;
+      for (let y = 0; y < p2.h; y += 1) for (let x = 0; x < p2.w; x += 1) {
+        if (!p2.m[y * p2.w + x]) continue;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      return x1 < x0 ? 0 : (x1 - x0 + 1) / Math.max(1, y1 - y0 + 1);
+    });
+    const order = src.map((_, i) => i).sort((a, b) => ratio[b] - ratio[a]);
+    const frontIdx = order.find((i) => figures[i] !== "thing") ?? order[0];
+    const fullCount = figures.filter((f) => f === "full").length;
+    const bustCount = figures.filter((f) => f === "bust").length;
+    const kind = fullCount > bustCount ? "full" : "bust";
+    const front = src[frontIdx];
+    // --- view angles: manual labels win; else calibrate silhouettes against
+    // each other (seeded evenly in upload order, so walking around the subject
+    // in order is respected), rotated so the widest figure photo is the front.
+    // If calibration cannot agree, fall back to even spacing in upload order.
+    const manual = Array.isArray(window.__manualAngles) ? window.__manualAngles : [];
+    let angles = null; let angleMethod = "even";
+    if (src.length > 1) {
+      try {
+        const nrmP = m360.normalizeShared(src.map((o) => ({ m: o.m, w: o.w, h: o.h })), S);
+        const init = src.map((_, i) => (i / src.length) * Math.PI * 2);
+        const calP = m360.calibrateAngles(nrmP, null, { R: photoMode() ? 48 : 40, coarse: 12, refine: 6, initial: init });
+        if (calP && calP.score >= 0.38) {
+          angles = calP.angles.map((a) => wrapPi(a - calP.angles[frontIdx]));
+          angleMethod = "calibrated";
+        }
+      } catch (e) { angles = null; }
+    }
+    if (!angles) {
+      angles = src.map((_, i) => wrapPi(((i - frontIdx) / Math.max(1, src.length)) * Math.PI * 2));
+    }
+    let manualUsed = 0;
+    angles = angles.map((a, i) => {
+      const mv = manual[i];
+      if (mv !== null && mv !== undefined && Number.isFinite(mv)) { manualUsed += 1; return (mv * Math.PI) / 180; }
+      return a;
+    });
+    if (manualUsed) angleMethod = "manual";
+    const viewsP = src.map((p2, i) => ({ p: p2, angle: angles[i] }));
+    // depth from the view closest to a true side: its width/height ratio over
+    // the front's is the body's depth-to-width ratio
+    let depthRatio = null;
+    {
+      let sideI = -1; let sideOff = 1e9;
+      angles.forEach((a, i) => {
+        const off = Math.abs(Math.abs(wrapPi(a)) - Math.PI / 2);
+        if (off < sideOff) { sideOff = off; sideI = i; }
+      });
+      if (sideI >= 0 && sideOff < 0.6 && ratio[frontIdx] > 0.05) {
+        depthRatio = Math.min(1.0, Math.max(0.45, ratio[sideI] / ratio[frontIdx]));
+      }
+    }
+    const bandsP = kind === "full"
+      ? [[0.03, 0.11], [0.0, 0.05], [0.18, 0.45], [0.55, 0.90], [0.94, 1.0], [0.12, 0.20], [0.45, 0.62], [0.62, 0.80]]
+      : [[0.05, 0.17], [0.0, 0.06], [0.30, 0.58], [0.58, 0.88], [0.86, 1.0], [0.17, 0.28], [0.42, 0.70], [0.70, 0.95]];
+    let mesh = null;
+    let atlas = null;
+    if (kind === "full") {
+      const meas = personMeasure(front, S);
+      if (meas) {
+        mesh = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 });
+        mesh.person = true;
+      }
+    } else {
+      const meas = bustMeasure(front);
+      if (meas) mesh = bustGeometry(meas, { skin: 0, hair: 1, shirt: 2 });
+    }
+    if (mesh) {
+      if (depthRatio) scaleMeshZ(mesh, Math.min(1.35, Math.max(0.6, depthRatio / 0.76)));
+      atlas = multiAngleAtlas(viewsP, bandsP, { sharp: photoMode() });
+    }
+    if (mesh && atlas) {
+      mesh.palette = atlas;
+      const anglesDeg = angles.map((a) => Math.round(((a * 180) / Math.PI + 360) % 360));
+      window.__m360 = {
+        build: BUILD, photos: prepped.length, figures, personMode: true,
+        method: kind === "full" ? "person" : "bust", figure: kind,
+        frontIdx, anglesDeg, angleMethod, depthRatio: depthRatio ? +depthRatio.toFixed(2) : null,
+        viewsUsed: viewsP.length, tris: mesh.indices.length / 3,
+      };
+      try {
+        renderUsedStrip(src.map((p2, i) => ({ used: true, url: thumb(p2.canvas), angleDeg: anglesDeg[i], idx: i })));
+      } catch (e) { /* strip is proof, never a blocker */ }
+      setStage(2, "done"); progress(72);
+      showShapeWarning("person");
+      await finishBuild(mesh, atlas, (files[0] && files[0].name) || "model-360", started, cfg);
+      return;
+    }
   }
-  if (!best.nrm) throw new Error("need at least two side photos");
-  const norm = best.nrm;
-  const top = best.tp;
-  const cal = best.cal;
-  const topIdx = best.cand;
-  // is the plan a circle? a solid of revolution has a round footprint; a box does
-  // not, and its silhouettes still agree across views, so agreement alone cannot
-  // tell them apart. Coefficient of variation of the boundary radius around the
-  // centre: a circle is small, a rectangle is large.
+  // Classify first, and respect the manual type. A person set never goes
+  // through plan/lathe/hull at all (handled above); here a top view is a
+  // hypothesis that has to earn its place against the all-side-views one.
+  const picked360 = typeChoice();
+  const bboxStat = (p2) => {
+    let x0 = p2.w; let x1 = -1; let y0 = p2.h; let y1 = -1; let n = 0;
+    for (let y = 0; y < p2.h; y += 1) {
+      for (let x = 0; x < p2.w; x += 1) {
+        if (!p2.m[y * p2.w + x]) continue;
+        n += 1;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; y1 = y;
+      }
+    }
+    if (x1 < x0) return { aspect: 0, fill: 0, bw: 0, bh: 0 };
+    const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+    return { aspect: bh / bw, fill: n / (bw * bh), bw, bh };
+  };
+  const stats360 = src.map(bboxStat);
   const planCvOf = (tpm) => {
     if (!tpm) return 1;
     const mm = tpm.m;
@@ -2188,17 +2478,47 @@ async function run360(files) {
     const varr = radii.reduce((a2, r) => a2 + (r - mean) * (r - mean), 0) / radii.length;
     return mean > 0 ? Math.sqrt(varr) / mean : 1;
   };
-  // the plan view is a guess, and two near-tied guesses can disagree about whether
-  // the footprint is round. Take the least round of them, so the answer does not
-  // depend on which photo happened to win the tie.
-  // break a tie between equally good plan views by the widest mask, so the answer
-  // does not depend on the order the photos were picked in. Taking the worst of the
-  // near-ties instead turned real mugs into hulls.
-  let planCv = planCvOf(best.tp);
-  if (USE_PICK) {
+  // all-side hypothesis: every photo is a side view, angles calibrated with
+  // no plan constraint. This is the default; a top view must beat it clearly.
+  const nrmAll = m360.normalizeShared(src.map((o) => ({ m: o.m, w: o.w, h: o.h })), S);
+  const calAll = m360.calibrateAngles(nrmAll, null, { R: photoMode() ? 48 : 40, coarse: 12, refine: 6 });
+  let best = { score: calAll.score, cand: -1, nrm: nrmAll, tp: null, cal: calAll };
+  let topAccepted = false;
+  const cands = [];
+  for (let cand = 0; cand < src.length; cand += 1) {
+    const others = src.filter((_, i) => i !== cand);
+    if (others.length < 2) continue;
+    const st = stats360[cand];
+    const otherAspects = stats360.filter((_, i) => i !== cand).map((o) => o.aspect).sort((a, b) => a - b);
+    const medOther = otherAspects[otherAspects.length >> 1] || 0;
+    // a real top view is near-round/square, filled, and the side views are
+    // clearly taller than it. A torso photo fails all three.
+    const roundish = st.aspect >= 0.7 && st.aspect <= 1.42 && st.fill >= 0.6;
+    const taller = medOther >= st.aspect + 0.22 && medOther >= 1.02;
+    const eligible = picked360 === "cup" ? (roundish || st.aspect <= 1.6) : (roundish && taller);
+    if (!eligible) continue;
+    const nrm = m360.normalizeShared(others.map((o) => ({ m: o.m, w: o.w, h: o.h })), S);
+    const tp = m360.normalizeMask(src[cand], S, "width");
+    const cv = planCvOf(tp);
+    if (picked360 !== "cup" && cv > 0.3) continue; // footprint not round/square
+    const c = m360.calibrateAngles(nrm, tp, { R: photoMode() ? 48 : 40, coarse: 12, refine: 6 });
+    cands.push({ score: c.score, tp, cand, cv });
+    // accept only on a clear improvement over all-side, not a tie
+    if (c.score >= calAll.score + 0.04 && c.score > (topAccepted ? best.score : -1)) {
+      best = { score: c.score, cand, nrm, tp, cal: c };
+      topAccepted = true;
+    }
+  }
+  const norm = best.nrm;
+  const top = topAccepted ? best.tp : null;
+  const cal = best.cal;
+  const topIdx = topAccepted ? best.cand : -1;
+  let planCv = top ? planCvOf(top) : 1;
+  if (top && cands.length > 1) {
+    // near-tied plan guesses: take the widest mask so the answer does not
+    // depend on photo order
     const rawA = (mm) => { let c = 0; for (let i = 0; i < mm.m.length; i += 1) c += mm.m[i] ? 1 : 0; return c; };
-    let tie = best.tp;
-    let tieArea = rawA(tie);
+    let tie = top; let tieArea = rawA(tie);
     for (const cd of cands) {
       if (Math.abs(cd.score - best.score) > 0.002) continue;
       const a2 = rawA(cd.tp);
@@ -2206,11 +2526,17 @@ async function run360(files) {
     }
     planCv = planCvOf(tie);
   }
-  if (window.__m360) window.__m360.planCv = +planCv.toFixed(3);
-  // a standing figure is tall and narrow; it must never be revolved
-  const personGuess = src.some((p2) => looksLikePerson(p2));
-  if (window.__m360) window.__m360.personGuess = personGuess;
-  const confident = !personGuess && best.score >= 0.7 && planCv <= 0.18;
+  if (window.__m360) {
+    window.__m360.planCv = +planCv.toFixed(3);
+    window.__m360.topAccepted = topAccepted;
+    window.__m360.allSideScore = +calAll.score.toFixed(3);
+    window.__m360.picked = picked360;
+  }
+  // lathe only for auto/cup with a round plan that clearly won; a manual
+  // chair/bag/box/phone type is never revolved into a vase
+  const confident = topAccepted && (picked360 === "auto" || picked360 === "cup")
+    && best.score >= (picked360 === "cup" ? 0.55 : 0.7)
+    && planCv <= (picked360 === "cup" ? 0.3 : 0.18);
   const flatDepth = new Uint8Array(S * S).fill(128);
   const sideIdx = src.map((_, i) => i).filter((i) => i !== topIdx);
   const sideDepth = depths
@@ -2231,7 +2557,7 @@ async function run360(files) {
   };
   let usedViews = views;
   const pickInfo = {};
-  if (USE_PICK) {
+  { // view picking is the default now, not a ?pick experiment
     const rawArea = (m) => { let c = 0; for (let i = 0; i < m.length; i += 1) c += m[i] ? 1 : 0; return c; };
     if (views.length > 3) {
       // the widest five are the only candidates: a narrow silhouette carries the
@@ -2286,6 +2612,28 @@ async function run360(files) {
       pickInfo.weak = views.length < 3;
     }
     usedViews = pickInfo.chosen.map((k) => views[k]);
+    if (photoMode() && views.length > usedViews.length) {
+      // photogrammetry: every angle carves. Add views greedily (widest angle
+      // spread first); a view whose silhouette disagrees so much that the
+      // hull volume collapses is skipped instead of eating the model.
+      const volOf = (vv) => {
+        const carved = m360.carveHull(vv.map((v) => ({ m: v.mask, w: S, h: S, angle: v.angle, sin: Math.sin(v.angle), cos: Math.cos(v.angle) })), 40, 1, top);
+        let c = 0; for (let i = 0; i < carved.solid.length; i += 1) c += carved.solid[i];
+        return c;
+      };
+      let cur = pickInfo.chosen.slice();
+      let curVol = volOf(cur.map((k) => views[k]));
+      const rest = views.map((_, i) => i).filter((i) => !cur.includes(i));
+      for (const k of rest) {
+        const trial = cur.concat([k]);
+        const v = volOf(trial.map((j) => views[j]));
+        if (v >= curVol * 0.45) { cur = trial; curVol = v; }
+      }
+      cur.sort((a, b) => a - b);
+      pickInfo.chosen = cur;
+      pickInfo.greedyViews = cur.length + "/" + views.length;
+      usedViews = cur.map((k) => views[k]);
+    }
     pickInfo.pickFill = +carveFill(usedViews).toFixed(3);
     pickInfo.allFill = +carveFill(views).toFixed(3);
   }
@@ -2299,10 +2647,18 @@ async function run360(files) {
     areas: norm.map(areaOf),
     topArea: top ? areaOf(top) : 0,
     angles: cal.angles.map((a) => Math.round((a * 180) / Math.PI)),
-    pick: USE_PICK,
+    pick: true, topAccepted, allSideScore: +calAll.score.toFixed(3), figures, picked: picked360,
     method: "lathe",
   };
   Object.assign(window.__m360, pickInfo, { planCv: +planCv.toFixed(3) });
+  try {
+    const stripAngles = src.map((_, i) => {
+      const vi = sideIdx.indexOf(i);
+      return vi >= 0 ? Math.round(((cal.angles[vi] * 180) / Math.PI + 360) % 360) : null;
+    });
+    window.__m360.stripAnglesDeg = stripAngles;
+    renderUsedStrip(src.map((p2, i) => ({ used: true, url: thumb(p2.canvas), angleDeg: stripAngles[i], idx: i })));
+  } catch (e) { /* strip is proof, never a blocker */ }
   // The body is a solid of revolution: take the widest side silhouette, revolve
   // its profile, and attach the handle as its own piece. Intersecting every photo
   // on a voxel grid kept every jagged edge of every photo in the surface.
@@ -2403,7 +2759,7 @@ async function run360(files) {
     // revolution. Revolving it anyway is what turned a chair into a vase: carve the
     // hull instead, which keeps the asymmetry, and if even that is too thin to be a
     // shape, say so instead of showing a wrong model
-    const res = quality === "fast" ? 48 : quality === "ultra" ? 80 : 64;
+    const res = photoMode() ? (quality === "fast" ? 64 : quality === "ultra" ? 128 : 96) : (quality === "fast" ? 48 : quality === "ultra" ? 80 : 64);
     // a box is a box: carve the silhouettes and the steps show, fit the shape instead
     const bboxOf = (mm) => {
       let x0 = S; let x1 = -1; let y0 = -1; let y1 = -1; let n = 0;
@@ -2428,7 +2784,7 @@ async function run360(files) {
     const frPick = usedViews.map((v, i) => ({ i, a: maskArea(v.mask) })).sort((p2, q2) => q2.a - p2.a)[0].i;
     const frBb0 = bboxOf({ m: usedViews[frPick].mask });
     const frFill = frBb0 ? frBb0.n / (frBb0.w * frBb0.h) : 0;
-    const boxLike = planCv >= 0.25 && (topRectFill >= 0.85 || frFill >= 0.88);
+    const boxLike = picked360 === "box" || (planCv >= 0.25 && (topRectFill >= 0.85 || frFill >= 0.88));
     if (window.__m360) { window.__m360.topRectFill = +topRectFill.toFixed(2); window.__m360.sideFill = +frFill.toFixed(2); window.__m360.boxLike = boxLike; }
     let fused = null;
     if (boxLike) {
@@ -2492,25 +2848,77 @@ async function run360(files) {
       const personLike = usedViews.some((v, i) => looksLikePerson(src[sideIdx[mapNorm(i)]]));
       if (personLike) {
         const frontPhoto = src[sideIdx[mapNorm(frPick)]] || src[sideIdx[frPick]];
-        const meas = frontPhoto ? personMeasure(frontPhoto, S) : null;
-        if (meas && frontPhoto) {
-          const cols5 = personColours(frontPhoto);
-          const rowsIdx = { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 };
-          const pm = personGeometry(meas, rowsIdx);
-          pm.person = true;
-          pm.palette = personPalette(cols5);
-          mesh = pm;
-          window.__m360.method = "person";
-          window.__m360.hasHandle = false;
-          window.__m360.hullTris = pm.indices.length / 3;
-          window.__m360.personDims = [meas.shoulderW, meas.hipW, meas.waistW, meas.headW].map((v) => +v.toFixed(2));
-          window.__m360.personCols = cols5;
-          window.__m360.personTwo = false;
+        if (frontPhoto) {
+          const kind2 = classifyFigure(frontPhoto) === "full" ? "full" : "bust";
+          let pm = null;
+          if (kind2 === "full") {
+            const meas = personMeasure(frontPhoto, S);
+            if (meas) { pm = personGeometry(meas, { skin: 0, hair: 1, shirt: 2, trousers: 3, shoes: 4 }); pm.palette = personAtlas(frontPhoto, null); }
+          } else {
+            const meas = bustMeasure(frontPhoto);
+            if (meas) { pm = bustGeometry(meas, { skin: 0, hair: 1, shirt: 2 }); pm.palette = bustAtlas(frontPhoto, null); }
+          }
+          if (pm) {
+            pm.person = true;
+            mesh = pm;
+            window.__m360.method = kind2 === "full" ? "person" : "bust";
+            window.__m360.hasHandle = false;
+            window.__m360.hullTris = pm.indices.length / 3;
+          }
         }
       }
     }
     if (!mesh) {
-    const fused0 = fc.fuseViews(usedViews, { resolution: res, extent: 1, atlasCols: 2 });
+    // registered colours in the same S space as the masks: space carving
+    // (photo-consistency) and occlusion-aware texture choice need them.
+    // Same transform the atlas uses, so colour and silhouette line up.
+    let fuseViewsIn = usedViews;
+    if (photoMode() && usedViews.length >= 3) {
+      try {
+        fuseViewsIn = usedViews.map((v, vi) => {
+          const ni = pickInfo.chosen && pickInfo.chosen[vi] !== undefined ? pickInfo.chosen[vi] : vi;
+          const ph = src[sideIdx[ni]];
+          const st = norm[ni];
+          if (!ph || !ph.canvas || !st || !st.cx) return v;
+          const cc = document.createElement("canvas");
+          cc.width = S; cc.height = S;
+          const cg = cc.getContext("2d", { willReadFrequently: true });
+          cg.fillStyle = "#888"; cg.fillRect(0, 0, S, S);
+          const k = ph.canvas.width / Math.max(1, ph.w);
+          cg.setTransform(st.scale / k, 0, 0, st.scale / k, S / 2 - st.cx * st.scale, (S - 1) - st.maxy * st.scale);
+          cg.drawImage(ph.canvas, 0, 0);
+          const dat = cg.getImageData(0, 0, S, S).data;
+          return { ...v, color: dat };
+        });
+        if (m360.checkPhotoOrder) {
+          const ordViews = fuseViewsIn.map((v) => ({ m: v.mask, w: S, h: S, color: v.color }));
+          const ord = m360.checkPhotoOrder(ordViews);
+          // v110: real feature evidence on top of silhouette+histogram —
+          // jsfeat FAST+ORB matches between neighbouring photos (lazy-loaded,
+          // classical CV, no AI). Abstains on plain objects; never blocks.
+          try {
+            const enh = await import("./enhance110.js?v=" + BUILD);
+            const jsfeat = await enh.loadJsfeat(BUILD);
+            const feat = enh.featureOrderCheck(ordViews, jsfeat);
+            window.__m360.featureMatches = feat.adjacentMatches;
+            window.__m360.featureKeypoints = feat.keypoints;
+            window.__m360.featureAbstained = feat.abstained;
+            for (const w of feat.warnings) {
+              if (!ord.warnings.some((x) => x.type === w.type && x.i === w.i && x.j === w.j)) ord.warnings.push(w);
+            }
+          } catch (e) { window.__m360.featureErr = String(e && e.message || e); }
+          window.__m360.orderWarnings = ord.warnings;
+          window.__m360.orderAdjacent = ord.adjacent;
+          if (ord.warnings.length) {
+            toast(lang === "ar"
+              ? "تنبيه: صورة مكررة أو ترتيب الصور مش مظبوط — راجع الزوايا تحت."
+              : "Heads up: a duplicate photo or the photo order looks off — check the angles below.");
+          }
+        }
+      } catch (e) { fuseViewsIn = usedViews; }
+    }
+    const fused0 = fc.fuseViews(fuseViewsIn, { resolution: res, extent: 1, atlasCols: photoMode() ? 4 : 2, fieldSmooth: 1, spaceCarve: photoMode() });
+    if (window.__m360) window.__m360.spaceCarved = fused0.spaceCarved || 0;
     fused = fused0;
     const tris = fused.indices.length / 3;
     window.__m360.method = USE_DEPTH ? "hull-depth" : "hull";
@@ -2538,7 +2946,7 @@ async function run360(files) {
     const solidVol = (fill / (VR * VR * VR));
     const fillRatio = solidVol / bboxVol;
     window.__m360.hullFill = +fillRatio.toFixed(3);
-    if (tris < 600 || (!USE_PICK && (slim < 0.18 || fillRatio < 0.20))) {
+    if (tris < 600 || fillRatio < 0.06) {
       window.__m360.refused = true;
       $("skel").hidden = true;
       $("err").hidden = false;
@@ -2548,14 +2956,49 @@ async function run360(files) {
       clearModel();
       return;
     }
-    if (USE_PICK) {
+    { // despike + Taubin smoothing are the default, not a ?pick experiment
       // the carve is a block of voxel steps: at an angle it reads as stripes. Taubin
       // smoothing keeps the volume and takes the steps out; the normals have to be
       // re-derived because the vertices moved.
       const spikes = m360.despike({ positions: fused.positions, normals: fused.normals, uvs: fused.uvs, indices: fused.indices }, { rounds: 2 });
-      const sm = m360.smoothMesh(spikes, { rounds: 30, lambda: 0.6 });
-      const P2 = sm.positions; const N2 = new Float32Array(P2.length); const I2 = sm.indices;
-      for (let t = 0; t < I2.length; t += 3) {
+      const sm0 = m360.smoothMesh(spikes, { rounds: fused0.spaceCarved ? 8 : (photoMode() ? (quality === "ultra" ? 16 : 22) : 30), lambda: 0.6 });
+      let sm = m360.repairMesh ? m360.repairMesh(sm0) : sm0;
+      // tablet budget: simplify only when the hull is heavy (ultra res).
+      // v110: meshoptimizer edge-collapse first (lazy-loaded, MIT) — it
+      // preserves shape/UVs far better than vertex clustering, with atlas
+      // seam vertices locked so texture never smears across photos. The
+      // v109 clustering stays as the fallback if the library cannot load.
+      if (sm.indices.length / 3 > 55000) {
+        const simpOpts = { targetTris: 55000, atlasCols: photoMode() ? 4 : 2, atlasRows: Math.ceil(usedViews.length / (photoMode() ? 4 : 2)) };
+        let simp = null;
+        try {
+          const enh = await import("./enhance110.js?v=" + BUILD);
+          const MeshoptSimplifier = await enh.loadMeshopt(BUILD);
+          simp = enh.simplifyWithMeshopt(sm, simpOpts, MeshoptSimplifier);
+          if (simp) {
+            window.__m360.simplifyVia = "meshoptimizer";
+            window.__m360.simplifyError = simp.simplifyError;
+          }
+        } catch (e) { window.__m360.simplifyErr = String(e && e.message || e); simp = null; }
+        if (!simp && m360.simplifyMesh) {
+          simp = m360.simplifyMesh(sm, simpOpts);
+          if (simp && simp.indices.length < sm.indices.length) window.__m360.simplifyVia = "clustering";
+        }
+        if (simp && simp.indices.length < sm.indices.length) {
+          window.__m360.simplifiedFrom = sm.indices.length / 3;
+          // meshopt output carries no normals: repairMesh only recomputes
+          // them when present, so seed zeros and let the welded-normal pass
+          // below (sm.normals length check) rebuild them from the faces.
+          if (!simp.normals) simp.normals = new Float32Array(simp.positions.length);
+          sm = m360.repairMesh ? m360.repairMesh(simp) : simp;
+        }
+      }
+      const P2 = sm.positions; const I2 = sm.indices;
+      // fuseViews duplicates vertices per face (per-face UV), so recomputing
+      // normals from raw indices would flat-shade every triangle. smoothMesh
+      // welds by position and returns smooth normals — use those.
+      const N2 = sm.normals && sm.normals.length === P2.length ? Float32Array.from(sm.normals) : new Float32Array(P2.length);
+      for (let t = 0; !(sm.normals && sm.normals.length === P2.length) && t < I2.length; t += 3) {
         const ia = I2[t] * 3; const ib = I2[t + 1] * 3; const ic = I2[t + 2] * 3;
         const e1x = P2[ib] - P2[ia]; const e1y = P2[ib + 1] - P2[ia + 1]; const e1z = P2[ib + 2] - P2[ia + 2];
         const e2x = P2[ic] - P2[ia]; const e2y = P2[ic + 1] - P2[ia + 1]; const e2z = P2[ic + 2] - P2[ia + 2];
@@ -2577,16 +3020,6 @@ async function run360(files) {
         if (N2[i] * dx + N2[i + 1] * dy + N2[i + 2] * dz < 0) { N2[i] = -N2[i]; N2[i + 1] = -N2[i + 1]; N2[i + 2] = -N2[i + 2]; }
       }
       mesh = { positions: P2, normals: N2, uvs: sm.uvs, indices: I2 };
-    } else {
-      mesh = { positions: fused.positions, normals: fused.normals, uvs: fused.uvs, indices: fused.indices };
-    }
-    if (m360.repairMesh) {
-      const rp = m360.repairMesh(mesh, { minFrac: 0.02 });
-      if (rp && rp.indices && rp.indices.length > 300) {
-        mesh = rp;
-        window.__m360.removedTris = rp.removedTris || 0;
-        window.__m360.tris = rp.indices.length / 3;
-      }
     }
     }
   } else {
@@ -2689,23 +3122,35 @@ async function run360(files) {
   const isHull = !isBox && window.__m360 && (window.__m360.method === "hull" || window.__m360.method === "hull-depth");
   const isPerson = !!(mesh && mesh.person);
   let cylCanvas = null;
-  if (!isBox && !isHull && !isPerson && usedViews && usedViews.length > 1) {
+  // photogrammetry hull: per-face best-view projection into an atlas of the
+  // actual photos (fuseViews already chose, per triangle, the view that saw
+  // that face most square-on). Blending a strip would wash the detail out.
+  const photoHull = photoMode() && isHull;
+  if (!photoHull && !isBox && !isPerson && views && views.length > 1) {
+    // blended strip from EVERY side photo (even ones the carve dropped):
+    // each direction of the barrel is painted by the photos that saw it,
+    // weighted square-on, exposure-normalised. Hull and lathe share it.
     try {
-      const mapIdx = (i) => (pickInfo.chosen && pickInfo.chosen[i] !== undefined ? pickInfo.chosen[i] : i);
-      cylCanvas = buildCylinderTex(usedViews, src, sideIdx, norm, S, quality === "fast" ? 320 : 448, mapIdx);
-      if (window.__m360) window.__m360.cyl = !!cylCanvas;
+      const manualA = Array.isArray(window.__manualAngles) ? window.__manualAngles : [];
+      const stripViews = views.map((v, i) => {
+        const srcI = sideIdx[i];
+        const mv = manualA[srcI];
+        return { p: src[srcI], angle: (mv !== null && mv !== undefined && Number.isFinite(mv)) ? (mv * Math.PI) / 180 : v.angle };
+      });
+      cylCanvas = multiAngleAtlas(stripViews, [[0, 1]], { sharp: photoMode() });
+      if (window.__m360) { window.__m360.cyl = !!cylCanvas; window.__m360.stripViews = stripViews.length; }
     } catch (e) {
       cylCanvas = null;
       if (window.__m360) window.__m360.cylErr = String(e && e.message || e);
     }
   }
-  const cell = quality === "fast" ? 256 : quality === "ultra" ? 512 : 384;
-  const cols = isHull || isBox ? 2 : 1;
-  const cellsN = isHull ? usedViews.length : (isBox ? 5 : 1);
+  const cell = photoHull ? (quality === "fast" ? 384 : 512) : (quality === "fast" ? 256 : quality === "ultra" ? 512 : 384);
+  const cols = isBox ? 2 : (photoHull ? 4 : 1);
+  const cellsN = isBox ? 5 : (photoHull ? usedViews.length : 1);
   const rows = Math.max(1, Math.ceil(cellsN / cols));
   const atlas = document.createElement("canvas");
-  atlas.width = cell * cols;
-  atlas.height = cell * rows;
+  atlas.width = isPerson && mesh.palette ? mesh.palette.width : (cylCanvas ? cylCanvas.width : cell * cols);
+  atlas.height = isPerson && mesh.palette ? mesh.palette.height : (cylCanvas ? cylCanvas.height : cell * rows);
   const ag = atlas.getContext("2d");
   ag.fillStyle = "#c8cbd0";
   ag.fillRect(0, 0, atlas.width, atlas.height);
@@ -2714,18 +3159,19 @@ async function run360(files) {
   try {
     if (isPerson && mesh.palette) {
       ag.setTransform(1, 0, 0, 1, 0, 0);
-      ag.drawImage(mesh.palette, 0, 0, cell, cell);
+      ag.drawImage(mesh.palette, 0, 0, atlas.width, atlas.height);
       textured += 1;
     }
     if (cylCanvas) {
       ag.setTransform(1, 0, 0, 1, 0, 0);
-      ag.drawImage(cylCanvas, 0, 0, cell, cell);
+      ag.drawImage(cylCanvas, 0, 0, atlas.width, atlas.height);
       textured += 1;
     }
     for (let k = 0; k < cellsN; k += 1) {
       if (cylCanvas || isPerson) break;
-      // every cell holds the same photo: the uv picks a cell per face, and two
-      // photos that do not line up to the pixel band the surface light/dark
+      // each hull cell holds its own view's photo: fuseViews is assumed to
+      // emit per-face UVs into this 2-column atlas (cell = usedViews order),
+      // so no triangle interpolates across cells any more
       // the box picks its own front and side views; map them back to the norm index
       if (isBox && k === 4) continue;
       if (isBox && k === 3) {
@@ -2751,7 +3197,7 @@ async function run360(files) {
         ? (k === 0 ? toNorm(boxUV.front || 0)
           : k === 1 ? toNorm(boxUV.sideR !== undefined && boxUV.sideR >= 0 ? boxUV.sideR : (boxUV.side >= 0 ? boxUV.side : 0))
             : toNorm(boxUV.sideL !== undefined && boxUV.sideL >= 0 ? boxUV.sideL : (boxUV.sideR >= 0 ? boxUV.sideR : 0)))
-        : (isHull ? 0 : profIdx);
+        : (isHull ? toNorm(k) : profIdx);
       const ph = src[sideIdx[vi]];
       const st = norm[vi];
       if (!ph || !ph.canvas || !st || !st.cx) continue;
@@ -2759,7 +3205,38 @@ async function run360(files) {
       const col = k % cols;
       const row = Math.floor(k / cols);
       ag.setTransform(a, 0, 0, a, col * cell + cell * (0.5 - (st.cx * st.scale) / S), row * cell + cell * ((S - 1) / S - (st.maxy * st.scale) / S));
+      if (photoHull) {
+        // exposure-match this photo to the set median so seams do not step
+        try {
+          const dat = ph.canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, ph.canvas.width, ph.canvas.height).data;
+          let lum = 0; let ln = 0;
+          for (let y = 0; y < ph.h; y += 3) for (let x = 0; x < ph.w; x += 3) {
+            if (!ph.m[y * ph.w + x]) continue;
+            const kk = (y * ph.canvas.width + x) * 4;
+            lum += 0.299 * dat[kk] + 0.587 * dat[kk + 1] + 0.114 * dat[kk + 2]; ln += 1;
+          }
+          const mean = ln ? lum / ln : 128;
+          if (!window.__lumMed) {
+            const means = usedViews.map((v, vi2) => {
+              const p2 = src[sideIdx[toNorm(vi2)]];
+              if (!p2) return 128;
+              const d2 = p2.canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, p2.canvas.width, p2.canvas.height).data;
+              let l2 = 0; let n2 = 0;
+              for (let y = 0; y < p2.h; y += 4) for (let x = 0; x < p2.w; x += 4) {
+                if (!p2.m[y * p2.w + x]) continue;
+                const kk = (y * p2.canvas.width + x) * 4;
+                l2 += 0.299 * d2[kk] + 0.587 * d2[kk + 1] + 0.114 * d2[kk + 2]; n2 += 1;
+              }
+              return n2 ? l2 / n2 : 128;
+            }).sort((p2, q2) => p2 - q2);
+            window.__lumMed = means[means.length >> 1] || 128;
+          }
+          const gain = Math.min(1.18, Math.max(0.85, window.__lumMed / Math.max(20, mean)));
+          ag.filter = "brightness(" + gain.toFixed(3) + ")";
+        } catch (e) { /* uncalibrated is still a texture */ }
+      }
       ag.drawImage(ph.canvas, 0, 0);
+      ag.filter = "none";
       textured += 1;
     }
     ag.setTransform(1, 0, 0, 1, 0, 0);
@@ -2822,6 +3299,7 @@ async function run360(files) {
     const grad = { u0: (c2 + 0.2) / cols, u1: (c2 + 0.8) / cols, v0: 1 - (r2 + 0.8) / rows, v1: 1 - (r2 + 0.2) / rows };
     const rT = boxUV.topUsable ? rTop : grad;
     const bm2 = boxGeometry(boxUV.W, boxUV.H, boxUV.D, rF, rS1, rS2, rT, grad);
+    bm2.closed = true;
     mesh = bm2;
     window.__m360.hullTris = bm2.indices.length / 3;
     window.__m360.tris = bm2.indices.length / 3;
@@ -2830,14 +3308,11 @@ async function run360(files) {
   if (window.__m360) window.__m360.textured = textured;
   if (isPerson) {
     // the body's uvs already point at its palette rows
-  } else if (cylCanvas && mesh.uvs) {
-    // the strip already carries the whole barrel: u is the angle, v the height
-    const U = mesh.uvs; const P = mesh.positions;
-    for (let i = 0, j = 0; i < U.length; i += 2, j += 3) {
-      const th = Math.atan2(P[j + 2], P[j]);
-      U[i] = th / (Math.PI * 2) + 0.5;
-      U[i + 1] = 1 - U[i + 1];
-    }
+  } else if (cylCanvas && mesh.uvs && !photoHull) {
+    // the strip carries the whole barrel: u = 0.25 - azimuth/2pi (front
+    // centre at 0.25), v = height. Faces crossing the u seam get +1 on the
+    // wrapped side (wrapS repeat) so no triangle streaks across the strip.
+    applyStripUV(mesh, isHull);
   } else if (!isHull && !isBox && mesh.uvs) {
     // u used to be stretched across the whole photo, background included, which is
     // where the long streaks came from. Wrap it around the object instead: at each
@@ -2867,6 +3342,11 @@ async function run360(files) {
       U[i + 1] = 1 - v;
     }
   }
+  try {
+    const fh = fillHoles(mesh);
+    if (fh.filled) mesh = fh.mesh;
+    if (window.__m360) window.__m360.holesFilled = fh.filled;
+  } catch (e) { /* hole filling never blocks */ }
   const tex = await textureBlob(atlas, cfg.tex || 1024);
   const texBytes = new Uint8Array(await tex.arrayBuffer());
   setStage(3, "done"); progress(84);
@@ -2887,7 +3367,7 @@ async function run360(files) {
   // silhouette does not describe this object, so the shape is dimmed behind a plain
   // warning instead of being presented as a trustworthy result
   const mm2 = window.__m360 || {};
-  showShapeWarning(confident ? null : (mm2.method === "person" ? "person" : (mm2.method === "hull" ? (mm2.weak ? "hull2" : "hull") : (mm2.method === "box" ? "hull" : "shape"))));
+  showShapeWarning(confident ? null : ((mm2.method === "person" || mm2.method === "bust") ? "person" : (mm2.method === "hull" ? (mm2.weak ? "hull2" : "hull") : (mm2.method === "box" ? "hull" : "shape"))));
   await showModel(url, glb, stats);
   await setModel(mesh, atlas, stats, glb);
   setStage(5, "done"); progress(100);
@@ -2963,7 +3443,7 @@ async function ensureViewer() {
   box.insertBefore(canvas, box.firstChild);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.matchMedia && window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -2972,14 +3452,38 @@ async function ensureViewer() {
   scene.background = new THREE.Color(0x10152a);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
 
-  scene.add(new THREE.HemisphereLight(0xe6eeff, 0x1b2236, 2.3));
-  const key = new THREE.DirectionalLight(0xffffff, 2.7);
+  // image-based light from a tiny generated gradient (no external HDR):
+  // soft sky above, dark floor below, one warm bounce — standard materials
+  // stop looking flat without any network fetch
+  try {
+    const ec = document.createElement("canvas");
+    ec.width = 64; ec.height = 32;
+    const eg = ec.getContext("2d");
+    const grad = eg.createLinearGradient(0, 0, 0, 32);
+    grad.addColorStop(0, "#dfe9ff");
+    grad.addColorStop(0.45, "#8fa3c8");
+    grad.addColorStop(0.55, "#3a4358");
+    grad.addColorStop(1, "#141824");
+    eg.fillStyle = grad;
+    eg.fillRect(0, 0, 64, 32);
+    eg.fillStyle = "rgba(255,214,170,0.85)";
+    eg.beginPath(); eg.arc(46, 10, 6, 0, Math.PI * 2); eg.fill();
+    const etex = new THREE.CanvasTexture(ec);
+    etex.mapping = THREE.EquirectangularReflectionMapping;
+    etex.colorSpace = THREE.SRGBColorSpace;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(etex).texture;
+    etex.dispose();
+    pmrem.dispose();
+  } catch (e) { /* lights below still carry the scene */ }
+  scene.add(new THREE.HemisphereLight(0xe6eeff, 0x1b2236, 1.15));
+  const key = new THREE.DirectionalLight(0xffffff, 2.1);
   key.position.set(0.9, 1.2, 1.3);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xa8c0ff, 1.15);
+  const fill = new THREE.DirectionalLight(0xa8c0ff, 0.8);
   fill.position.set(-1.1, 0.25, 0.8);
   scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xc9aaff, 1.5);
+  const rim = new THREE.DirectionalLight(0xc9aaff, 1.25);
   rim.position.set(0.2, 0.7, -1.4);
   scene.add(rim);
 
@@ -3000,7 +3504,6 @@ async function ensureViewer() {
     camera.lookAt(0, 0, 0);
   };
 
-  state.applyCam = applyCam;
   let dragging = false, lastX = 0, lastY = 0;
   canvas.addEventListener("pointerdown", (e) => {
     dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId);
@@ -3053,7 +3556,6 @@ function setModel(mesh, texCanvas, stats, blob) {
     + `<span>${t.quality}: <b>${stats.mode}</b></span>`;
 
   return ensureViewer().then((v) => {
-    window.__viewer = v;
     const THREE = v.THREE;
     if (v.root) {
       v.scene.remove(v.root);
@@ -3076,9 +3578,10 @@ function setModel(mesh, texCanvas, stats, blob) {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     texture.flipY = true;
+    texture.wrapS = THREE.RepeatWrapping;
     texture.needsUpdate = true;
 
-    const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.86, metalness: 0.02, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.55, side: mesh.closed ? THREE.FrontSide : THREE.DoubleSide });
     const obj = new THREE.Mesh(geo, mat);
     v.mat = mat;
     v.map = texture;
@@ -3089,12 +3592,38 @@ function setModel(mesh, texCanvas, stats, blob) {
     root.add(obj);
     v.scene.add(root);
     v.root = root;
+    // blob contact shadow: a radial-gradient disc under the model, sized to
+    // its footprint. It does not rotate with the model (a circle would not
+    // show it) and grounds the object instead of floating it in space.
+    if (v.shadow) { v.scene.remove(v.shadow); v.shadow.material.map.dispose(); v.shadow.material.dispose(); v.shadow.geometry.dispose(); v.shadow = null; }
+    try {
+      const sc = document.createElement("canvas");
+      sc.width = 128; sc.height = 128;
+      const sg = sc.getContext("2d");
+      const rg = sg.createRadialGradient(64, 64, 4, 64, 64, 62);
+      rg.addColorStop(0, "rgba(0,0,0,0.55)");
+      rg.addColorStop(0.6, "rgba(0,0,0,0.28)");
+      rg.addColorStop(1, "rgba(0,0,0,0)");
+      sg.fillStyle = rg;
+      sg.fillRect(0, 0, 128, 128);
+      const stex = new THREE.CanvasTexture(sc);
+      const smat = new THREE.MeshBasicMaterial({ map: stex, transparent: true, depthWrite: false });
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), smat);
+      shadow.rotation.x = -Math.PI / 2;
+      v.shadow = shadow;
+      v.scene.add(shadow);
+    } catch (e) { /* shadow is polish, never a blocker */ }
     v.radius = sphere.radius || 0.6;
     // fit the whole bounding box, not the bounding sphere: a tall mug kept its
     // top and bottom outside the frame
     const bbox = new THREE.Box3().setFromObject(obj);
     const size = new THREE.Vector3();
     bbox.getSize(size);
+    if (v.shadow) {
+      const fp = Math.max(size.x, size.z) * 1.45;
+      v.shadow.scale.set(fp, fp, 1);
+      v.shadow.position.set(0, -size.y / 2 - Math.max(0.01, size.y * 0.02), 0);
+    }
     const maxDim = Math.max(size.x, size.y, size.z, 1e-3);
     const vFov = (v.camera.fov * Math.PI) / 180;
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (v.camera.aspect || 1));
@@ -3129,6 +3658,7 @@ async function showModel(url, blob, stats) {
   $("dl").href = url;
   $("dl").setAttribute("download", "lite3d-" + Date.now() + ".glb");
   $("dl").removeAttribute("aria-disabled");
+  if ($("stlBtn")) $("stlBtn").removeAttribute("aria-disabled");
   const t = I18N[lang];
   const mb = (stats.bytes / 1048576).toFixed(2);
   const secs = (stats.ms / 1000).toFixed(1);
@@ -3345,6 +3875,47 @@ async function startAr() {
   }
 }
 
+/* ---------- STL export (3D printing), from the user's own v47 copy ---------- */
+function downloadStl() {
+  if (!viewer || !viewer.obj || !current) { toast(I18N[lang].arWait); return; }
+  const g = viewer.obj.geometry;
+  const p = g.attributes.position.array;
+  const idx = g.index.array;
+  const n = idx.length / 3;
+  const buf = new ArrayBuffer(84 + n * 50);
+  const dv = new DataView(buf);
+  dv.setUint32(80, n, true);
+  let o = 84;
+  const SIZE = 100; // model height in millimetres
+  g.computeBoundingBox();
+  const bb = g.boundingBox;
+  const k = SIZE / Math.max(1e-6, bb.max.y - bb.min.y);
+  for (let t = 0; t < n; t += 1) {
+    const ia = idx[t * 3] * 3; const ib = idx[t * 3 + 1] * 3; const ic = idx[t * 3 + 2] * 3;
+    const e1x = p[ib] - p[ia]; const e1y = p[ib + 1] - p[ia + 1]; const e1z = p[ib + 2] - p[ia + 2];
+    const e2x = p[ic] - p[ia]; const e2y = p[ic + 1] - p[ia + 1]; const e2z = p[ic + 2] - p[ia + 2];
+    let nx = e1y * e2z - e1z * e2y; let ny = e1z * e2x - e1x * e2z; let nz = e1x * e2y - e1y * e2x;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    // STL is Z-up: (x, y, z) -> (x, -z, y), normals included
+    dv.setFloat32(o, nx, true); dv.setFloat32(o + 4, -nz, true); dv.setFloat32(o + 8, ny, true);
+    o += 12;
+    for (let c = 0; c < 3; c += 1) {
+      const i = idx[t * 3 + c] * 3;
+      dv.setFloat32(o, (p[i] - (bb.min.x + bb.max.x) / 2) * k, true);
+      dv.setFloat32(o + 4, -(p[i + 2] - (bb.min.z + bb.max.z) / 2) * k, true);
+      dv.setFloat32(o + 8, (p[i + 1] - bb.min.y) * k, true);
+      o += 12;
+    }
+    o += 2;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([buf], { type: "model/stl" }));
+  a.download = "lite3d-" + Date.now() + ".stl";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 /* ---------- object cut: u2netp, Apache-2.0, on-device ---------- */
 let cutSession = null;
 function loadOrt() {
@@ -3357,56 +3928,39 @@ function loadOrt() {
     document.head.appendChild(s);
   });
 }
-function largestBlob(mask, w, h) {
-  const label = new Int32Array(w * h).fill(-1);
-  const stack = [];
-  let best = -1;
-  let bestSize = 0;
-  let current = 0;
-  for (let start = 0; start < mask.length; start += 1) {
-    if (!mask[start] || label[start] !== -1) continue;
-    let size = 0;
-    label[start] = current;
-    stack.push(start);
-    while (stack.length) {
-      const index = stack.pop();
-      size += 1;
-      const x = index % w;
-      const y = (index - x) / w;
-      const neighbours = [
-        x > 0 ? index - 1 : -1,
-        x < w - 1 ? index + 1 : -1,
-        y > 0 ? index - w : -1,
-        y < h - 1 ? index + w : -1,
-      ];
-      for (const next of neighbours) {
-        if (next < 0 || !mask[next] || label[next] !== -1) continue;
-        label[next] = current;
-        stack.push(next);
-      }
-    }
-    if (size > bestSize) {
-      bestSize = size;
-      best = current;
-    }
-    current += 1;
-  }
-  if (best < 0) return mask;
-  const out = new Uint8Array(w * h);
-  for (let i = 0; i < mask.length; i += 1) out[i] = label[i] === best ? 255 : 0;
-  return out;
-}
 async function cutMask(canvas, W, H) {
+  if (photoMode()) {
+    // no AI: border flood fill on colour distance, sensitivity from the UI
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(canvas, 0, 0, W, H);
+    const px = g.getImageData(0, 0, W, H).data;
+    return floodCutMask(px, W, H, { sensitivity: cutSens });
+  }
   const ort = await loadOrt();
   if (!cutSession) {
     cutSession = await ort.InferenceSession.create("./models/u2netp.onnx", { executionProviders: ["wasm"] });
   }
   const S = 320;
+  // letterbox, never squash: stretching a tall photo to a square distorted
+  // every silhouette the classifier and the hull then measured. Pad with the
+  // photo's own border colour so the model sees backdrop, not a black frame.
+  const scale = Math.min(S / W, S / H);
+  const dw = Math.max(1, Math.round(W * scale));
+  const dh = Math.max(1, Math.round(H * scale));
+  const ox = Math.floor((S - dw) / 2);
+  const oy = Math.floor((S - dh) / 2);
   const small = document.createElement("canvas");
   small.width = S;
   small.height = S;
   const g = small.getContext("2d");
-  g.drawImage(canvas, 0, 0, S, S);
+  try {
+    const probe = canvas.getContext("2d").getImageData(0, 0, Math.min(4, W), Math.min(4, H)).data;
+    g.fillStyle = "rgb(" + probe[0] + "," + probe[1] + "," + probe[2] + ")";
+  } catch (e) { g.fillStyle = "#808080"; }
+  g.fillRect(0, 0, S, S);
+  g.drawImage(canvas, 0, 0, W, H, ox, oy, dw, dh);
   const px = g.getImageData(0, 0, S, S).data;
   const mean = [0.485, 0.456, 0.406];
   const std = [0.229, 0.224, 0.225];
@@ -3420,40 +3974,68 @@ async function cutMask(canvas, W, H) {
   feeds[cutSession.inputNames[0]] = new ort.Tensor("float32", input, [1, 3, S, S]);
   const out = await cutSession.run(feeds);
   const data = out[cutSession.outputNames[0]].data;
-  let mn = Infinity;
+  // raw probability, no min-max: stretching the output to full range forced a
+  // foreground even when the model was unsure. Hysteresis instead: seeds the
+  // model is sure about (>0.65), grown through pixels it leans towards (>0.35).
   let mx = -Infinity;
-  for (let i = 0; i < data.length; i += 1) {
-    if (data[i] < mn) mn = data[i];
-    if (data[i] > mx) mx = data[i];
-  }
-  const span = Math.max(1e-6, mx - mn);
-  const big = document.createElement("canvas");
-  big.width = S;
-  big.height = S;
-  const bg = big.getContext("2d");
-  const img = bg.createImageData(S, S);
+  for (let i = 0; i < data.length; i += 1) if (data[i] > mx) mx = data[i];
+  const prob = new Float32Array(S * S);
   for (let i = 0; i < S * S; i += 1) {
-    const v = ((data[i] - mn) / span) * 255;
-    img.data[i * 4] = v;
-    img.data[i * 4 + 1] = v;
-    img.data[i * 4 + 2] = v;
-    img.data[i * 4 + 3] = 255;
+    prob[i] = mx > 1.5 ? 1 / (1 + Math.exp(-data[i])) : Math.max(0, Math.min(1, data[i]));
   }
-  bg.putImageData(img, 0, 0);
+  const grown = new Uint8Array(S * S);
+  const stack = [];
+  for (let y = oy; y < oy + dh; y += 1) {
+    for (let x = ox; x < ox + dw; x += 1) {
+      const i = y * S + x;
+      if (prob[i] > 0.65) { grown[i] = 1; stack.push(i); }
+    }
+  }
+  while (stack.length) {
+    const i = stack.pop();
+    const x = i % S; const y = (i - x) / S;
+    const nb = [x > ox ? i - 1 : -1, x < ox + dw - 1 ? i + 1 : -1, y > oy ? i - S : -1, y < oy + dh - 1 ? i + S : -1];
+    for (const j of nb) {
+      if (j >= 0 && !grown[j] && prob[j] > 0.35) { grown[j] = 1; stack.push(j); }
+    }
+  }
+  // back to photo size: crop the letterbox out, scale up smoothly, threshold
+  const crop = document.createElement("canvas");
+  crop.width = dw; crop.height = dh;
+  const cg = crop.getContext("2d");
+  const cimg = cg.createImageData(dw, dh);
+  for (let y = 0; y < dh; y += 1) {
+    for (let x = 0; x < dw; x += 1) {
+      const v = grown[(y + oy) * S + (x + ox)] ? 255 : 0;
+      const k = (y * dw + x) * 4;
+      cimg.data[k] = v; cimg.data[k + 1] = v; cimg.data[k + 2] = v; cimg.data[k + 3] = 255;
+    }
+  }
+  cg.putImageData(cimg, 0, 0);
   const full = document.createElement("canvas");
   full.width = W;
   full.height = H;
   const fg = full.getContext("2d");
-  fg.drawImage(big, 0, 0, W, H);
+  fg.imageSmoothingEnabled = true;
+  fg.drawImage(crop, 0, 0, W, H);
   const fullData = fg.getImageData(0, 0, W, H).data;
-  const mask = new Uint8Array(W * H);
+  let mask = new Uint8Array(W * H);
   for (let i = 0; i < mask.length; i += 1) mask[i] = fullData[i * 4] > 127 ? 255 : 0;
-  return largestBlob(mask, W, H);
+  mask = keepComponents(mask, W, H);
+  // shave the 1px outline: it is half backdrop colour and it is what smeared
+  let on = 0;
+  for (let i = 0; i < mask.length; i += 1) if (mask[i]) on += 1;
+  if (on > W * H * 0.01) mask = morphMask(mask, W, H, false);
+  return mask;
 }
 
 
 /* ---------- relief field: depth inside the cut, falling to zero at the cut edge ---------- */
-function reliefField(depth, mask, W, H, rim = 0.14) {
+// Percentile-normalised inside the mask (one outlier pixel used to flatten the
+// whole relief) and smoothed with an edge-aware bilateral pass guided by the
+// photo's own colours when available, so depth steps at real edges survive
+// instead of turning rubbery.
+function reliefField(depth, mask, W, H, rim = 0.14, guideCanvas) {
   const INF = 1e9;
   const dist = new Float32Array(W * H);
   for (let i = 0; i < dist.length; i += 1) dist[i] = mask[i] ? INF : 0;
@@ -3484,23 +4066,81 @@ function reliefField(depth, mask, W, H, rim = 0.14) {
     }
   }
   let maxD = 0;
-  let lo = 255;
-  let hi = 0;
+  const hist = new Float64Array(256);
+  let inside = 0;
   for (let i = 0; i < dist.length; i += 1) {
     if (!mask[i]) continue;
     if (dist[i] > maxD) maxD = dist[i];
-    if (depth[i] < lo) lo = depth[i];
-    if (depth[i] > hi) hi = depth[i];
+    hist[Math.max(0, Math.min(255, depth[i] | 0))] += 1;
+    inside += 1;
+  }
+  let lo = 0; let hi = 255;
+  if (inside > 50) {
+    let acc = 0;
+    for (let v = 0; v < 256; v += 1) { acc += hist[v]; if (acc >= inside * 0.02) { lo = v; break; } }
+    acc = 0;
+    for (let v = 255; v >= 0; v -= 1) { acc += hist[v]; if (acc >= inside * 0.02) { hi = v; break; } }
+    if (hi - lo < 12) { lo = Math.max(0, lo - 6); hi = Math.min(255, hi + 6); }
   }
   const span = Math.max(1, hi - lo);
+  // normalised depth, then two bilateral passes (radius 2). The range weight
+  // comes from colour difference when a guide image is given, else from the
+  // depth difference itself (guided by its own edges).
+  let dn = new Float32Array(W * H);
+  for (let i = 0; i < dn.length; i += 1) dn[i] = Math.max(0, Math.min(1, (depth[i] - lo) / span));
+  let guide = null;
+  if (guideCanvas) {
+    try {
+      const gc = document.createElement("canvas");
+      gc.width = W; gc.height = H;
+      const gg = gc.getContext("2d");
+      gg.drawImage(guideCanvas, 0, 0, W, H);
+      guide = gg.getImageData(0, 0, W, H).data;
+    } catch (e) { guide = null; }
+  }
+  const R = 2;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const out = Float32Array.from(dn);
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const i = y * W + x;
+        if (!mask[i]) continue;
+        let sum = 0; let wsum = 0;
+        for (let dy = -R; dy <= R; dy += 1) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= H) continue;
+          for (let dx = -R; dx <= R; dx += 1) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= W) continue;
+            const j = yy * W + xx;
+            if (!mask[j]) continue;
+            const spatial = Math.exp(-(dx * dx + dy * dy) / 4.5);
+            let range;
+            if (guide) {
+              const dr = guide[i * 4] - guide[j * 4];
+              const dg = guide[i * 4 + 1] - guide[j * 4 + 1];
+              const db = guide[i * 4 + 2] - guide[j * 4 + 2];
+              range = Math.exp(-(dr * dr + dg * dg + db * db) / 2600);
+            } else {
+              const dd = dn[i] - dn[j];
+              range = Math.exp(-(dd * dd) / 0.008);
+            }
+            const wt = spatial * (0.15 + 0.85 * range);
+            sum += dn[j] * wt; wsum += wt;
+          }
+        }
+        if (wsum > 0) out[i] = sum / wsum;
+      }
+    }
+    dn = out;
+  }
   const edge = Math.max(1, maxD * rim);
   const field = new Uint8Array(W * H);
   for (let i = 0; i < field.length; i += 1) {
     if (!mask[i]) { field[i] = 0; continue; }
     const t = Math.min(1, dist[i] / edge);
     const fall = Math.sin(t * Math.PI / 2);
-    const dn = (depth[i] - lo) / span;
-    field[i] = Math.round(Math.max(0, Math.min(1, dn)) * fall * 255);
+    field[i] = Math.round(Math.max(0, Math.min(1, dn[i])) * fall * 255);
   }
   return field;
 }
@@ -3764,12 +4404,30 @@ const takeFiles = async (e) => {
   e.target.value = "";
   window.__readErrs = [];
   const frozen = await freezeFiles(list);
+  window.__manualAngles = [];
   openCrop(frozen, (picked) => startPipeline(picked));
 };
 $("file").onchange = takeFiles;
 if ($("objType")) {
   try { const v = localStorage.getItem("l3d:type"); if (v) $("objType").value = v; } catch (e) { /* private mode */ }
-  $("objType").onchange = () => { try { localStorage.setItem("l3d:type", $("objType").value); } catch (e) { /* ignore */ } };
+  $("objType").onchange = () => { try { localStorage.setItem("l3d:type", $("objType").value); } catch (e) { /* ignore */ } if (window.__lastFiles && window.__lastFiles.length && !running) startPipeline(window.__lastFiles); };
+}
+if ($("buildMode")) {
+  $("buildMode").value = buildMode;
+  const syncSens = () => { if ($("sensRow")) $("sensRow").style.display = photoMode() ? "" : "none"; };
+  syncSens();
+  $("buildMode").onchange = () => {
+    buildMode = $("buildMode").value === "ai" ? "ai" : "photo";
+    try { localStorage.setItem("l3d:build", buildMode); } catch (e) { /* ignore */ }
+    syncSens();
+  };
+}
+if ($("cutSens")) {
+  $("cutSens").value = String(Math.round(cutSens * 100));
+  $("cutSens").oninput = () => {
+    cutSens = Math.min(1, Math.max(0, Number($("cutSens").value) / 100));
+    try { localStorage.setItem("l3d:sens", String(cutSens)); } catch (e) { /* ignore */ }
+  };
 }
 if ($("cam")) $("cam").onchange = takeFiles;
 if ($("camBtn")) $("camBtn").onclick = () => $("cam").click();
@@ -3785,23 +4443,77 @@ function renderUsedStrip(list) {
   box.appendChild(line);
   const row = document.createElement("div");
   row.className = "usedrow";
+  let anyAngle = false;
   list.forEach((it) => {
     const cell = document.createElement("figure");
     cell.className = "usedcell" + (it.used ? "" : " off");
     if (it.url) { const im = document.createElement("img"); im.src = it.url; im.alt = ""; cell.appendChild(im); }
     const cap = document.createElement("figcaption");
-    cap.textContent = it.used ? (lang === "ar" ? "مستخدمة" : "used") : (it.reason || (lang === "ar" ? "متشالة" : "dropped"));
+    cap.textContent = it.used
+      ? (it.angleDeg !== undefined && it.angleDeg !== null ? angleLabel(it.angleDeg) : (lang === "ar" ? "مستخدمة" : "used"))
+      : (it.reason || (lang === "ar" ? "متشالة" : "dropped"));
     cell.appendChild(cap);
+    if (it.used && it.idx !== undefined && used > 1) {
+      anyAngle = true;
+      const sel = document.createElement("select");
+      sel.setAttribute("aria-label", lang === "ar" ? "زاوية الصورة" : "photo angle");
+      sel.style.cssText = "width:100%;margin-top:4px;padding:6px 2px;border-radius:8px;border:1px solid #33406b;background:#141a2c;color:#e8ecf5;font:600 11px system-ui,sans-serif";
+      const auto = document.createElement("option");
+      auto.value = "";
+      auto.textContent = lang === "ar" ? "تلقائي" : "auto";
+      sel.appendChild(auto);
+      for (const L of ANGLE_LABELS) {
+        const o = document.createElement("option");
+        o.value = String(L[0]);
+        o.textContent = (lang === "ar" ? L[1] : L[2]) + " " + L[0] + "°";
+        sel.appendChild(o);
+      }
+      const cur = Array.isArray(window.__manualAngles) ? window.__manualAngles[it.idx] : null;
+      sel.value = cur === null || cur === undefined ? "" : String(cur);
+      sel.onchange = () => {
+        if (!Array.isArray(window.__manualAngles)) window.__manualAngles = [];
+        window.__manualAngles[it.idx] = sel.value === "" ? null : Number(sel.value);
+      };
+      cell.appendChild(sel);
+    }
     row.appendChild(cell);
   });
   box.appendChild(row);
+  if (anyAngle && window.__lastFiles && window.__lastFiles.length > 1) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn ghost";
+    btn.style.cssText = "margin-top:8px;width:100%";
+    btn.textContent = lang === "ar" ? "أعد البناء بالزوايا دي" : "Rebuild with these angles";
+    btn.onclick = () => { if (window.__lastFiles) startPipeline(window.__lastFiles); };
+    box.appendChild(btn);
+    const hint = document.createElement("p");
+    hint.className = "usedline";
+    hint.style.marginTop = "6px";
+    hint.textContent = lang === "ar"
+      ? "الزاوية تحت كل صورة تقدير تلقائي — لو صورة متسمية غلط، صححها واضغط إعادة البناء."
+      : "The angle under each photo is an automatic estimate — fix any wrong one and rebuild.";
+    box.appendChild(hint);
+  }
   box.hidden = false;
 }
-function startPipeline(picked) {
+async function startPipeline(picked) {
   const list = picked;
   if (!list.length) return;
+  if (list.length > 1) { const mb = document.getElementById("maskBtn"); if (mb) mb.hidden = true; }
   window.__lastFiles = list;
-  // one photo: the single-image pipeline, untouched. Three or four: the 360 hull.
+  if (list.length === 2 && (typeChoice() === "person" || typeChoice() === "auto")) {
+    // two photos of a person are front + back, not a 360 set with a fake top
+    try {
+      const first = await prepare(await maybeConvertHeic(list[0]));
+      const m0 = await cutMask(first.canvas, first.w, first.h);
+      const fig = classifyFigure({ m: cleanMask(m0, first.w, first.h, 1), w: first.w, h: first.h });
+      if (typeChoice() === "person" || fig !== "thing") {
+        run(list[0], list[1]);
+        return;
+      }
+    } catch (e) { /* fall through to the multi path */ }
+  }
   if (list.length > 1) {
     run360(list).catch((e) => {
       // never swap the result silently: say what the 360 pass hit, then fall back
@@ -3832,9 +4544,33 @@ $("shareBtn").onclick = async () => {
     try { await navigator.clipboard.writeText(location.href); $("shareBtn").textContent = "✓"; setTimeout(() => applyLang(), 1200); } catch { /* ignore */ }
   }
 };
-if ($("stlBtn")) {
-  $("stlBtn").onclick = () => downloadStl();
-  $("stlBtn").textContent = lang === "ar" ? "STL للطباعة" : "STL (print)";
+if ($("depthStrength")) {
+  let depthTimer = 0;
+  $("depthStrength").oninput = () => {
+    const mesh = window.__lastMesh;
+    if (!mesh || !viewer || !viewer.obj) return;
+    const want = Math.max(0.2, Math.min(2, Number($("depthStrength").value) / 100));
+    const applied = window.__depthApplied || 1;
+    if (Math.abs(want - applied) < 0.01) return;
+    scaleDepth(mesh, want / applied);
+    window.__depthApplied = want;
+    const geo = viewer.obj.geometry;
+    geo.attributes.position.needsUpdate = true;
+    geo.setAttribute("normal", new viewer.THREE.BufferAttribute(mesh.normals, 3));
+    geo.computeBoundingSphere();
+    // re-export GLB so the download matches what is on screen (debounced)
+    clearTimeout(depthTimer);
+    depthTimer = setTimeout(async () => {
+      try {
+        const tex = await textureBlob(window.__lastTex, MODES[quality].tex);
+        const glb = writeGlb(mesh, new Uint8Array(await tex.arrayBuffer()));
+        if (current && current.url) URL.revokeObjectURL(current.url);
+        const url = URL.createObjectURL(glb);
+        current = { url, blob: glb, stats: current ? current.stats : null };
+        $("dl").href = url;
+      } catch (e) { /* viewer already updated; download keeps previous */ }
+    }, 450);
+  };
 }
 $("rotBtn").onclick = () => {
   if (!viewer) return;
@@ -3853,6 +4589,7 @@ $("resetBtn").onclick = () => {
   viewer.camera.lookAt(0, 0, 0);
 };
 $("arBtn").onclick = () => startAr();
+if ($("stlBtn")) $("stlBtn").onclick = () => downloadStl();
 $("fsBtn").onclick = () => toggleFs();
 document.addEventListener("fullscreenchange", () => setFs(!!document.fullscreenElement));
 $("optBtn").onclick = () => {
@@ -3879,6 +4616,42 @@ BGS.forEach((c) => {
 applyMaterial();
 if (navigator.xr && navigator.xr.isSessionSupported) {
   navigator.xr.isSessionSupported("immersive-ar").then((ok) => { if (ok) $("arBtn").hidden = false; }).catch(() => {});
+}
+/* ---------- v113: try-it samples + manual mask editor ---------- */
+document.querySelectorAll("[data-sample]").forEach((b) => {
+  b.onclick = async () => {
+    if (running) return;
+    const s = SAMPLES.find((x) => x.key === b.dataset.sample);
+    if (!s) return;
+    try {
+      const f = await sampleFile(s.key);
+      window.__sample = s.key;
+      window.__maskEdits = null; // a fresh sample starts with a clean mask
+      window.__manualAngles = [];
+      const sel = document.getElementById("objType");
+      if (sel) sel.value = s.type;
+      startPipeline([f]); // drawn sample: build immediately, no crop step
+    } catch (e) { toast(I18N[lang].errGeneric); }
+  };
+});
+if ($("maskBtn")) {
+  $("maskBtn").onclick = () => {
+    const st = window.__maskState;
+    if (!st || running) return;
+    openMaskEditor({
+      canvas: st.canvas, mask: st.mask, w: st.w, h: st.h, lang,
+      edits: window.__maskEdits && window.__maskEdits.key === st.key ? window.__maskEdits.edits : null,
+      onApply: (edits) => {
+        window.__maskEdits = edits ? { key: st.key, w: st.w, h: st.h, edits } : null;
+        const c = countMaskEdits(edits);
+        window.__maskEditCount = c;
+        toast(lang === "ar"
+          ? (edits ? `اتحفظ تعديل القناع (${c.total} بكسل) — بعيد البناء` : "مفيش تعديلات — بعيد البناء بالقناع التلقائي")
+          : "Mask edits saved — rebuilding");
+        if (window.__lastFiles && window.__lastFiles.length) startPipeline(window.__lastFiles);
+      },
+    });
+  };
 }
 // A stale cached shell is the one bug the user cannot see past: a phone kept
 // build 43 for hours and every fix looked broken. Compare this copy's build with
@@ -3921,47 +4694,4 @@ if ("serviceWorker" in navigator) {
     reloading = true;
     window.location.reload();
   });
-}
-
-
-// The optional smart model: TripoSR on WebGPU. Imported only when the button is
-// pressed, so the fast on-device path never pays for it.
-{
-  const btn = document.getElementById("smartBtn");
-  const note = document.getElementById("smartNote");
-  const setNote = (html) => { if (note) { note.hidden = false; note.innerHTML = html; } };
-  if (btn) {
-    btn.addEventListener("click", async () => {
-      const inp = window.__smartInput;
-      if (!inp) { setNote("ارفع صورة «شخص» الأول."); return; }
-      btn.disabled = true;
-      setNote("بنحمّل الموديل أول مرة…");
-      try {
-        const BUILD = (import.meta.url.match(/[?&]v=([^&]+)/) || [])[1] || "0";
-        const T = await import("./triposr.js?v=" + BUILD);
-        const t0 = performance.now();
-        const mesh = await T.smartPerson(inp, inp.H, (st) => {
-          if (st.stage === "download") {
-            const mb = Math.round(st.mb || 0); const tot = Math.round(st.totalMb || 485);
-            setNote(`بنزّل الموديل ${mb} من ${tot} ميجا — التحميل مرة واحدة وبعدها محفوظ.`);
-          } else if (st.stage === "triplane") setNote("بنقرا الصورة…");
-          else if (st.stage === "surface") setNote(`بنبني السطح ${Math.round((st.frac || 0) * 100)}٪`);
-          else if (st.stage === "mesh") setNote("بنطلّع الشبكة…");
-        });
-        mesh.palette = personPhotoAtlas({ m: inp.mask, w: inp.w, h: inp.h, canvas: inp.canvas });
-        setModel(mesh, mesh.palette, {
-          tris: mesh.tris, bytes: mesh.tris * 36, ms: performance.now() - t0, mode: "TripoSR",
-        }, null);
-        window.__m360 = Object.assign({}, window.__m360, { method: "triposr", tris: mesh.tris });
-        setNote("خلص.");
-      } catch (e) {
-        const msg = String((e && e.message) || e);
-        setNote(msg === "no-webgpu"
-          ? "المتصفح ده مش بيدعم WebGPU، فالموديل الذكي مش هيشتغل عليه. جرّب كروم على الكمبيوتر، أو استخدم «واقعي» على الموبايل."
-          : "الموديل الذكي ما اشتغلش: " + msg);
-      } finally {
-        btn.disabled = false;
-      }
-    });
-  }
 }
