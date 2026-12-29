@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-1813';
+import { THEME, logoMarkup } from './theme.js?v=20261229-1816';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -615,6 +615,8 @@ function refreshVisuals() {
     o.model.rotation.x = alive ? 0 : -Math.PI / 2;
     o.model.position.y = alive ? o.basePos.y : 0.14;
     o.label.material.opacity = alive ? 1 : 0.4;
+    // a dead player's plate drops with the body instead of hanging in the air
+    o.label.position.y = alive ? 1.98 : 0.42;
   });
 }
 
