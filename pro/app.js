@@ -1724,8 +1724,42 @@ async function run(file) {
         // the hollow lathe is right for a vessel photographed from the side: a real
         // opening and inner walls. On a photo taken from above it revolves the
         // round outline into a squat pot, so that case keeps the straight cylinder.
+        // decide here whether the photo looks down into the object, because the
+        // builder below needs the answer before the uv block runs
+        const planLikely = (() => {
+          try {
+            const sq = Math.abs(Math.log(Math.max(1e-3, bh / bw)));
+            if (sq >= 0.35) return false;
+            let ax0 = d.width; let ax1 = -1; let ay0 = d.height; let ay1 = -1;
+            for (let yy = 0; yy < d.height; yy += 1) {
+              for (let xx = 0; xx < d.width; xx += 1) {
+                if (!mask[yy * d.width + xx]) continue;
+                if (xx < ax0) ax0 = xx; if (xx > ax1) ax1 = xx;
+                if (yy < ay0) ay0 = yy; if (yy > ay1) ay1 = yy;
+              }
+            }
+            if (ax1 <= ax0 || ay1 <= ay0) return false;
+            const pcv2 = document.createElement("canvas");
+            pcv2.width = d.width; pcv2.height = d.height;
+            pcv2.getContext("2d").drawImage(img.canvas, 0, 0, d.width, d.height);
+            const px2 = pcv2.getContext("2d").getImageData(0, 0, d.width, d.height).data;
+            const ccx = (ax0 + ax1) / 2; const ccy = (ay0 + ay1) / 2;
+            const rad2 = Math.min(ax1 - ax0 + 1, ay1 - ay0 + 1) / 2;
+            let cS2 = 0; let cN2 = 0; let rS2 = 0; let rN2 = 0;
+            for (let yy = ay0; yy <= ay1; yy += 2) {
+              for (let xx = ax0; xx <= ax1; xx += 2) {
+                if (!mask[yy * d.width + xx]) continue;
+                const dd = Math.hypot(xx - ccx, yy - ccy) / rad2;
+                const o = (yy * d.width + xx) * 4;
+                const lum = 0.2126 * px2[o] + 0.7152 * px2[o + 1] + 0.0722 * px2[o + 2];
+                if (dd < 0.35) { cS2 += lum; cN2 += 1; } else if (dd > 0.6 && dd < 0.95) { rS2 += lum; rN2 += 1; }
+              }
+            }
+            return cN2 && rN2 ? ((rS2 / rN2) - (cS2 / cN2)) > 12 : false;
+          } catch (e) { return false; }
+        })();
         let hollow = null;
-        if (!planView) {
+        if (!planLikely) {
           try { hollow = eng.hollowLathe(useMask.m, useMask.w, useMask.h, { segments: 96, flatEnds: true }); } catch (e) { hollow = null; }
         }
         const g = (hollow && hollow.mesh && hollow.mesh.indices.length > 300)
