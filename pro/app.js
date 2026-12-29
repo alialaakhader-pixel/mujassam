@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=178";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=178";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=178";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=178";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=178";
+import { buildMesh, depthMask } from "./mesh-core.js?v=179";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=179";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=179";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=179";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=179";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=178", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=179", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1082,6 +1082,8 @@ async function hollowCupLathe(mask, w, h, canvas, flatEnds) {
       // a photo taken from above says nothing about the height, so build the
       // shape a cup actually has: straight sides with a slight taper, not the
       // ball an ellipse profile gives. The wall follows the mask row by row.
+      const cupTpl = cupTemplate(x0, y0, bw, bh, canvas);
+      if (cupTpl) { window.__cupPlanWhy.tpl = "cup-template"; return cupTpl; }
       const dia = Math.max(bw, bh);
       const hh = Math.round(dia * 0.95);
       const synth = new Uint8Array(dia * hh);
@@ -1104,6 +1106,117 @@ async function hollowCupLathe(mask, w, h, canvas, flatEnds) {
     cc.getContext("2d").drawImage(mc2, x0, y0, bw, bh, 0, 0, bw, bh);
     return { mesh: hl.mesh, texCanvas: cc, plan, hollow: hl };
   } catch (e) { return null; }
+}
+
+// v179 cup template (plan view): a photo taken from above says nothing about
+// height, so the shape is built from a cup's own proportions — a straight,
+// slightly tapered wall and a flat lid that carries the photo (looking down
+// IS the photo's view). The wall takes one colour sampled from the photo's
+// rim, so the picture never smears around the sides the way a wrapped photo
+// does. Every pixel of the atlas is opaque: nothing can look cut open.
+function cupTemplate(px0, py0, bw, bh, canvas) {
+  const cc = document.createElement("canvas");
+  cc.width = bw; cc.height = bh;
+  const mc = document.createElement("canvas");
+  mc.width = canvas.width; mc.height = canvas.height;
+  mc.getContext("2d").drawImage(canvas, 0, 0, canvas.width, canvas.height);
+  cc.getContext("2d").drawImage(mc, px0, py0, bw, bh, 0, 0, bw, bh);
+  const cg = cc.getContext("2d", { willReadFrequently: true });
+  let dat;
+  try { dat = cg.getImageData(0, 0, bw, bh).data; } catch (e) { dat = null; }
+  // rim colour: the outer band of the crop is the cup's own wall
+  let rs = 0; let gs = 0; let bs = 0; let n = 0;
+  if (dat) {
+    const cx = bw / 2; const cy = bh / 2; const rr = Math.min(bw, bh) / 2;
+    for (let y = 0; y < bh; y += 2) {
+      for (let x = 0; x < bw; x += 2) {
+        const d = Math.hypot(x - cx, y - cy) / rr;
+        if (d < 0.78 || d > 1.01) continue;
+        const o = (y * bw + x) * 4;
+        if (dat[o + 3] < 200) continue;
+        rs += dat[o]; gs += dat[o + 1]; bs += dat[o + 2]; n += 1;
+      }
+    }
+  }
+  if (!n) { rs = 214; gs = 214; bs = 218; n = 1; }
+  const base = [Math.round(rs / n), Math.round(gs / n), Math.round(bs / n)];
+  const shade = (k) => `rgb(${Math.round(base[0] * k)},${Math.round(base[1] * k)},${Math.round(base[2] * k)})`;
+  // atlas: photo in the top-right square, a vertical wall gradient strip on the
+  // left, everything else filled with the rim colour so no uv can land on air
+  const AT = 1024;
+  const PH = 717; // photo square, uv [0.30,1] on both axes
+  const at = document.createElement("canvas");
+  at.width = AT; at.height = AT;
+  const ag = at.getContext("2d");
+  ag.fillStyle = shade(0.92);
+  ag.fillRect(0, 0, AT, AT);
+  ag.drawImage(cc, AT - PH, 0, PH, PH);
+  const grad = ag.createLinearGradient(0, 0, 0, AT);
+  grad.addColorStop(0, shade(1.06));
+  grad.addColorStop(0.55, shade(0.96));
+  grad.addColorStop(1, shade(0.80));
+  ag.fillStyle = grad;
+  ag.fillRect(8, 0, 80, AT);
+  const S = 96;
+  const hgt = 0.95; const rTop = 0.5; const rBot = 0.47;
+  const WALL = 16;
+  const ringsDef = [{ r: 0, y: -hgt / 2, kind: "flat" }, { r: rBot, y: -hgt / 2, kind: "flat" }];
+  for (let i = 1; i <= WALL; i += 1) {
+    const t = i / WALL;
+    ringsDef.push({ r: rBot + (rTop - rBot) * t, y: -hgt / 2 + hgt * t, kind: "wall", t });
+  }
+  ringsDef.push({ r: rTop, y: hgt / 2, kind: "lid" }, { r: 0, y: hgt / 2, kind: "lid" });
+  const pos = []; const uv = []; const idx = []; const rings = [];
+  const U0 = 0.30; const SPAN = 0.70;
+  for (const rd of ringsDef) {
+    const start = pos.length / 3;
+    const count = rd.r === 0 ? 1 : S + 1;
+    for (let j = 0; j < count; j += 1) {
+      const th = (j / S) * Math.PI * 2;
+      const x = Math.sin(th) * rd.r; const z = Math.cos(th) * rd.r;
+      pos.push(x, rd.y, z);
+      if (rd.kind === "lid") {
+        uv.push(U0 + SPAN * (0.5 + x / (2 * rTop)), U0 + SPAN * (0.5 + z / (2 * rTop)));
+      } else if (rd.kind === "wall") {
+        uv.push(0.048, 0.06 + 0.88 * rd.t);
+      } else {
+        uv.push(0.048, 0.02);
+      }
+    }
+    rings.push({ start, count });
+  }
+  const vert = (i, j) => rings[i].start + (rings[i].count === 1 ? 0 : j);
+  for (let i = 0; i < ringsDef.length - 1; i += 1) {
+    for (let j = 0; j < S; j += 1) {
+      const a = vert(i, j); const b = vert(i, j + 1); const c = vert(i + 1, j + 1); const d = vert(i + 1, j);
+      if (a !== b && b !== c) idx.push(a, b, c);
+      if (a !== c && c !== d) idx.push(a, c, d);
+    }
+  }
+  const positions = new Float32Array(pos);
+  const indices = new Uint32Array(idx);
+  // smooth normals: duplicated rings keep the lid edge and the base rim crisp
+  const normals = new Float32Array(positions.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3; const b = indices[i + 1] * 3; const c = indices[i + 2] * 3;
+    const ux = positions[b] - positions[a]; const uy = positions[b + 1] - positions[a + 1]; const uz = positions[b + 2] - positions[a + 2];
+    const vx = positions[c] - positions[a]; const vy = positions[c + 1] - positions[a + 1]; const vz = positions[c + 2] - positions[a + 2];
+    const nx = uy * vz - uz * vy; const ny = uz * vx - ux * vz; const nz = ux * vy - uy * vx;
+    normals[a] += nx; normals[a + 1] += ny; normals[a + 2] += nz;
+    normals[b] += nx; normals[b + 1] += ny; normals[b + 2] += nz;
+    normals[c] += nx; normals[c + 1] += ny; normals[c + 2] += nz;
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    normals[i] /= l; normals[i + 1] /= l; normals[i + 2] /= l;
+  }
+  if (!indices.length) return null;
+  return {
+    mesh: { positions, uvs: new Float32Array(uv), indices, normals, closed: true, template: "cup" },
+    texCanvas: at,
+    plan: true,
+    hollow: { openingRadius: +(rTop * 0.92).toFixed(3), outerTopRadius: rTop, wall: 0.04, innerFloorY: 0.02 },
+  };
 }
 
 // A carton is the one shape a photo already tells us completely: a rectangle
