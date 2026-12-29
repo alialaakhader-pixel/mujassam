@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=172";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=172";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=172";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=172";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=172";
+import { buildMesh, depthMask } from "./mesh-core.js?v=173";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=173";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=173";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=173";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=173";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=172", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=173", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1079,13 +1079,17 @@ async function hollowCupLathe(mask, w, h, canvas, flatEnds) {
     const looksDown = squareP < 0.35 && darkCenter > 12;
     window.__cupPlanWhy = { darkCenter: Math.round(darkCenter), squareP: Math.round(squareP * 100) / 100, fill: sfPlan ? Math.round(sfPlan.fill * 100) / 100 : null, sym: sfPlan ? Math.round(sfPlan.symmetry * 100) / 100 : null };
     if (looksDown || (bw > 8 && bh > 8 && bh / bw > 0.75 && bh / bw < 1.35 && sfPlan && sfPlan.fill > 0.68 && sfPlan.symmetry > 0.85)) {
+      // a photo taken from above says nothing about the height, so build the
+      // shape a cup actually has: straight sides with a slight taper, not the
+      // ball an ellipse profile gives. The wall follows the mask row by row.
       const dia = Math.max(bw, bh);
-      const hh = Math.round(dia * 0.8);
+      const hh = Math.round(dia * 0.95);
       const synth = new Uint8Array(dia * hh);
       for (let y = 0; y < hh; y += 1) {
+        const t = y / (hh - 1);
+        const rw = (dia / 2) * (1 - 0.14 * t);
         for (let x = 0; x < dia; x += 1) {
-          const dx = x - dia / 2; const dy = y - hh / 2;
-          if (Math.hypot(dx / (dia / 2), dy / (hh / 2)) <= 1) synth[y * dia + x] = 255;
+          if (Math.abs(x - dia / 2) <= rw) synth[y * dia + x] = 255;
         }
       }
       useMask = synth; uw = dia; uh = hh; plan = true;
