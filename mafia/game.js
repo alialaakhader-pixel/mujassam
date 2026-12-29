@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0120';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0120';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0120';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0120';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0120';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0120';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0120';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0120';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0127';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0127';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0127';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0127';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0127';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0127';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0127';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0127';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -509,7 +509,11 @@ function fpNameEl() {
   return el;
 }
 function enterFP(player, onPick, mode) {
-  if (!FP.scene) { onPick(null); return; }
+  if (!FP.scene) {
+    // لو الإيد لسه ماحمّلتش، منختارش لوحدنا — نعرض قائمة
+    askTarget('اختيار', 'اختار من القائمة.', p => p.id !== S.myId && p.alive && (FP.mode !== 'kill' || ROLES[p.role].team !== shooterTeam()), (t) => onPick(t));
+    return;
+  }
   FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0;
   FP.show = true;
   controls.enabled = false;
@@ -697,16 +701,20 @@ function addAsset(path) { ASSETS.push(path); }
 addAsset('./assets/decor-glb/dining_table.glb');
 addAsset('./assets/decor-glb/dining_chair_02.glb');
 addAsset('./assets/decor-glb/Chandelier_01.glb');
-addAsset('./assets/decor-glb/brass_candleholders.glb');
-addAsset('./assets/decor-glb/wine_bottles_01.glb');
-addAsset('./assets/decor-glb/wooden_bookshelf_worn.glb');
-addAsset('./assets/decor-glb/vintage_grandfather_clock_01.glb');
-addAsset('./assets/decor-glb/wine_barrel_01.glb');
-addAsset('./assets/decor-glb/wooden_crate_01.glb');
-addAsset('./assets/decor-glb/vintage_cabinet_01.glb');
-addAsset('./assets/decor-glb/hanging_picture_frame_01.glb');
-addAsset('./assets/decor-glb/hanging_picture_frame_02.glb');
-ROSTER.forEach(r => addAsset('./assets/chars-opt/' + r.slug + '.glb'));
+const CHAR_DEFERRED = ROSTER.slice(1).map(r => './assets/chars-opt/' + r.slug + '.glb');
+const DEFERRED = [
+  ...CHAR_DEFERRED,
+  './assets/decor-glb/brass_candleholders.glb',
+  './assets/decor-glb/wine_bottles_01.glb',
+  './assets/decor-glb/wooden_bookshelf_worn.glb',
+  './assets/decor-glb/vintage_grandfather_clock_01.glb',
+  './assets/decor-glb/wine_barrel_01.glb',
+  './assets/decor-glb/wooden_crate_01.glb',
+  './assets/decor-glb/vintage_cabinet_01.glb',
+  './assets/decor-glb/hanging_picture_frame_01.glb',
+  './assets/decor-glb/hanging_picture_frame_02.glb',
+];
+addAsset('./assets/chars-opt/' + ROSTER[0].slug + '.glb');
 addAsset('./assets/hand/scene.gltf');
 addAsset('./assets/judge/judge.glb');
 
@@ -717,6 +725,13 @@ function tick() {
   const p = Math.round((done / ASSETS.length) * 100);
   loadBar.style.width = p + '%';
   loadTxt.textContent = p + '٪';
+}
+
+function loadDeferred() {
+  return Promise.all(DEFERRED.map(p => new Promise(res => {
+    if (loaded[p]) return res();
+    loader.load(p, (g) => { loaded[p] = g.scene; res(); }, undefined, () => res());
+  })));
 }
 
 function loadAll() {
@@ -759,12 +774,15 @@ function cloneModel(path) {
 }
 
 function fitHeight(obj, h) {
-  const box = new THREE.Box3().setFromObject(obj);
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj, true);
   const size = new THREE.Vector3(); box.getSize(size);
-  const s = h / Math.max(0.001, size.y);
-  obj.scale.multiplyScalar(s);
-  const box2 = new THREE.Box3().setFromObject(obj);
-  return { bottom: box2.min.y, size: box2.getSize(new THREE.Vector3()) };
+  const cur = Math.max(0.0001, size.y);
+  if (Math.abs(cur - h) > 0.01) obj.scale.multiplyScalar(h / cur);
+  obj.updateMatrixWorld(true);
+  const box2 = new THREE.Box3().setFromObject(obj, true);
+  const size2 = box2.getSize(new THREE.Vector3());
+  return { bottom: box2.min.y, top: box2.max.y, size: size2, height: size2.y };
 }
 
 /* ============================== BUILD SCENE ============================== */
@@ -816,8 +834,10 @@ function buildTableAndSeats() {
   const judgeModel = cloneModel('./assets/judge/judge.glb');
   if (judgeModel) {
     const ji = fitHeight(judgeModel, 1.82);
+    console.log('JUDGE size', ji.size.x.toFixed(2), ji.size.y.toFixed(2), ji.size.z.toFixed(2), 'bottom', ji.bottom.toFixed(2));
     judgeModel.position.set(0, -ji.bottom, -(R + 2.05));
     judgeModel.rotation.y = 0;
+    JUDGE.topY = ji.size.y;
     judgeModel.traverse(o => {
       if (!o.isMesh && !o.isSkinnedMesh) return;
       o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
@@ -826,7 +846,7 @@ function buildTableAndSeats() {
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
     const tag = makeLabel('الحكم');
-    tag.position.set(0, 2.15, -(R + 2.05));
+    tag.position.set(0, (JUDGE.topY || 1.82) + 0.30, -(R + 2.05));
     tag.scale.multiplyScalar(1.5);
     charGroup.add(tag);
     JUDGE.tag = tag;
@@ -1062,7 +1082,7 @@ function aliveChip() {
 }
 
 /* ============================== GAME SETUP ============================== */
-const SETTINGS = { n: 16, mafia: 4 };
+const SETTINGS = { n: 16, mafia: 4, mafiaPick: 4 };
 function maxMafia(n) { return Math.max(2, Math.floor(n / 3)); }
 function rolePlan(n, mafiaWant) {
   const mafiaCount = Math.max(2, Math.min(maxMafia(n), mafiaWant || Math.round(n / 4)));
@@ -1212,6 +1232,7 @@ function eyesWakeFor(human) {
   } catch (e) { console.warn('eyes wake:', e.message); return Promise.resolve(); }
 }
 function eyesDay() {
+  if (JUDGE.on) return;                      // الحكم بيدير الليل والنهار ومش بيغمض عينه
   try { eyes().openDay(); } catch (e) { console.warn('eyes day:', e.message); }
 }
 
@@ -1225,7 +1246,7 @@ function startNight() {
   setNightMood(true);
   log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', '🌙');
   judgeSay('الليل وقع. كل واحد يغمض عينه… والمافيا تصحى.');
-  eyesClose();
+  if (!JUDGE.on) eyesClose();
   const steps = [];
   if (mafiaAlive().length) steps.push(mafiaStep);
   if (alivePlayers().some(p => p.role === 'doctor')) steps.push(doctorStep);
@@ -1687,9 +1708,11 @@ function loadJudgeRig() {
       try {
         const clips = ua.animations || [];
         if (JUDGE.obj && JUDGE.obj.parent) JUDGE.obj.parent.remove(JUDGE.obj);
-        fitHeight(rig, 1.82);
+        const ri = fitHeight(rig, 1.82);
+        console.log('JUDGE rig size', ri.size.x.toFixed(2), ri.size.y.toFixed(2), ri.size.z.toFixed(2));
         const sp = JUDGE.seatPos || new THREE.Vector3(0, 0, -4);
-        rig.position.set(0, sp.y - 0.02, sp.z);
+        rig.position.set(0, -ri.bottom, sp.z);
+        if (JUDGE.tag) JUDGE.tag.position.y = ri.size.y + 0.30;
         rig.rotation.y = 0;
         rig.traverse(o => {
           if (!o.isMesh && !o.isSkinnedMesh) return;
@@ -1768,13 +1791,31 @@ function judgePanel() {
       '<button id="jpNext" class="primary" style="width:100%;margin-top:8px;min-height:42px">التالي</button>';
     document.body.appendChild(el);
     el.querySelector('#jpNext').onclick = () => judgeAdvance();
+    const tg = document.createElement('button');
+    tg.id = 'jpToggle';
+    tg.textContent = '📋';
+    tg.style.cssText = 'position:fixed;right:6px;z-index:39;width:44px;height:44px;border-radius:12px;' +
+      'border:1px solid rgba(200,162,74,.55);background:rgba(14,13,11,.94);color:#f0e6d2;font-size:18px';
+    tg.onclick = () => { JUDGE.panelOpen = !JUDGE.panelOpen; judgeRender(); };
+    document.body.appendChild(tg);
+    JUDGE.toggle = tg;
   }
   return el;
 }
 function judgeRender() {
   const el = judgePanel();
-  if (!JUDGE.on) { el.style.display = 'none'; return; }
-  el.style.display = 'block';
+  if (!JUDGE.on) { el.style.display = 'none'; if (JUDGE.toggle) JUDGE.toggle.style.display = 'none'; return; }
+  if (JUDGE.toggle) {
+    JUDGE.toggle.style.display = 'block';
+    try { JUDGE.toggle.style.top = Math.round(document.querySelector('.topbar').getBoundingClientRect().bottom + 4) + 'px'; } catch (e) {}
+  }
+  el.style.display = JUDGE.panelOpen ? 'block' : 'none';
+  // اللوج يبقى سطر واحد في وضع الحكم
+  try {
+    const lg = $('log');
+    if (lg && JUDGE.on) { lg.style.maxHeight = '18vh'; lg.style.fontSize = '10px'; lg.style.width = 'min(150px,38vw)'; }
+  } catch (e) {}
+  if (!JUDGE.panelOpen) return;
   try {
     const tb = document.querySelector('.topbar');
     if (tb) el.style.top = Math.round(tb.getBoundingClientRect().bottom + 4) + 'px';
@@ -1807,14 +1848,15 @@ function drawMafiaRow() {
   if (!row) return;
   row.innerHTML = '';
   const top = maxMafia(SETTINGS.n);
-  if (SETTINGS.mafia > top) SETTINGS.mafia = top;
+  SETTINGS.mafia = Math.min(SETTINGS.mafiaPick, top);
   for (let m = 2; m <= top; m++) {
     const b = document.createElement('button');
-    b.textContent = m;
+    b.textContent = m + ' مافيا';
     b.style.minWidth = '44px';
     b.className = m === SETTINGS.mafia ? 'primary' : 'ghost';
     b.onclick = () => {
-      SETTINGS.mafia = m;
+      SETTINGS.mafiaPick = m;
+      SETTINGS.mafia = Math.min(m, maxMafia(SETTINGS.n));
       row.querySelectorAll('button').forEach((x, k) => x.className = (2 + k === m) ? 'primary' : 'ghost');
       deckSummary();
     };
@@ -1900,7 +1942,7 @@ function wireUI() {
     b.className = n === SETTINGS.n ? 'primary' : 'ghost';
     b.onclick = () => {
       SETTINGS.n = n;
-      SETTINGS.mafia = Math.min(SETTINGS.mafia, maxMafia(n));
+      SETTINGS.mafia = Math.min(SETTINGS.mafiaPick, maxMafia(n));
       if (SETTINGS.titleHook) SETTINGS.titleHook();
       row.querySelectorAll('button').forEach((x, k) => x.className = (8 + k === n) ? 'primary' : 'ghost');
       drawMafiaRow(); deckSummary();
@@ -2236,5 +2278,13 @@ function animate() {
   }, 2500);
   $('loader').style.opacity = '0';
   setTimeout(() => $('loader').style.display = 'none', 600);
-  loadJudgeRig();
+  // الديكور والحكم والمجسمات التقيلة بعد أول رسم — اللعبة بقت قابلة للعب
+  setTimeout(() => {
+    loadDeferred().then(() => {
+      try { buildProps(); } catch (e) {}
+      // الشخصيات الباقية وصلت: نبني الكراسي من أول وجديد قبل ما اللعبة تبدأ
+      try { if (!S.players.length) { builtN = 0; buildTableAndSeats(); } } catch (e) {}
+    });
+    loadJudgeRig();
+  }, 900);
 })();

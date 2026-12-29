@@ -87,6 +87,21 @@ let audioCtx = null;
 
 const $ = (id) => document.getElementById(id);
 
+// PeerJS بيتحمّل وقت الحاجة بس (مش مع أول تحميل للعبة)
+let peerLoading = null;
+function ensurePeer() {
+  if (window.Peer) return Promise.resolve();
+  if (peerLoading) return peerLoading;
+  peerLoading = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = './lib/peerjs.min.js';
+    sc.onload = () => res();
+    sc.onerror = () => rej(new Error('peerjs load failed'));
+    document.head.appendChild(sc);
+  });
+  return peerLoading;
+}
+
 function screen(id, on = true) { $(id).classList.toggle('on', on); }
 
 function logEvent(t, extra = {}) { try { console.log('[online]', t, extra); } catch (e) {} }
@@ -194,7 +209,8 @@ function wireVoice() {
 }
 
 /* ---------- host ---------- */
-function hostRoom(name) {
+async function hostRoom(name) {
+  await ensurePeer();
   myName = name;
   isHost = true;
   roomCode = makeCode();
@@ -247,7 +263,8 @@ function startGame() {
 }
 
 /* ---------- guest ---------- */
-function joinRoom(code, name) {
+async function joinRoom(code, name) {
+  await ensurePeer();
   myName = name;
   try { localStorage.setItem('el6room', JSON.stringify({ code: code.toUpperCase().trim(), name })); } catch (e) {}
   isHost = false;
