@@ -696,7 +696,7 @@ function personFromBase(base, m) {
   {
     const shY = 0.80 * H;
     const shX = Math.max(0.09 * H, (m.shoulderW || 0.3) * 0.42);
-    const ang = 0.42; // radians toward the body
+    const ang = 0.26; // radians toward the body: any further and the hands sit inside the skirt
     for (let i = 0; i < n; i += 1) {
       const x = P[i * 3]; const y = P[i * 3 + 1];
       if (Math.abs(x) < shX * 0.92 || y > shY + 0.02 * H) continue;
