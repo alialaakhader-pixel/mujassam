@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0113';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0113';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0113';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0113';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0113';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0113';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0113';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0113';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0120';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0120';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0120';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0120';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0120';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0120';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0120';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0120';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1070,7 +1070,6 @@ function rolePlan(n, mafiaWant) {
   roles.push('leader');
   if (mafiaCount >= 3) roles.push('silencer');
   for (let i = roles.length; i < mafiaCount; i++) roles.push('mafia');
-  if (mafiaCount >= 4 && n >= 14) roles.push('mafia');
   roles.push('doctor', 'detective');
   if (n >= 9) roles.push('sniper');
   if (n >= 10) roles.push('mayor');
@@ -1626,7 +1625,8 @@ function endGame(team) {
     });
   } catch (e) {}
   const card = $('modalCard');
-  const iWin = ROLES[me().role].team === team;
+  const meP = me();
+  const iWin = !!(meP && ROLES[meP.role] && ROLES[meP.role].team === team);
   try { SFX.stopMusic(); (iWin ? SFX.win : SFX.lose)(); } catch (e) {}
   const mafiaNames = S.players.filter(p => ROLES[p.role].team === 'mafia').map(p => `${p.name} (${ROLES[p.role].name})`).join(' · ');
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
@@ -1797,7 +1797,7 @@ function judgeAdvance() {
 }
 function judgeCamera() {
   const R = (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : 1.9;
-  cameraTo([1.75, 2.85, -(R + 2.35)], [0, 0.95, 0], 1200);
+  cameraTo([0.9, 2.35, R + 1.4], [0, 1.25, -(R + 1.9)], 1200);
 }
 
 /* ============================== BOOT ============================== */
@@ -1859,7 +1859,6 @@ function refreshPickAvail() {
   if (!grid) return;
   const taken = takenSlugs();
   grid.querySelectorAll('.pick').forEach(d => { if (taken.has(d.dataset.slug)) d.remove(); });
-  if (!grid.querySelector('.pick.sel')) grid.querySelector('.pick')?.classList.add('sel');
 }
 
 function buildCast(chosenIdx) {
@@ -1902,6 +1901,7 @@ function wireUI() {
     b.onclick = () => {
       SETTINGS.n = n;
       SETTINGS.mafia = Math.min(SETTINGS.mafia, maxMafia(n));
+      if (SETTINGS.titleHook) SETTINGS.titleHook();
       row.querySelectorAll('button').forEach((x, k) => x.className = (8 + k === n) ? 'primary' : 'ghost');
       drawMafiaRow(); deckSummary();
     };
@@ -1914,6 +1914,14 @@ function wireUI() {
     buildPickGrid();
     showScreen('pickScreen');
   };
+  const titleEl = document.querySelector('#startScreen h1');
+  const subEl = document.querySelector('#startScreen .muted');
+  const setTitle = () => {
+    if (titleEl) titleEl.textContent = 'مافيا المجلس';
+    if (subEl) subEl.textContent = `غرفة المجلس — ${SETTINGS.n} لاعب — ليل ونهار — حلفان وتصويت`;
+  };
+  SETTINGS.titleHook = setTitle;
+  setTitle();
   const jb = $('btnJudge');
   if (jb) {
     jb.className = JUDGE.on ? 'primary' : 'ghost';
@@ -1978,6 +1986,7 @@ if (window.visualViewport) visualViewport.addEventListener('resize', syncSize);
 
 window.__endGame = (t) => endGame(t || 'mafia');
 window.__judgeSay = (t) => judgeSay(t || 'الليل وقع… والمافيا تصحى.');
+window.__judgeCam = () => judgeCamera();
 window.__judgeDemo = () => {
   if (!S.players.length) {
     S.myId = 0;
