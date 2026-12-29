@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2137';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2158';
 import { createHandAnimator } from './lib/hand-anim.js';
 import { openOnlineEntry } from './lib/online.js';
 import { createMafiaAudio } from './lib/mafia-audio.js';
@@ -292,79 +292,51 @@ function normalizeBoneNames(root) {
   return n;
 }
 
-function setupHand() {
-  const src = loaded['./assets/hand/scene.gltf'];
-  if (!src) { console.warn('hand: model not loaded'); return; }
-  scene.add(camera);
-  const hold = new THREE.Group();   // sits in the scene root and copies the camera each frame
-  scene.add(hold);
-  const group = new THREE.Group();
-  hold.add(group);
-  const arm = src;
-  if (arm.parent) arm.parent.remove(arm);
-  const renamed = normalizeBoneNames(arm);
+async function setupHand() {
+  let src;
+  try { src = (await new GLTFLoader().loadAsync('./assets/hand/scene.gltf')).scene; }
+  catch (e) { console.warn('hand: load failed', e.message); return; }
 
-  // keep only the right arm: the two skinned meshes sit either side of x=0 in bind pose
-  const meshes = [];
-  let handBone = null, shoulderBone = null;
-  arm.traverse((o) => {
-    if (o.isBone || o.isObject3D) {
-      if (/^Hand\.R/.test(o.name)) handBone = o;
-      if (/^Shoulder\.R/.test(o.name)) shoulderBone = o;
-    }
-    if (o.isMesh) {
-      o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
-      o.geometry.computeBoundingBox();
-      const cx = (o.geometry.boundingBox.min.x + o.geometry.boundingBox.max.x) / 2;
-      if (o.material) {
-        o.material = o.material.clone();
-        o.material.envMapIntensity = 0.75;
-        o.material.side = THREE.DoubleSide;
-      }
-      meshes.push(o.name + (o.isSkinnedMesh ? '(skinned)' : '') + '@x' + cx.toFixed(2));
-    }
+  // The arm is a skinned mesh whose vertices follow its bones in world space, so moving a
+  // parent does not move it. Render it in its own scene with a fixed camera (classic FPS
+  // view-model pass) and draw that on top of the room.
+  const handScene = new THREE.Scene();
+  handScene.add(new THREE.HemisphereLight(0xfff0dd, 0x2a2028, 1.6));
+  const key = new THREE.DirectionalLight(0xffe8c8, 1.5); key.position.set(1.2, 2.0, 1.4); handScene.add(key);
+  const rim = new THREE.DirectionalLight(0xbfd4ff, 0.8); rim.position.set(-1.5, 1.0, -1.0); handScene.add(rim);
+
+  src.traverse((o) => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
+    if (o.material) { o.material = o.material.clone(); o.material.envMapIntensity = 0.9; }
   });
+  handScene.add(src);
 
-  group.visible = false;
-  FP.group = group; FP.hold = hold; FP.arm = arm;
-
-  // --- place the arm in view using its own skeleton (arm is still detached, so world == arm space) ---
-  // geometry bounds are meaningless for a skinned mesh: aim the shoulder->hand axis
-  // down the camera's forward axis, then slide the group so the hand lands on target.
-  arm.updateMatrixWorld(true);
+  const handCam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 20);
+  let handBone = null, shoulderBone = null;
+  src.traverse((o) => {
+    if (!o.isBone) return;
+    if (/^Hand\.?R/.test(o.name)) handBone = o;
+    if (/^Shoulder\.?R/.test(o.name)) shoulderBone = o;
+  });
+  src.updateMatrixWorld(true);
   const hp = new THREE.Vector3(), sp = new THREE.Vector3();
-  let armLen = 0;
-  if (handBone && shoulderBone) {
-    handBone.getWorldPosition(hp);
-    shoulderBone.getWorldPosition(sp);
-    armLen = hp.distanceTo(sp);
-  }
-  const wantLen = 0.70;
-  const k = armLen > 0.0001 ? wantLen / armLen : 1;
-  const dirArm = hp.clone().sub(sp).normalize();
-  const wantDir = new THREE.Vector3(0.12, 0.02, -1).normalize();
-  const q = new THREE.Quaternion().setFromUnitVectors(dirArm, wantDir);
-  arm.quaternion.copy(q);   // on the arm, not the group: animate() owns the group's aim rotation
-  group.scale.setScalar(k);
-  const target = new THREE.Vector3(0.26, -0.24, -0.60);
-  const handLocal = hp.clone().multiplyScalar(k).applyQuaternion(q);
-  group.position.copy(target).sub(handLocal);
-  group.position.x += 0.30;   // empirical framing: park the arm bottom-right
-  group.position.y -= 0.04;
-  group.add(arm);
-
-  camera.updateMatrixWorld(true);
-  arm.updateMatrixWorld(true);
   if (handBone) handBone.getWorldPosition(hp);
-  const finalLocal = camera.worldToLocal(hp.clone());
-  console.log('HAND armLen ' + armLen.toFixed(3) + ' k ' + k.toFixed(4) + ' renamed ' + renamed +
-    ' meshes ' + meshes.join('|') +
-    ' handAt ' + [finalLocal.x, finalLocal.y, finalLocal.z].map(n => +n.toFixed(2)).join(',') +
-    ' camPos ' + [camera.position.x, camera.position.y, camera.position.z].map(n => +n.toFixed(2)).join(','));
-
-  if (new URLSearchParams(location.search).get('nohand') === '1') arm.visible = false;
-  try { FP.anim = createHandAnimator(THREE, arm, { side: 'R' }); FP.anim.lower(); console.log('HAND animator ok'); }
-  catch (e) { console.warn('hand animator:', e.message); }
+  if (shoulderBone) shoulderBone.getWorldPosition(sp);
+  // exactly the framing that worked in handdiag.html: stand off the hand bone and look at it
+  handCam.position.copy(hp).add(new THREE.Vector3(0.34, 0.40, 1.62));
+  handCam.lookAt(hp.clone().add(new THREE.Vector3(-0.34, 0.22, 0)));
+  console.log('HAND handPos ' + [hp.x, hp.y, hp.z].map(n => +n.toFixed(2)).join(',') +
+    ' camPos ' + [handCam.position.x, handCam.position.y, handCam.position.z].map(n => +n.toFixed(2)).join(','));
+  FP.scene = handScene; FP.cam = handCam; FP.arm = src;
+  if (new URLSearchParams(location.search).get('noanim') !== '1') {
+    try {
+      FP.anim = createHandAnimator(THREE, src, { side: 'R', aimRoot: src });
+      FP.anim.lower();
+      console.log('HAND ready');
+    } catch (e) { console.warn('hand animator:', e.message); }
+  } else { console.log('HAND animator skipped'); }
+  FP.show = false;
 }
 function fpHeadPos(p) {
   const o = charObjs[p.id];
@@ -383,6 +355,7 @@ function enterFP(player, onPick, mode) {
   camera.rotation.order = 'YXZ';
   camera.rotation.set(FP.pitch, FP.yaw, 0);
   FP.group.visible = true;
+  camera.fov = 70; camera.updateProjectionMatrix();
   if (FP.anim) FP.anim.point();
   hint(mode === 'avenger' ? 'بص على اللي هتاخده معاك ودوس' : 'بص على ضحيتك ودوس عليه');
 }
@@ -410,6 +383,7 @@ function fpConfirm() {
   setTimeout(() => {
     FP.group.visible = false;
     FP.active = false;
+    camera.fov = 42; camera.updateProjectionMatrix();
     controls.enabled = true;
     camera.rotation.order = 'XYZ';
     const cb = FP.onPick; FP.onPick = null;
@@ -1424,15 +1398,15 @@ function animate() {
   requestAnimationFrame(animate);
   if (FP.active) {
     camera.rotation.set(FP.pitch, FP.yaw, 0);
+    if (FP.handRig) {
+      camera.updateMatrixWorld();
+      FP.handRig.position.set(0.22, -0.28, -0.55).applyQuaternion(camera.quaternion).add(camera.position);
+      FP.handRig.quaternion.copy(camera.quaternion);
+    }
     if (FP.hold) { FP.hold.position.copy(camera.position); FP.hold.quaternion.copy(camera.quaternion); }
     const hit = fpAimTarget();
     FP.target = hit;
-    if (hit && FP.group) {
-      const d = hit.head.clone().sub(camera.position);
-      const yaw = Math.max(-0.5, Math.min(0.5, Math.atan2(-d.x, -d.z)));
-      const pitch = Math.max(-0.35, Math.min(0.35, Math.atan2(d.y - 1.3, Math.hypot(d.x, d.z))));
-      FP.group.rotation.set(pitch * 0.6, yaw * 0.6, 0);
-    }
+    if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(hit.head); }
     if (FP.anim) FP.anim.update(1 / 60);
   } else {
     controls.update();
@@ -1446,6 +1420,18 @@ function animate() {
   });
   redRim.intensity = 8 + Math.sin(t * 0.9) * 1.6;
   renderer.render(scene, camera);
+  if (FP.scene && FP.show) {
+    renderer.autoClear = false;
+    if (new URLSearchParams(location.search).get('magenta') === '1') {
+      const oc = renderer.getClearColor(new THREE.Color()); const oa = renderer.getClearAlpha();
+      renderer.setClearColor(0xff00ff, 1); renderer.clear(true, true, true);
+      renderer.setClearColor(oc, oa);
+    } else { renderer.clearDepth(); }
+    FP.cam.aspect = camera.aspect; FP.cam.updateProjectionMatrix();
+    renderer.render(FP.scene, FP.cam);
+    renderer.autoClear = true;
+    if (!FP.logged) { FP.logged = true; console.log('HAND overlay draw calls ' + renderer.info.render.calls); }
+  }
 }
 
 (async function boot() {
@@ -1459,14 +1445,19 @@ function animate() {
   await loadAll();
   // single build, after every model is in memory
   buildTableAndSeats();
-  setupHand();
+  await setupHand();
 
   if (new URLSearchParams(location.search).get('fp') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
     document.getElementById('startScreen').classList.remove('on');
     document.querySelector('.hud').style.display = 'none';
-    if (FP.group) {
-      FP.group.visible = true;
+    if (FP.scene) {
+      FP.show = true;
+      if (FP.anim) FP.anim.point();
+      camera.position.set(0, 1.62, 3.4);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.set(-0.12, 0, 0);
+      FP.active = true; FP.yaw = 0; FP.pitch = -0.12;
       camera.position.set(0, 1.62, 3.4);
       camera.rotation.order = 'YXZ';
       camera.rotation.set(-0.12, 0, 0);
