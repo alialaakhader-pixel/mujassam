@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=181";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=181";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=181";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=181";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=181";
+import { buildMesh, depthMask } from "./mesh-core.js?v=182";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=182";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=182";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=182";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=182";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=181", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=182", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1082,7 +1082,7 @@ async function hollowCupLathe(mask, w, h, canvas, flatEnds) {
       // a photo taken from above says nothing about the height, so build the
       // shape a cup actually has: straight sides with a slight taper, not the
       // ball an ellipse profile gives. The wall follows the mask row by row.
-      const cupTpl = cupTemplate(x0, y0, bw, bh, canvas);
+      const cupTpl = cupTemplate(x0, y0, bw, bh, canvas, mask, w, h);
       if (cupTpl) { window.__cupPlanWhy.tpl = "cup-template"; return cupTpl; }
       const dia = Math.max(bw, bh);
       const hh = Math.round(dia * 0.95);
@@ -1114,7 +1114,29 @@ async function hollowCupLathe(mask, w, h, canvas, flatEnds) {
 // IS the photo's view). The wall takes one colour sampled from the photo's
 // rim, so the picture never smears around the sides the way a wrapped photo
 // does. Every pixel of the atlas is opaque: nothing can look cut open.
-function cupTemplate(px0, py0, bw, bh, canvas) {
+function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
+  // the mask box is loose (it keeps table and shadow), so the cup is taken as
+  // the disc with the mask's own area, centred on the mask's own centroid:
+  // radius = sqrt(area/pi). That crops to the cup, not to the box.
+  if (mask && mw) {
+    let ax = 0; let ay = 0; let an = 0;
+    for (let y = 0; y < mh; y += 1) {
+      for (let x = 0; x < mw; x += 1) {
+        if (!mask[y * mw + x]) continue;
+        ax += x; ay += y; an += 1;
+      }
+    }
+    if (an > 100) {
+      const cx = ax / an; const cy = ay / an;
+      const r = Math.sqrt(an / Math.PI);
+      const side = Math.round(r * 2);
+      if (side > 12) {
+        const nx = Math.round(cx - side / 2); const ny = Math.round(cy - side / 2);
+        px0 = nx; py0 = ny; bw = side; bh = side;
+        window.__cupCrop = { cx: Math.round(cx), cy: Math.round(cy), r: Math.round(r), side };
+      }
+    }
+  }
   const cc = document.createElement("canvas");
   cc.width = bw; cc.height = bh;
   const mc = document.createElement("canvas");
@@ -1131,7 +1153,7 @@ function cupTemplate(px0, py0, bw, bh, canvas) {
     for (let y = 0; y < bh; y += 2) {
       for (let x = 0; x < bw; x += 2) {
         const d = Math.hypot(x - cx, y - cy) / rr;
-        if (d < 0.45 || d > 0.78) continue;
+        if (d < 0.62 || d > 0.94) continue;
         const o = (y * bw + x) * 4;
         if (dat[o + 3] < 200) continue;
         rs += dat[o]; gs += dat[o + 1]; bs += dat[o + 2]; n += 1;
