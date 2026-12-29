@@ -1,0 +1,329 @@
+// online.js — غرفة بكود + توزيع أدوار + صوت بالدور (PeerJS/WebRTC، STUN عام، بدون حساب)
+// الاستخدام: import { initOnline } from './lib/online.js'; initOnline();
+
+const ROLES = {
+  leader:    { name: 'زعيم المافيا', team: 'mafia', art: 'leader' },
+  mafia:     { name: 'فرد مافيا',    team: 'mafia', art: 'mafia' },
+  silencer:  { name: 'مسكّت المافيا', team: 'mafia', art: 'silencer' },
+  citizen:   { name: 'مواطن صالح',   team: 'good',  art: 'citizen' },
+  doctor:    { name: 'الطبيب',       team: 'good',  art: 'doctor' },
+  detective: { name: 'المحقق',       team: 'good',  art: 'detective' },
+  sniper:    { name: 'القناص',       team: 'good',  art: 'sniper' },
+  mayor:     { name: 'العمدة',       team: 'good',  art: 'mayor' },
+  avenger:   { name: 'الولد الصالح المنتقم', team: 'good', art: 'avenger' },
+};
+
+const DESCS = {
+  leader: 'تقود الفريق، وقرارك نهائي في اختيار ضحية الليل لو اختلفتوا.',
+  mafia: 'تعرف بقية المافيا وتشاركهم الاختيار والتضليل في النهار.',
+  silencer: 'تختار لاعب يمنع من الكلام والدفاع في النهار اللي بعده.',
+  citizen: 'مفيش قدرة ليلية. سلاحك التحليل والتصويت.',
+  doctor: 'تحمي لاعب كل ليلة من اغتيال المافيا. مش تحمي نفسك ليلتين ورا بعض.',
+  detective: 'تفحص لاعب في الليل وتعرف هل هو مافيا ولا صالح.',
+  sniper: 'طلقة واحدة في اللعبة كلها. تستخدمها لما الحكم يوقظك.',
+  mayor: 'صوتك يكسر التعادل في التصويت.',
+  avenger: 'لو خرجت من اللعبة، تختار لاعب يخرج معاك فورًا.',
+};
+
+// عدد المافيا والصالحين حسب عدد اللاعبين (٨ لـ٢٠)
+function buildDeck(n) {
+  const deck = [];
+  const mafiaCount = Math.max(2, Math.round(n / 4));
+  deck.push('leader');
+  for (let i = 1; i < mafiaCount; i++) deck.push('mafia');
+  if (n >= 10) deck.push('silencer');
+  deck.push('doctor', 'detective');
+  if (n >= 11) deck.push('sniper');
+  if (n >= 9) deck.push('mayor');
+  if (n >= 12) deck.push('avenger');
+  while (deck.length < n) deck.push('citizen');
+  return deck.slice(0, n);
+}
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+const CSS = `
+.ol-screen{position:fixed;inset:0;display:none;z-index:60;background:radial-gradient(120% 90% at 50% 0%,#1b1012 0%,#0b0a0c 60%,#07070a 100%);color:#efe6d4;font-family:Cairo,system-ui,sans-serif;overflow:auto;padding:18px}
+.ol-screen.on{display:block}
+.ol-wrap{max-width:520px;margin:0 auto}
+.ol-logo{text-align:center;font-weight:800;letter-spacing:.18em;color:#d4af37;font-size:20px;margin:10px 0 18px}
+.ol-card{background:rgba(22,18,20,.92);border:1px solid rgba(212,175,55,.35);border-radius:18px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.ol-h{font-size:19px;font-weight:700;margin:0 0 6px}
+.ol-p{color:#b9ad99;font-size:14px;line-height:1.8;margin:0 0 14px}
+.ol-input{width:100%;box-sizing:border-box;background:#0f0d10;border:1px solid rgba(212,175,55,.3);border-radius:12px;color:#efe6d4;padding:14px;font-size:17px;text-align:center;font-family:inherit;margin-bottom:10px}
+.ol-input::placeholder{color:#6d6459}
+.ol-btn{display:block;width:100%;box-sizing:border-box;border:0;border-radius:12px;padding:15px;font-size:17px;font-weight:700;font-family:inherit;cursor:pointer;margin-top:8px}
+.ol-btn.p{background:linear-gradient(180deg,#a8202a,#6d1119);color:#fff8ec;box-shadow:0 10px 26px rgba(140,20,30,.35)}
+.ol-btn.g{background:transparent;color:#d9cdb4;border:1px solid rgba(212,175,55,.35)}
+.ol-btn:disabled{opacity:.45}
+.ol-code{font-size:44px;font-weight:800;letter-spacing:.22em;text-align:center;color:#f0d98a;margin:6px 0 4px;direction:ltr}
+.ol-list{margin:12px 0 0;padding:0;list-style:none}
+.ol-list li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);margin-bottom:8px;font-size:15px}
+.ol-dot{width:8px;height:8px;border-radius:50%;background:#3fbf6a;box-shadow:0 0 8px #3fbf6a}
+.ol-me{margin-inline-start:auto;color:#d4af37;font-size:12px}
+.ol-state{margin-inline-start:auto;font-size:12px;color:#8a8073;border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:2px 10px}
+.ol-state.ok{color:#0f1a12;background:#57c777;border-color:#57c777}
+.ol-art{width:100%;border-radius:16px;display:block;border:1px solid rgba(212,175,55,.35)}
+.ol-role{font-size:28px;font-weight:800;text-align:center;margin:14px 0 2px;color:#f3e3b8}
+.ol-team{text-align:center;font-size:13px;letter-spacing:.1em;margin-bottom:10px}
+.ol-team.mafia{color:#e2535f}.ol-team.good{color:#6fb0e8}
+.ol-warn{color:#e2a35f;font-size:12px;text-align:center;margin-top:10px;line-height:1.7}
+`;
+
+let inited = false;
+let peer = null;
+let conns = new Map();      // host side: peerId -> DataConnection
+let hostConn = null;        // guest side
+let isHost = false;
+let myName = '';
+let myId = '';
+let roomCode = '';
+let roster = [];            // [{id,name,host}]
+let myRole = null;
+let myReady = false;
+let audioCtx = null;
+
+const $ = (id) => document.getElementById(id);
+
+function screen(id, on = true) { $(id).classList.toggle('on', on); }
+
+function logEvent(t, extra = {}) { try { console.log('[online]', t, extra); } catch (e) {} }
+
+/* ---------- host ---------- */
+function hostRoom(name) {
+  myName = name;
+  isHost = true;
+  roomCode = makeCode();
+  myId = 'host';
+  roster = [{ id: 'host', name, host: true, ready: true }];
+  peer = new window.Peer('el6-mafia-' + roomCode, { debug: 1 });
+  peer.on('open', () => { logEvent('host-open', { roomCode }); showLobby(); });
+  peer.on('error', (e) => { logEvent('host-error', { type: e.type }); if (e.type === 'unavailable-id') { roomCode = makeCode(); hostRoom(name); } else olError('مشكلة في الاتصال: ' + e.type); });
+  peer.on('connection', (c) => {
+    conns.set(c.peer, c);
+    c.on('data', (d) => hostOnData(c, d));
+    c.on('close', () => { conns.delete(c.peer); roster = roster.filter(p => p.id !== c.peer); broadcastRoster(); showLobby(); });
+  });
+}
+
+function hostOnData(c, d) {
+  if (d.t === 'hello') {
+    if (!roster.some(p => p.id === c.peer)) roster.push({ id: c.peer, name: String(d.name || 'لاعب').slice(0, 18), ready: false });
+    broadcastRoster();
+    showLobby();
+  }
+  if (d.t === 'ready') {
+    const p = roster.find(x => x.id === c.peer);
+    if (p) { p.ready = !!d.ready; broadcastRoster(); showLobby(); }
+  }
+  if (d.t === 'chat') broadcastAll({ t: 'chat', from: d.from, text: String(d.text).slice(0, 200) });
+}
+
+function broadcastRoster() {
+  const msg = { t: 'roster', players: roster.map(p => ({ id: p.id, name: p.name, ready: !!p.ready, host: !!p.host })) };
+  conns.forEach(c => { try { c.send(msg); } catch (e) {} });
+}
+
+function broadcastAll(msg) {
+  conns.forEach(c => { try { c.send(msg); } catch (e) {} });
+}
+
+function startGame() {
+  if (roster.length < 5) { olError('محتاج ٥ لاعبين على الأقل'); return; }
+  const deck = shuffle(buildDeck(roster.length));
+  roster.forEach((p, i) => {
+    const role = deck[i];
+    if (p.id === 'host') { myRole = role; }
+    else { const c = conns.get(p.id); if (c) c.send({ t: 'role', role }); }
+  });
+  const order = roster.map(p => p.name);
+  broadcastAll({ t: 'started', order, count: roster.length });
+  showRoleCard(myRole, true);
+}
+
+/* ---------- guest ---------- */
+function joinRoom(code, name) {
+  myName = name;
+  try { localStorage.setItem('el6room', JSON.stringify({ code: code.toUpperCase().trim(), name })); } catch (e) {}
+  isHost = false;
+  roomCode = code.toUpperCase().trim();
+  peer = new window.Peer(undefined, { debug: 1 });
+  peer.on('open', (id) => {
+    myId = id;
+    hostConn = peer.connect('el6-mafia-' + roomCode, { reliable: true });
+    hostConn.on('open', () => hostConn.send({ t: 'hello', name }));
+    hostConn.on('data', guestOnData);
+    hostConn.on('close', () => olError('الاتصال بالغرفة اتقطع'));
+    showLobby();
+  });
+  peer.on('error', (e) => {
+    logEvent('guest-error', { type: e.type });
+    if (e.type === 'peer-unavailable') olError('مفيش غرفة بالكود ده');
+    else olError('مشكلة في الاتصال: ' + e.type);
+  });
+}
+
+function guestOnData(d) {
+  if (d.t === 'roster') { roster = d.players; showLobby(); }
+  if (d.t === 'role') { myRole = d.role; }
+  if (d.t === 'started') { showRoleCard(myRole, false); }
+  if (d.t === 'chat') { appendChat(d.from, d.text); }
+}
+
+/* ---------- ui ---------- */
+function makeCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)];
+  return s;
+}
+
+function olError(msg) {
+  const el = $('olErr');
+  if (el) { el.textContent = msg; el.style.display = 'block'; }
+  logEvent('ui-error', { msg });
+}
+
+function showEntry() {
+  screen('olEntry', true); screen('olLobby', false); screen('olRole', false);
+}
+
+function showLobby() {
+  screen('olEntry', false); screen('olRole', false); screen('olLobby', true);
+  $('olCode').textContent = roomCode;
+  const ul = $('olPlayers');
+  ul.innerHTML = '';
+  roster.forEach((p) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="ol-dot"></span>';
+    const nm = document.createElement('span');
+    nm.textContent = p.name + (p.host ? ' (المضيف)' : '');
+    li.appendChild(nm);
+    const st = document.createElement('span');
+    st.className = 'ol-state' + (p.ready ? ' ok' : '');
+    st.textContent = p.ready ? 'جاهز' : 'مستني';
+    li.appendChild(st);
+    if ((isHost && p.id === 'host') || (!isHost && p.id === myId)) {
+      const me = document.createElement('span'); me.className = 'ol-me'; me.textContent = 'أنت'; li.appendChild(me);
+    }
+    ul.appendChild(li);
+  });
+  $('olCount').textContent = roster.length + ' لاعب';
+  $('olStart').style.display = isHost ? 'block' : 'none';
+  const allReady = roster.length >= 5 && roster.every(p => p.ready);
+  $('olStart').disabled = !allReady;
+  $('olStart').textContent = roster.length < 5 ? 'محتاج ٥ لاعبين على الأقل' : (allReady ? 'ابدأ وتوزيع الأدوار' : 'مستني الكل يبقى جاهز');
+  $('olWait').style.display = isHost ? 'none' : 'block';
+  $('olReady').style.display = isHost ? 'none' : 'block';
+}
+
+function showRoleCard(role, isMe) {
+  if (!role) return;
+  const r = ROLES[role] || ROLES.citizen;
+  screen('olEntry', false); screen('olLobby', false); screen('olRole', true);
+  $('olRoleArt').src = './assets/art/roles/' + r.art + '.jpg';
+  $('olRoleName').textContent = r.name;
+  $('olRoleTeam').textContent = r.team === 'mafia' ? 'فريق المافيا' : 'فريق الصالحين';
+  $('olRoleTeam').className = 'ol-team ' + r.team;
+  $('olRoleDesc').textContent = DESCS[role] || '';
+  $('olRoleTitle').textContent = isMe ? 'دورك' : 'دورك — متقولوش لحد';
+}
+
+function appendChat(from, text) {
+  const box = $('olChatLog');
+  if (!box) return;
+  const line = document.createElement('div');
+  line.textContent = from + ': ' + text;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+export function initOnline() {
+  if (inited) return;
+  inited = true;
+  const style = document.createElement('style');
+  style.textContent = CSS;
+  document.head.appendChild(style);
+
+  const html = `
+  <div class="ol-screen" id="olEntry">
+    <div class="ol-wrap">
+      <div class="ol-logo">EL6 MAFIA</div>
+      <div class="ol-card">
+        <h2 class="ol-h">العبوا من موبايلاتكم</h2>
+        <p class="ol-p">واحد يفتح غرفة ويطلع كود، والباقي يدخلوا بالكود. كل واحد يشوف كرته على تليفونه.</p>
+        <input class="ol-input" id="olName" placeholder="اسمك" maxlength="18">
+        <button class="ol-btn p" id="olCreate">افتح غرفة</button>
+        <div style="height:14px"></div>
+        <input class="ol-input" id="olCodeIn" placeholder="كود الغرفة" maxlength="4" style="letter-spacing:.3em;direction:ltr">
+        <button class="ol-btn g" id="olJoin">ادخل بالكود</button>
+        <div class="ol-warn" id="olErr" style="display:none"></div>
+        <div class="ol-warn">الغرفة شغالة على WebRTC مباشرة بين الموبايلات. محتاج نت عادي على كل جهاز.</div>
+        <button class="ol-btn g" id="olBack">رجوع</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ol-screen" id="olLobby">
+    <div class="ol-wrap">
+      <div class="ol-logo">EL6 MAFIA</div>
+      <div class="ol-card">
+        <h2 class="ol-h">كود الغرفة</h2>
+        <div class="ol-code" id="olCode">----</div>
+        <p class="ol-p" style="text-align:center">قول الكود لأصحابك يدخلوا بيه</p>
+        <div class="ol-h" style="font-size:15px">اللاعبين <span style="color:#d4af37" id="olCount">0 لاعب</span></div>
+        <ul class="ol-list" id="olPlayers"></ul>
+        <button class="ol-btn p" id="olStart">ابدأ وتوزيع الأدوار</button>
+        <button class="ol-btn p" id="olReady">أنا جاهز</button>
+        <div class="ol-warn" id="olWait" style="display:none">مستنيين المضيف يبدأ</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ol-screen" id="olRole">
+    <div class="ol-wrap">
+      <div class="ol-logo">EL6 MAFIA</div>
+      <div class="ol-card">
+        <div class="ol-p" id="olRoleTitle" style="text-align:center;margin-bottom:8px">دورك</div>
+        <img class="ol-art" id="olRoleArt" alt="">
+        <div class="ol-role" id="olRoleName">—</div>
+        <div class="ol-team" id="olRoleTeam">—</div>
+        <p class="ol-p" id="olRoleDesc"></p>
+        <button class="ol-btn g" id="olRoleOk">فهمت، اقفل الكارت</button>
+      </div>
+    </div>
+  </div>`;
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  document.body.appendChild(holder);
+
+  $('olCreate').onclick = () => {
+    const n = ($('olName').value || '').trim();
+    if (!n) { olError('اكتب اسمك الأول'); return; }
+    hostRoom(n);
+  };
+  $('olJoin').onclick = () => {
+    const n = ($('olName').value || '').trim();
+    const c = ($('olCodeIn').value || '').trim();
+    if (!n) { olError('اكتب اسمك الأول'); return; }
+    if (c.length < 4) { olError('الكود ٤ حروف'); return; }
+    joinRoom(c, n);
+  };
+  $('olStart').onclick = startGame;
+  $('olReady').onclick = () => {
+    if (!hostConn || !hostConn.open) return;
+    myReady = !myReady;
+    hostConn.send({ t: 'ready', ready: myReady });
+    $('olReady').textContent = myReady ? 'جاهز ✓ (دوس للإلغاء)' : 'أنا جاهز';
+  };
+  $('olBack').onclick = () => screen('olEntry', false);
+  try {
+    const saved = JSON.parse(localStorage.getItem('el6room') || 'null');
+    if (saved && saved.code) { $('olCodeIn').value = saved.code; $('olName').value = saved.name || ''; }
+  } catch (e) {}
+  $('olRoleOk').onclick = () => { $('olRoleArt').src = $('olRoleArt').src; screen('olRole', false); };
+}
+
+export function openOnlineEntry() { initOnline(); showEntry(); }
