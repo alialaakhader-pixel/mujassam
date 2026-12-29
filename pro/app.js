@@ -731,7 +731,7 @@ function personFromBase(base, m) {
 
   // the body: bring the template's A-pose arms down about the shoulder
   place("body", (x, y, z) => {
-    if (Math.abs(x) < shX * 1.02 || y < shY - 0.9 * H * 0.05) return null;
+    if (Math.abs(x) < shX * 1.02 || y < 0.55 * H) return null;
     const sgn = x >= 0 ? 1 : -1;
     const dx = x - sgn * shX; const dy = y - shY;
     const r = Math.hypot(dx, dy);
