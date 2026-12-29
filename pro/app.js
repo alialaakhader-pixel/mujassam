@@ -716,14 +716,16 @@ function personFromBase(base, m) {
   const mP = Array.from(P); const mU = Array.from(U); const mI = Array.from(base.indices);
   {
     const segs = 44; const rows = 14;
-    const yTop = 0.63 * H; const yBot = 0.035 * H;
-    const rTop = Math.max(0.09 * H, (m.waistW || 0) * 0.46); const rBot = 0.215 * H;
+    // the skirt starts inside the torso and flares fast, so its rim is hidden in the
+    // body instead of cutting through the hips and leaving a torn edge
+    const yTop = 0.66 * H; const yBot = 0.035 * H;
+    const rTop = 0.055 * H; const rBot = 0.215 * H;
     const baseIdx = mP.length / 3;
     const stride = segs + 1;
     for (let r = 0; r <= rows; r += 1) {
       const t = r / rows;
       const y = yTop + (yBot - yTop) * t;
-      const rad = rTop + (rBot - rTop) * Math.pow(t, 0.70);
+      const rad = rTop + (rBot - rTop) * Math.pow(t, 0.32);
       for (let sg = 0; sg <= segs; sg += 1) {
         const a = (sg / segs) * Math.PI * 2;
         const x = Math.cos(a) * rad; const z = Math.sin(a) * rad;
