@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=177";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=177";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=177";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=177";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=177";
+import { buildMesh, depthMask } from "./mesh-core.js?v=178";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=178";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=178";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=178";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=178";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=177", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=178", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -2115,18 +2115,10 @@ async function run(file, backFile) {
           }
         } catch (e) { mesh = null; }
       }
-      if (!mesh && picked === "box") {
-        try {
-          const bm = boxTemplate(mask, W, H, TYPE_DEPTH.box);
-          if (bm) {
-            mesh = bm;
-            // the atlas has to be opaque everywhere: a side face samples the
-            // photo's edge, and a transparent edge would cut the box open
-            texCanvas = atlasSource({ m: mask, w: W, h: H, canvas: img.canvas }) || solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
-            window.__m360 = { build: "113", photos: 1, method: "template-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, tris: mesh.indices.length / 3 };
-          }
-        } catch (e) { mesh = null; }
-      }
+      // boxTemplate is parked until its atlas is right: it draws the carton as
+      // six flat faces, but the side faces need an opaque edge atlas and the
+      // current one leaves the box looking cut open. The extrude path renders
+      // (with a rough bottom edge) until that is solved.
       if (!mesh && STRATEGY[picked] === "lathe") {
         // v113: cup/vessel are hollow (opening + inner walls); fruit is solid
         const cup = (picked === "cup" || picked === "vessel")
