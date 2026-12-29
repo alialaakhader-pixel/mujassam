@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=173";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=173";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=173";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=173";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=173";
+import { buildMesh, depthMask } from "./mesh-core.js?v=174";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=174";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=174";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=174";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=174";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=173", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=174", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -2076,6 +2076,27 @@ async function run(file, backFile) {
         // flat-faced kinds get a real extrusion; round/organic keep inflation
         const flatKind = picked === "box" || picked === "phone" || picked === "book"
           || (picked === "auto" && (dp.kind === "flat" || dp.kind === "box"));
+        if (flatKind) {
+          // a carton standing on the floor keeps a fringe of shadow inside the
+          // cut, and that fringe turns into torn teeth on the bottom edge. A
+          // majority filter run twice pulls the outline back onto the box.
+          for (let pass = 0; pass < 2; pass += 1) {
+            const src = mask; const dst = new Uint8Array(mask.length);
+            for (let yy = 0; yy < H; yy += 1) {
+              for (let xx = 0; xx < W; xx += 1) {
+                let n = 0;
+                for (let dy = -1; dy <= 1; dy += 1) {
+                  for (let dx = -1; dx <= 1; dx += 1) {
+                    const px = xx + dx; const py = yy + dy;
+                    if (px >= 0 && px < W && py >= 0 && py < H && src[py * W + px]) n += 1;
+                  }
+                }
+                dst[yy * W + xx] = n >= 5 ? 255 : 0;
+              }
+            }
+            mask = dst;
+          }
+        }
         mesh = await buildInWorker({ depth: shape, dw: W, dh: H, mask, segments: cfg.segments, solid: true, human: false, thickness: ratio, detail: flatKind ? 0 : 0.1, flat: flatKind });
         mesh.closed = true;
         texCanvas = solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
