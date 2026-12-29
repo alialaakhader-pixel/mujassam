@@ -610,10 +610,10 @@ function buildCylinderTex(views, srcs, sideIdx, norm, S, W, mapIdx) {
 // colours sampled from the photos.
 
 /* ---------- the human body comes from MakeHuman (CC0), not from a silhouette ----------
-   A person built out of boxes and tubes reads as a mannequin no matter how the photo
-   is mapped onto it. MakeHuman's base mesh (CC0, 1.7 MB) is a real human body: real
-   topology, real proportions. We load it, scale it to the measurements taken from the
-   photo, and put the photo on the front (mirrored on the back). */
+   base.obj is not one surface: it carries the body, MakeHuman's own CC0 clothing
+   (helper-tights, helper-skirt) and hair (helper-hair) meshes, plus about 160 joint
+   helpers and face parts. Drawing all of them as one body is what put shards at the
+   hips. Keep the body, the clothes and the hair; drop the rest. */
 let BASE_PERSON = null;
 async function loadBasePerson() {
   if (BASE_PERSON) return BASE_PERSON;
@@ -621,179 +621,140 @@ async function loadBasePerson() {
   const res = await fetch("./models/person/base.obj?v=" + B);
   if (!res.ok) throw new Error("base.obj " + res.status);
   const txt = await res.text();
-  const V = []; const T = []; const P = []; const U = []; const I = []; const map = new Map();
-  const lines = txt.split("\n");
-  for (const line of lines) {
-    if (line.charCodeAt(0) !== 118 && line.charCodeAt(0) !== 102) continue; // 'v' or 'f'
+  const KEEP = new Set(["body", "helper-tights", "helper-skirt", "helper-hair", "helper-l-eye", "helper-r-eye"]);
+  const V = []; const T = [];
+  const groups = {}; let curFaces = null;
+  for (const line of txt.split("\n")) {
     if (line.startsWith("v ")) { const a = line.split(/\s+/); V.push(+a[1], +a[2], +a[3]); continue; }
     if (line.startsWith("vt ")) { const a = line.split(/\s+/); T.push(+a[1], +a[2]); continue; }
-    if (line.startsWith("f ")) {
-      const parts = line.trim().split(/\s+/).slice(1);
-      const idx = parts.map((tok) => {
+    if (line.startsWith("g ")) {
+      const name = line.split(/\s+/)[1];
+      if (KEEP.has(name)) { groups[name] = { P: [], U: [], I: [], map: new Map() }; curFaces = groups[name]; }
+      else curFaces = null;
+      continue;
+    }
+    if (line.startsWith("f ") && curFaces) {
+      const g = curFaces;
+      const idx = line.trim().split(/\s+/).slice(1).map((tok) => {
         const bits = tok.split("/");
         const key = bits[0] + "/" + (bits[1] || "0");
-        let k = map.get(key);
+        let k = g.map.get(key);
         if (k === undefined) {
-          k = P.length / 3;
-          map.set(key, k);
+          k = g.P.length / 3;
+          g.map.set(key, k);
           const vn = (+bits[0] - 1) * 3;
-          P.push(V[vn], V[vn + 1], V[vn + 2]);
-          if (bits[1]) { const tn = (+bits[1] - 1) * 2; U.push(T[tn], T[tn + 1]); } else { U.push(0, 0); }
+          g.P.push(V[vn], V[vn + 1], V[vn + 2]);
+          if (bits[1]) { const tn = (+bits[1] - 1) * 2; g.U.push(T[tn], T[tn + 1]); } else { g.U.push(0, 0); }
         }
         return k;
       });
-      for (let i = 1; i + 1 < idx.length; i += 1) I.push(idx[0], idx[i], idx[i + 1]);
+      for (let i = 1; i + 1 < idx.length; i += 1) g.I.push(idx[0], idx[i], idx[i + 1]);
     }
   }
-  BASE_PERSON = { positions: new Float32Array(P), uvs: new Float32Array(U), indices: new Uint32Array(I) };
+  BASE_PERSON = { groups };
   return BASE_PERSON;
 }
 
-// scale the body to the photo's own measurements and wrap the photo round it
+// Fit the template to the photo, dress it with its own clothes and hair, and paint
+// it by region: skin on the body, cloth on the dress, hair on the hair.
 function personFromBase(base, m) {
-  const P0 = base.positions;
-  let y0 = 1e9; let y1 = -1e9; let x1 = 0;
-  for (let i = 0; i < P0.length; i += 3) {
-    if (P0[i + 1] < y0) y0 = P0[i + 1];
-    if (P0[i + 1] > y1) y1 = P0[i + 1];
-    const ax = Math.abs(P0[i]);
-    if (ax > x1) x1 = ax;
-  }
-  const srcH = Math.max(1e-6, y1 - y0);
   const H = m.H;
-  // the body is scaled by height and only nudged sideways: measuring a shoulder
-  // width off a silhouette is far less reliable than measuring the figure's height,
-  // and scaling x by it turned a real body into a thin mannequin
+  const G = base.groups;
+  const body = G.body;
+  if (!body) throw new Error("base.obj has no body group");
+  const P0 = body.P;
+  let y0 = 1e9; let y1 = -1e9;
+  for (let i = 1; i < P0.length; i += 3) { if (P0[i] < y0) y0 = P0[i]; if (P0[i] > y1) y1 = P0[i]; }
+  const srcH = Math.max(1e-6, y1 - y0);
   const scaleY = H / srcH;
+  // the shoulders are measured on the template exactly the way the photo measures
+  // them: the widest row in the band 14..30% down from the top of the figure
   let shoulderSrc = 0;
   for (let i = 0; i < P0.length; i += 3) {
     const yy = (P0[i + 1] - y0) / srcH;
-    if (yy < 0.72 || yy > 0.86) continue;
+    if (yy < 0.70 || yy > 0.86) continue;
     const ax = Math.abs(P0[i]);
     if (ax > shoulderSrc) shoulderSrc = ax;
   }
-  if (shoulderSrc < 1e-6) shoulderSrc = x1;
+  if (shoulderSrc < 1e-6) shoulderSrc = 1;
   const wantShoulder = Math.max(0.1, m.shoulderW) / 2;
   const gotShoulder = shoulderSrc * scaleY;
-  const widthNudge = Math.max(0.88, Math.min(1.18, wantShoulder / Math.max(1e-6, gotShoulder)));
+  const widthNudge = Math.max(0.88, Math.min(1.16, wantShoulder / Math.max(1e-6, gotShoulder)));
   const scaleXZ = scaleY * widthNudge;
-  const n = P0.length / 3;
-  const P = new Float32Array(P0.length);
-  const U = new Float32Array(n * 2);
-  const xMax = Math.max(m.shoulderW * 0.55, 0.05);
-  for (let i = 0; i < n; i += 1) {
-    const x = P0[i * 3] * scaleXZ;
-    const y = (P0[i * 3 + 1] - y0) * scaleY;
-    const z = P0[i * 3 + 2] * scaleXZ;
-    P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
-    const xn = Math.max(-1, Math.min(1, x / xMax));
-    const vv = Math.max(0, Math.min(1, y / H));
-    U[i * 2] = z >= 0 ? 0.125 * (1 + xn) : 0.375 - 0.125 * xn;
-    U[i * 2 + 1] = vv;
-  }
-  // MakeHuman's base stands with its arms out. The photo has them down, and an
-  // A-pose reads as a mannequin: swing the arm vertices about the shoulder.
+  const shY = 0.877 * H;                     // the template's shoulder height
+  const shX = 0.141 * H * widthNudge;        // and its shoulder joint
+  const CLOTH = [0.75, 0.60];                // the atlas's cloth block
+  const HAIRUV = [0.30, 0.10];               // the atlas's hair block
+  const SKIN = [0.08, 0.55];                 // plain skin
+
+  const outP = []; const outU = []; const outI = [];
+  const place = (name, fn) => {
+    const g = G[name];
+    if (!g) return;
+    const baseIdx = outP.length / 3;
+    const nv = g.P.length / 3;
+    for (let i = 0; i < nv; i += 1) {
+      let x = g.P[i * 3] * scaleXZ;
+      let y = (g.P[i * 3 + 1] - y0) * scaleY;
+      let z = g.P[i * 3 + 2] * scaleXZ;
+      let uv = null;
+      if (fn) { const r = fn(x, y, z, i); if (r) { x = r[0]; y = r[1]; z = r[2]; if (r.length > 3) uv = r[3]; } }
+      outP.push(x, y, z);
+      if (uv) outU.push(uv[0], uv[1]);
+      else if (name === "body") {
+        const xMax = Math.max(m.shoulderW * 0.55, 0.05);
+        const xn = Math.max(-1, Math.min(1, x / xMax));
+        const vv = Math.max(0, Math.min(1, y / H));
+        outU.push(z >= 0 ? 0.125 * (1 + xn) : 0.375 - 0.125 * xn, vv);
+      } else if (name === "helper-skirt" || name === "helper-tights") outU.push(CLOTH[0], CLOTH[1]);
+      else if (name === "helper-hair") outU.push(HAIRUV[0], HAIRUV[1]);
+      else outU.push(SKIN[0], SKIN[1]);
+    }
+    const tri = [];
+    for (let t = 0; t + 2 < g.I.length; t += 3) {
+      let a = g.I[t]; let b = g.I[t + 1]; let c = g.I[t + 2];
+      if (name === "helper-hair") {
+        // the hair hangs in strands over the face; keep the back long and the front
+        // only above eye level so the face is not covered
+        const cy = (outP[(baseIdx + a) * 3 + 1] + outP[(baseIdx + b) * 3 + 1] + outP[(baseIdx + c) * 3 + 1]) / 3;
+        const cz = (outP[(baseIdx + a) * 3 + 2] + outP[(baseIdx + b) * 3 + 2] + outP[(baseIdx + c) * 3 + 2]) / 3;
+        if (cy < 0.885 * H && cz > 0.02 * H) continue;
+      }
+      tri.push(baseIdx + a, baseIdx + b, baseIdx + c);
+    }
+    for (const v of tri) outI.push(v);
+  };
+
+  // the body: bring the template's A-pose arms down about the shoulder
+  place("body", (x, y, z) => {
+    if (Math.abs(x) < shX * 1.02 || y < shY - 0.9 * H * 0.05) return null;
+    const sgn = x >= 0 ? 1 : -1;
+    const dx = x - sgn * shX; const dy = y - shY;
+    const r = Math.hypot(dx, dy);
+    if (r < 1e-6 || r > 0.95 * H) return null;
+    const a1 = Math.atan2(dy, dx) - sgn * 1.15;
+    return [sgn * shX + Math.cos(a1) * r, shY + Math.sin(a1) * r, z];
+  });
+  place("helper-tights", null);
+  // the skirt: sink its top rim inside the body so it cannot show a scalloped edge
   {
-    const shY = 0.80 * H;
-    const shX = Math.max(0.09 * H, (m.shoulderW || 0.3) * 0.42);
-    const ang = 0.26; // radians toward the body: any further and the hands sit inside the skirt
-    for (let i = 0; i < n; i += 1) {
-      const x = P[i * 3]; const y = P[i * 3 + 1];
-      if (Math.abs(x) < shX * 0.92 || y > shY + 0.02 * H) continue;
-      const sgn = x >= 0 ? 1 : -1;
-      const dx = x - sgn * shX; const dy = y - shY;
-      const r = Math.hypot(dx, dy);
-      if (r < 1e-6 || r > 0.95 * H) continue;
-      const a0 = Math.atan2(dy, dx);
-      const a1 = a0 - sgn * ang;
-      P[i * 3] = sgn * shX + Math.cos(a1) * r;
-      P[i * 3 + 1] = shY + Math.sin(a1) * r;
-    }
+    const g = G["helper-skirt"];
+    let sy0 = 1e9; let sy1 = -1e9;
+    if (g) for (let i = 1; i < g.P.length; i += 3) { const yy = (g.P[i] - y0) * scaleY; if (yy < sy0) sy0 = yy; if (yy > sy1) sy1 = yy; }
+    place("helper-skirt", (x, y, z) => {
+      const t = (y - sy0) / Math.max(1e-6, sy1 - sy0);
+      if (t < 0.05) return [x * 0.80, y, z * 0.80];
+      return [x * 0.97, y, z * 0.97];
+    });
   }
-  // A long dress is a volume, not a texture painted on two legs. The body keeps the
-  // shoulders, arms and head; a skirt cone from the waist to the hem covers the legs,
-  // so the figure reads as a person in the photo's dress instead of a printed body.
-  const mP = Array.from(P); const mU = Array.from(U); const mI = Array.from(base.indices);
-  {
-    const segs = 44; const rows = 14;
-    // the skirt starts inside the torso and flares fast, so its rim is hidden in the
-    // body instead of cutting through the hips and leaving a torn edge
-    const yTop = 0.66 * H; const yBot = 0.035 * H;
-    const rTop = 0.055 * H; const rBot = 0.26 * H;
-    const baseIdx = mP.length / 3;
-    const stride = segs + 1;
-    for (let r = 0; r <= rows; r += 1) {
-      const t = r / rows;
-      const y = yTop + (yBot - yTop) * t;
-      const rad = rTop + (rBot - rTop) * Math.pow(t, 0.25);
-      for (let sg = 0; sg <= segs; sg += 1) {
-        const a = (sg / segs) * Math.PI * 2;
-        const x = Math.cos(a) * rad; const z = Math.sin(a) * rad;
-        mP.push(x, y, z);
-        const xn = Math.max(-1, Math.min(1, x / (0.55 * H)));
-        // one cloth colour for the whole skirt: wrapping the photo around the cone
-        // left vertical seams and colour bands where the wrap met the atlas edge
-        mU.push(0.62, 0.62);
-      }
-    }
-    for (let r = 0; r < rows; r += 1) {
-      for (let sg = 0; sg < segs; sg += 1) {
-        const a = baseIdx + r * stride + sg; const b = a + 1;
-        const c = a + stride; const d = c + 1;
-        mI.push(a, c, b, b, c, d);
-      }
-    }
-    // hair: a shell over the skull, coloured from the photo's own hair band
-    {
-      let hx = 0; let hz = 0; let hn = 0; let hTop = -1e9; let hMax = 0;
-      for (let i = 0; i < n; i += 1) {
-        const y = P[i * 3 + 1];
-        if (y < 0.90 * H) continue;
-        hx += P[i * 3]; hz += P[i * 3 + 2]; hn += 1;
-        if (y > hTop) hTop = y;
-        const r = Math.hypot(P[i * 3], P[i * 3 + 2]);
-        if (r > hMax) hMax = r;
-      }
-      if (hn > 8) {
-        hx /= hn; hz /= hn;
-        const rad = Math.max(hMax * 1.18, 0.045 * H);
-        const cy = hTop - rad * 0.55;
-        const segsH = 28; const rowsH = 12;
-        const baseH = mP.length / 3;
-        for (let r2 = 0; r2 <= rowsH; r2 += 1) {
-          const phi = (r2 / rowsH) * 1.95;          // top of the skull down to the ears
-          const yy = cy + rad * Math.cos(phi);
-          const rr = rad * Math.sin(phi);
-          for (let sg = 0; sg <= segsH; sg += 1) {
-            const a = (sg / segsH) * Math.PI * 2;
-            mP.push(hx + Math.cos(a) * rr, yy, hz + Math.sin(a) * rr);
-            mU.push(0.06 + 0.38 * (sg / segsH), 0.995 - 0.055 * (r2 / rowsH));
-          }
-        }
-        const strideH = segsH + 1;
-        for (let r2 = 0; r2 < rowsH; r2 += 1) {
-          for (let sg = 0; sg < segsH; sg += 1) {
-            const a = baseH + r2 * strideH + sg; const b = a + 1;
-            const c = a + strideH; const d = c + 1;
-            mI.push(a, b, c, b, d, c);
-          }
-        }
-      }
-    }
-    // underside so the open hem never shows the inside of the skirt
-    const capStart = mP.length / 3;
-    const cIdx = baseIdx + rows * stride;
-    const cxx = mP[cIdx * 3]; const cyy = mP[cIdx * 3 + 1]; const czz = mP[cIdx * 3 + 2];
-    mP.push(0, yBot + 0.002 * H, 0); mU.push(0.25, Math.max(0, Math.min(1, yBot / H)));
-    for (let sg = 0; sg < segs; sg += 1) {
-      const a = cIdx + sg; const b = a + 1;
-      mI.push(capStart, a, b);
-    }
-    void cxx; void cyy; void czz;
-  }
-  const PM = new Float32Array(mP); const UM = new Float32Array(mU);
+  place("helper-hair", null);
+  place("helper-l-eye", null);
+  place("helper-r-eye", null);
+
+  const PM = new Float32Array(outP);
+  const UM = new Float32Array(outU);
+  const IM = outI;
   const NM = new Float32Array(PM.length);
-  const IM = mI;
   for (let t = 0; t < IM.length; t += 3) {
     const ia = IM[t] * 3; const ib = IM[t + 1] * 3; const ic = IM[t + 2] * 3;
     const e1x = PM[ib] - PM[ia]; const e1y = PM[ib + 1] - PM[ia + 1]; const e1z = PM[ib + 2] - PM[ia + 2];
@@ -1098,6 +1059,7 @@ function personPhotoAtlas(p) {
   // made the back read as bare skin and the chest as a stained patch: cloth belongs
   // to the skirt, skin belongs to the body, and they get separate halves of the atlas.
   let skin = [200, 170, 150];
+  let hair = [70, 52, 40];
   try {
     const src = p.canvas.getContext("2d", { willReadFrequently: true })
       .getImageData(x0, y0, bw, bh).data;
@@ -1120,10 +1082,18 @@ function personPhotoAtlas(p) {
       let r = 0; let gg = 0; let bb = 0; let n = 0;
       for (let i = lo; i < hi; i += 1) { r += band[i][1]; gg += band[i][2]; bb += band[i][3]; n += 1; }
       if (n) skin = [r / n, gg / n, bb / n];
+      // the darkest part of the head band is the hair
+      let hr = 0; let hg = 0; let hb = 0; let hn = 0;
+      const hEnd = Math.max(1, Math.floor(band.length * 0.10));
+      for (let i = 0; i < hEnd; i += 1) { hr += band[i][1]; hg += band[i][2]; hb += band[i][3]; hn += 1; }
+      if (hn) hair = [hr / hn, hg / hn, hb / hn];
     }
   } catch (e) { /* keep the fallback tone */ }
   g.fillStyle = `rgb(${Math.round(skin[0])},${Math.round(skin[1])},${Math.round(skin[2])})`;
   g.fillRect(0, 0, W, HH);
+  // A solid hair block the hair mesh samples: one colour, no atlas leak.
+  g.fillStyle = `rgb(${Math.round(hair[0])},${Math.round(hair[1])},${Math.round(hair[2])})`;
+  g.fillRect(W * 0.24, HH * 0.02, W * 0.12, HH * 0.16);
 
   // Left half: the body. Only the head band carries photo pixels, because that is
   // the only part of the body the photo actually describes.
@@ -1639,7 +1609,7 @@ async function run(file) {
         meas.proj = true; // the photo itself on the front, mirrored on the back
         try {
           const baseBody = await loadBasePerson();
-          if (baseBody && baseBody.indices.length > 3000) {
+          if (baseBody && baseBody.groups && baseBody.groups.body) {
             const pmb = personFromBase(baseBody, meas);
             pmb.palette = personPhotoAtlas({ m: mask, w: d.width, h: d.height, canvas: mc });
             window.__personAtlas = pmb.palette;
