@@ -445,10 +445,8 @@ new IntersectionObserver((entries) => {
     const target = Math.min(want, rest.length);
     for (let k = 0; k < target; k += 1) {
       const name = rest.shift();
-      try {
-        const part = await fetch(`./data/${name}`, { cache: 'no-store' }).then((r) => r.json());
-        addItems(part);
-      } catch (err) { /* one bad shard must not break the page */ }
+      // a shard already pulled in by a section tab must not be added twice
+      await loadNamed(name);
       state.loading = rest.length > 0;
       apply();
     }
