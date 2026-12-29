@@ -1910,7 +1910,10 @@ async function run(file) {
         sb.onclick = () => {
           cs.mode = cs.mode === "wall" ? "lid" : "wall";
           cs.apply(cs.mode);
-          setModel(mesh, texCanvas, stats, glb).catch((e) => { window.__cupErr2 = String((e && e.message) || e); });
+          // hand the viewer a fresh copy of the uv array: the geometry it built the
+          // first time wraps the same buffer, so mutating in place changed both
+          const flipped = { positions: mesh.positions, normals: mesh.normals, indices: mesh.indices, uvs: new Float32Array(mesh.uvs) };
+          setModel(flipped, texCanvas, stats, glb).catch((e) => { window.__cupErr2 = String((e && e.message) || e); });
         };
       } else sb.hidden = true;
     }
