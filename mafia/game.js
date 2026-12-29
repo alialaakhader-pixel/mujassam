@@ -322,7 +322,7 @@ function cloneModel(path) {
   const src = loaded[path];
   if (!src) return null;
   const c = src.clone(true);
-  c.traverse(o => { if (o.isMesh && o.material) { o.material = o.material.clone(); } });
+  c.traverse(o => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.__cloned = true; } });
   return prepModel(c);
 }
 
@@ -339,7 +339,9 @@ function fitHeight(obj, h) {
 let chandelierObj = null;
 
 function buildTableAndSeats() {
-  // clear
+  // clear (materials are per-mesh clones; geometry is shared with the loaded source, so only materials are disposed)
+  tableGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); });
+  charGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); if (o.isSprite && o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } });
   while (tableGroup.children.length) tableGroup.remove(tableGroup.children[0]);
   charGroup.children.slice().forEach(c => charGroup.remove(c));
   charObjs.length = 0;
@@ -1132,12 +1134,11 @@ function animate() {
   buildProps();
   S.cast = ROSTER.slice(0, 16);
   S.N = 16;
-  buildTableAndSeats();
   animate();
   wireUI();
   cameraTo([0, 4.1, 9.2], [0, 1.05, 0], 2600);
   await loadAll();
-  // rebuild with real assets now loaded
+  // single build, after every model is in memory
   buildTableAndSeats();
   $('loader').style.opacity = '0';
   setTimeout(() => $('loader').style.display = 'none', 600);
