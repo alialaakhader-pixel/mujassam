@@ -1733,9 +1733,12 @@ async function run(file) {
             for (let v = 0; v * 2 < U3.length; v += 1) {
               const i2 = v * 2; const j2 = v * 3;
               if (v < wallVerts) {
+                // centre the photo on the front of the wall (theta 0 is +x) and
+                // mirror it on the back: cos() put the middle of the photo at the
+                // back, so the front showed one stretched edge of it
                 const th = Math.atan2(P3[j2 + 2], P3[j2]);
-                U3[i2] = 0.5 - 0.5 * Math.cos(th);
-                U3[i2 + 1] = 1 - P3[j2 + 1] / 0.75;
+                U3[i2] = 0.5 - 0.5 * Math.sin(th);
+                U3[i2 + 1] = P3[j2 + 1] / 0.75;
               } else {
                 U3[i2] = 0.5; U3[i2 + 1] = 0.06;
               }
