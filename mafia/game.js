@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2334';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2334';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2334';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2334';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2334';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2334';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2334';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2354';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2354';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2354';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2354';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2354';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2354';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2354';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
@@ -372,32 +372,73 @@ function eyeEnter() {
   camera.position.copy(EYE.pos);
   const dir = new THREE.Vector3(-pos.x, 0, -pos.z).normalize();
   EYE.baseYaw = Math.atan2(-dir.x, -dir.z);
-  EYE.yaw = 0; EYE.pitch = -0.16;
+  EYE.yaw = 0; EYE.pitch = -0.16; EYE.pitchRest = -0.16; EYE.lastMove = 0;
+  if (FP.scene) { FP.show = true; if (FP.anim) FP.anim.point(); }
   camera.rotation.order = 'YXZ';
   camera.rotation.set(EYE.pitch, EYE.baseYaw, 0);
   return true;
 }
 function eyeExit() {
   EYE.on = false;
+  FP.show = false;
   controls.enabled = true;
   charObjs.forEach(c => { if (c.model) c.model.visible = true; });
 }
 function eyeUpdate() {
   if (!EYE.on || !EYE.pos) return;
+  // رجوع ناعم للنص بعد سكون
+  if (!EYE.dragging && EYE.lastMove && performance.now() - EYE.lastMove > 2600) {
+    EYE.yaw += (0 - EYE.yaw) * 0.06;
+    EYE.pitch += (EYE.pitchRest - EYE.pitch) * 0.06;
+  }
   camera.position.copy(EYE.pos);
   camera.rotation.order = 'YXZ';
   camera.rotation.set(EYE.pitch, EYE.baseYaw + EYE.yaw, 0);
+  // الجسم يلف مع الراس
+  const own = charObjs[S.myId];
+  if (own && own.model) own.model.rotation.y = own.baseRot + EYE.yaw * 0.5;
+  // الإيد تأشر على اللي في وشك
+  if (FP.anim) {
+    const hit = fpAimTarget();
+    if (hit && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
+    if (FP.rig) {
+      const d = hit ? hit.head.clone().sub(camera.position) : new THREE.Vector3(0, 0, -1);
+      const yaw = Math.atan2(-d.x, -d.z) - (EYE.baseYaw + EYE.yaw);
+      const pitch = Math.atan2(d.y - camera.position.y, Math.hypot(d.x, d.z)) - EYE.pitch;
+      const cy = Math.max(-0.5, Math.min(0.5, yaw));
+      const cp = Math.max(-0.28, Math.min(0.28, pitch));
+      FP.rig.rotation.y += (cy * 0.9 - FP.rig.rotation.y) * 0.15;
+      FP.rig.rotation.x += (-cp * 0.7 - FP.rig.rotation.x) * 0.15;
+    }
+    FP.anim.update(1 / 60);
+  }
 }
+const EYE_YAW_MAX = 80 * Math.PI / 180;    // يمين/شمال
+const EYE_PITCH_MIN = -35 * Math.PI / 180; // تحت
+const EYE_PITCH_MAX = 35 * Math.PI / 180;  // فوق
 function eyeBindDrag() {
   const el = renderer.domElement;
-  el.addEventListener('pointerdown', (e) => { if (!EYE.on) return; EYE.dragging = true; EYE.lx = e.clientX; EYE.ly = e.clientY; });
-  addEventListener('pointerup', () => { EYE.dragging = false; });
-  addEventListener('pointermove', (e) => {
+  el.style.touchAction = 'none';           // عشان السحب باللمس مايعملش scroll للصفحة
+  const start = (e) => {
+    if (!EYE.on) return;
+    EYE.dragging = true; EYE.lx = e.clientX; EYE.ly = e.clientY; EYE.lastMove = performance.now();
+    if (el.setPointerCapture && e.pointerId != null) { try { el.setPointerCapture(e.pointerId); } catch (err) {} }
+  };
+  const move = (e) => {
     if (!EYE.on || !EYE.dragging) return;
-    EYE.yaw = Math.max(-1.2, Math.min(1.2, EYE.yaw - (e.clientX - EYE.lx) * 0.004));
-    EYE.pitch = Math.max(-0.6, Math.min(0.35, EYE.pitch - (e.clientY - EYE.ly) * 0.003));
-    EYE.lx = e.clientX; EYE.ly = e.clientY;
-  });
+    EYE.yaw = Math.max(-EYE_YAW_MAX, Math.min(EYE_YAW_MAX, EYE.yaw - (e.clientX - EYE.lx) * 0.0045));
+    EYE.pitch = Math.max(EYE_PITCH_MIN, Math.min(EYE_PITCH_MAX, EYE.pitch - (e.clientY - EYE.ly) * 0.0032));
+    EYE.lx = e.clientX; EYE.ly = e.clientY; EYE.lastMove = performance.now();
+    if (e.cancelable) e.preventDefault();
+  };
+  const end = () => { EYE.dragging = false; EYE.lastMove = performance.now(); };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerleave', end);
+  addEventListener('pointermove', (e) => { if (EYE.dragging) move(e); });
+  addEventListener('pointerup', end);
 }
 eyeBindDrag();
 
@@ -579,7 +620,7 @@ function buildTableAndSeats() {
   builtN = S.N;
 
   const n = S.N;
-  const R = Math.min(2.75, Math.max(1.8, 1.15 + n * 0.08));
+  const R = Math.min(1.85, Math.max(1.35, 1.0 + n * 0.045));
   const len = R * 2, wid = R * 2;
   TABLE = { len, wid, h: 0.78, R };
 
@@ -587,7 +628,11 @@ function buildTableAndSeats() {
   // round table: pedestal + felt top + thin gold rim
   const topY = 0.78;
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x14121a, roughness: 0.62, metalness: 0.25 });
-  const feltMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.88, metalness: 0.05 });
+  // سطح الطاولة: قماش أسود مطفي — انعكاس الإضاءة عليه هو اللي كان بيخليه يقرأ بني
+  const feltMat = new THREE.MeshPhysicalMaterial({
+    color: 0x050508, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.0,
+    specularIntensity: 0.06, sheen: 0.0,
+  });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.32, metalness: 0.9 });
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.62, topY - 0.06, 28), baseMat);
   pedestal.position.y = (topY - 0.06) / 2;
@@ -603,7 +648,7 @@ function buildTableAndSeats() {
   TABLE.h = topY;
 
   // chairs + characters
-  const seats = seatPositions(n, R + 0.72);
+  const seats = seatPositions(n, R + 0.45);
   S.cast.forEach((c, i) => {
     const seat = seats[i] || seats[0];
     const chair = cloneModel('./assets/decor-glb/dining_chair_02.glb');
@@ -619,13 +664,14 @@ function buildTableAndSeats() {
       const info = fitHeight(model, 1.74);
       const dx = seat.x, dz = seat.z;
       const L = Math.hypot(dx, dz) || 1;
-      const outX = dx + (dx / L) * 0.52;
-      const outZ = dz + (dz / L) * 0.52;
-      model.position.set(outX, -info.bottom, outZ);
+      const outX = dx + (dx / L) * 0.05;
+      const outZ = dz + (dz / L) * 0.05;
+      model.position.set(outX, -info.bottom - 0.52, outZ);
+      model.traverse(o => { if (o.isMesh) o.castShadow = false; });
       model.rotation.y = Math.atan2(-outX, -outZ);
       charGroup.add(model);
       const label = makeLabel(c.name);
-      label.position.set(outX, 1.98, outZ);
+      label.position.set(outX, 1.46, outZ);
       charGroup.add(label);
       charObjs.push({ model, label, seat, baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, -info.bottom, outZ) });
     }
@@ -1535,7 +1581,7 @@ function animate() {
         v.copy(o.model.position); v.y += 1.7;
         const dist = v.distanceTo(camera.position);
         v.project(camera);
-        const seen = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+        const seen = v.z < 1 && Math.abs(v.x) < 0.78 && v.y < 0.95 && v.y > -0.9;
         return { o, d: dist, seen };
       }).filter(x => x.seen);
       ds.sort((a, b) => a.d - b.d);
