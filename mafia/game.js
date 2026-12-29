@@ -1,0 +1,1099 @@
+import * as THREE from 'three';
+import { GLTFLoader } from './lib/GLTFLoader.js';
+import { OrbitControls } from './lib/OrbitControls.js';
+import { RoomEnvironment } from './lib/RoomEnvironment.js';
+
+/* ============================== CAST ============================== */
+const ROSTER = [
+  { slug: 'gangster-in-pinstripe-suit',      name: 'المعلم سليم' },
+  { slug: 'man-in-black-suit',               name: 'أبو دومة' },
+  { slug: 'old-man-in-suit',                 name: 'رجب العشري' },
+  { slug: 'man-in-business-suit',            name: 'حمدي الشامي' },
+  { slug: 'bodyguard-in-black-suit',         name: 'سيد القهوجي' },
+  { slug: 'detective',                       name: 'اللواء فؤاد' },
+  { slug: 'arab-sheikh-in-bisht',            name: 'الشيخ مسعود' },
+  { slug: 'egyptian-man-in-galabeya',        name: 'عم صابر' },
+  { slug: 'businesswoman-character',         name: 'مدام سعاد' },
+  { slug: 'judge-in-black-robe',             name: 'القاضي ناصر' },
+  { slug: 'priest-in-black-cassock',         name: 'القس مينا' },
+  { slug: 'barber-character',                name: 'الأسطى عنتر' },
+  { slug: 'butcher-character',               name: 'عم شعبان' },
+  { slug: 'punk-rocker',                     name: 'زيزو' },
+  { slug: 'realistic-young-arab-man',        name: 'كريم' },
+  { slug: 'ancient-egyptian-pharaoh',        name: 'الفرعون' },
+  { slug: 'anime-assassin-character',        name: 'الظل' },
+  { slug: 'man-sitting-on-chair',            name: 'الحاج محروس' },
+  { slug: 'afghan-man-in-perahan-tunban',    name: 'أبو تراب' },
+  { slug: 'blonde-man',                      name: 'الفرنساوي' },
+];
+
+const ROLES = {
+  leader:   { name: 'زعيم المافيا', team: 'mafia', desc: 'تقود الفريق، وقرارك نهائي في اختيار ضحية الليل لو اختلفتوا.' },
+  mafia:    { name: 'فرد مافيا',    team: 'mafia', desc: 'تعرف بقية المافيا وتشاركهم الاختيار والتضليل في النهار.' },
+  silencer: { name: 'مسكّت المافيا', team: 'mafia', desc: 'تختار لاعب يمنع من الكلام والدفاع في النهار اللي بعده.' },
+  citizen:  { name: 'مواطن صالح',   team: 'good',  desc: 'مفيش قدرة ليلية. سلاحك التحليل والتصويت.' },
+  doctor:   { name: 'الطبيب',       team: 'good',  desc: 'تحمي لاعب كل ليلة من اغتيال المافيا. مش تحمي نفسك ليلتين ورا بعض.' },
+  detective:{ name: 'المحقق',       team: 'good',  desc: 'تفحص لاعب في الليل وتعرف هل هو مافيا ولا صالح.' },
+  sniper:   { name: 'القناص',       team: 'good',  desc: 'طلقة واحدة في اللعبة كلها. تستخدمها لما الحكم يوقظك.' },
+  mayor:    { name: 'العمدة',       team: 'good',  desc: 'صوتك يكسر التعادل في التصويت.' },
+  avenger:  { name: 'الولد الصالح المنتقم', team: 'good', desc: 'لو خرجت من اللعبة، تختار لاعب يخرج معاك فورًا.' },
+};
+
+/* ============================== STATE ============================== */
+const S = {
+  N: 16, cast: [], players: [], myId: 0, day: 1, phase: 'night', night: 1,
+  kill: null, protect: null, protectPrev: null, mute: null, check: null, shot: null,
+  votes: {}, busy: false, over: false, mutedToday: null, checkLog: [],
+  lastProtected: null,
+};
+
+/* ============================== THREE SETUP ============================== */
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06060a);
+scene.fog = new THREE.FogExp2(0x0a0a0e, 0.022);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 120);
+camera.position.set(0, 4.1, 9.2);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 3.5;
+controls.maxDistance = 18;
+controls.maxPolarAngle = 1.42;
+controls.minPolarAngle = 0.28;
+controls.enablePan = false;
+controls.target.set(0, 1.05, 0);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
+scene.environmentIntensity = 0.32;
+
+/* ============================== LIGHTS ============================== */
+const hemi = new THREE.HemisphereLight(0x9a8f7a, 0x141210, 0.34);
+scene.add(hemi);
+
+const key = new THREE.DirectionalLight(0xffd9a0, 0.55);
+key.position.set(4, 9, 5);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 1; key.shadow.camera.far = 30;
+key.shadow.camera.left = -12; key.shadow.camera.right = 12;
+key.shadow.camera.top = 12; key.shadow.camera.bottom = -12;
+key.shadow.bias = -0.0006;
+scene.add(key);
+
+const chandelierLight = new THREE.PointLight(0xffb266, 26, 16, 2.1);
+chandelierLight.position.set(0, 3.0, 0);
+scene.add(chandelierLight);
+
+const fill = new THREE.PointLight(0x88aaff, 0, 14, 2.4); // night blue
+fill.position.set(0, 2.4, 5.4);
+scene.add(fill);
+
+/* ============================== MATERIALS ============================== */
+const loader = new GLTFLoader();
+const texLoader = new THREE.TextureLoader();
+function tex(name, rep = 1) {
+  const t = texLoader.load('./assets/tex/' + name);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rep, rep);
+  t.anisotropy = 4;
+  return t;
+}
+function texData(name, rep = 1) {
+  const t = texLoader.load('./assets/tex/' + name);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rep, rep);
+  return t;
+}
+
+/* ============================== ROOM ============================== */
+const ROOM = { w: 15.5, d: 11.5, h: 4.3 };
+const room = new THREE.Group();
+scene.add(room);
+
+function buildRoom() {
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: tex('floor_Diffuse.jpg', 6), normalMap: texData('floor_nor_gl.jpg', 6),
+    roughnessMap: texData('floor_Rough.jpg', 6), roughness: 1, metalness: 0.02, color: 0x9c8a72,
+  });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), floorMat);
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+  room.add(floor);
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: tex('walls_Diffuse.jpg', 4), normalMap: texData('walls_nor_gl.jpg', 4),
+    roughnessMap: texData('walls_Rough.jpg', 4), roughness: 1, color: 0x6b5b48,
+  });
+  const wallGeo = new THREE.PlaneGeometry(ROOM.w, ROOM.h);
+  const back = new THREE.Mesh(wallGeo, wallMat);
+  back.position.set(0, ROOM.h / 2, -ROOM.d / 2); back.receiveShadow = true; room.add(back);
+  const front = back.clone(); front.position.z = ROOM.d / 2; front.rotation.y = Math.PI; room.add(front);
+  const sideGeo = new THREE.PlaneGeometry(ROOM.d, ROOM.h);
+  const sideL = new THREE.Mesh(sideGeo, wallMat);
+  sideL.position.set(-ROOM.w / 2, ROOM.h / 2, 0); sideL.rotation.y = Math.PI / 2; sideL.receiveShadow = true; room.add(sideL);
+  const sideR = sideL.clone(); sideR.position.x = ROOM.w / 2; sideR.rotation.y = -Math.PI / 2; room.add(sideR);
+
+  const ceilMat = new THREE.MeshStandardMaterial({
+    map: tex('ceiling_Diffuse.jpg', 5), roughnessMap: texData('ceiling_Rough.jpg', 5), roughness: 1, color: 0x6d6459,
+  });
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ceilMat);
+  ceil.rotation.x = Math.PI / 2; ceil.position.y = ROOM.h; room.add(ceil);
+
+  // baseboard + beams
+  const woodDark = new THREE.MeshStandardMaterial({ color: 0x2a211a, roughness: 0.75, metalness: 0.05 });
+  const beamGeo = new THREE.BoxGeometry(ROOM.w, 0.22, 0.22);
+  for (let i = -2; i <= 2; i++) {
+    const b = new THREE.Mesh(beamGeo, woodDark);
+    b.position.set(0, ROOM.h - 0.12, i * 2.6); room.add(b);
+  }
+  const skirting = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w, 0.3, 0.1), woodDark);
+  skirting.position.set(0, 0.15, -ROOM.d / 2 + 0.05); room.add(skirting);
+}
+
+/* ============================== TABLE / CHAIRS ============================== */
+const tableGroup = new THREE.Group();
+scene.add(tableGroup);
+let TABLE = { len: 6, wid: 1.75, h: 0.78 };
+
+function seatPositions(n, len, wid) {
+  // n seats: distribute along both long sides (+ ends when odd/even balancing)
+  const pos = [];
+  const perSide = Math.floor(n / 2);
+  const ends = n % 2;
+  const usable = len - 1.1;
+  for (let side = 0; side < 2; side++) {
+    const z = side === 0 ? -(wid / 2 + 0.62) : (wid / 2 + 0.62);
+    for (let i = 0; i < perSide; i++) {
+      const x = perSide === 1 ? 0 : -usable / 2 + (usable / (perSide - 1)) * i;
+      pos.push({ x, z, rot: side === 0 ? 0 : Math.PI });
+    }
+  }
+  if (ends) pos.push({ x: len / 2 + 0.72, z: 0, rot: Math.PI / 2 });
+  return pos;
+}
+
+/* ============================== CHARACTERS ============================== */
+const charGroup = new THREE.Group();
+scene.add(charGroup);
+const charObjs = [];
+
+function makeLabel(text) {
+  const c = document.createElement('canvas');
+  const dpr = 2;
+  c.width = 512 * dpr; c.height = 128 * dpr;
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.fillStyle = 'rgba(10,9,7,0.82)';
+  g.strokeStyle = 'rgba(200,162,74,0.85)';
+  g.lineWidth = 3;
+  const r = 22, w = 512, h = 128;
+  g.beginPath();
+  g.moveTo(r, 2); g.lineTo(w - r, 2); g.quadraticCurveTo(w - 2, 2, w - 2, r);
+  g.lineTo(w - 2, h - r); g.quadraticCurveTo(w - 2, h - 2, w - r, h - 2);
+  g.lineTo(r, h - 2); g.quadraticCurveTo(2, h - 2, 2, h - r);
+  g.lineTo(2, r); g.quadraticCurveTo(2, 2, r, 2);
+  g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#f2e7cf';
+  g.font = '700 46px Cairo, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, w / 2, h / 2 + 3);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false });
+  const s = new THREE.Sprite(m);
+  s.scale.set(1.06, 0.265, 1);
+  s.renderOrder = 999;
+  return s;
+}
+
+/* ============================== LOADING ============================== */
+const loadBar = document.getElementById('loadBar');
+const loadTxt = document.getElementById('loadTxt');
+const ASSETS = [];
+function addAsset(path) { ASSETS.push(path); }
+
+addAsset('./assets/decor-glb/dining_table.glb');
+addAsset('./assets/decor-glb/dining_chair_02.glb');
+addAsset('./assets/decor-glb/Chandelier_01.glb');
+addAsset('./assets/decor-glb/brass_candleholders.glb');
+addAsset('./assets/decor-glb/wine_bottles_01.glb');
+addAsset('./assets/decor-glb/wooden_bookshelf_worn.glb');
+addAsset('./assets/decor-glb/vintage_grandfather_clock_01.glb');
+addAsset('./assets/decor-glb/wine_barrel_01.glb');
+addAsset('./assets/decor-glb/wooden_crate_01.glb');
+addAsset('./assets/decor-glb/vintage_cabinet_01.glb');
+addAsset('./assets/decor-glb/hanging_picture_frame_01.glb');
+addAsset('./assets/decor-glb/hanging_picture_frame_02.glb');
+ROSTER.forEach(r => addAsset('./assets/chars-opt/' + r.slug + '.glb'));
+
+const loaded = {};
+let done = 0;
+function tick() {
+  done++;
+  const p = Math.round((done / ASSETS.length) * 100);
+  loadBar.style.width = p + '%';
+  loadTxt.textContent = p + '٪';
+}
+
+function loadAll() {
+  return new Promise((resolve) => {
+    let left = ASSETS.length;
+    ASSETS.forEach((p) => {
+      loader.load(p, (gltf) => {
+        loaded[p] = gltf.scene;
+        tick();
+        if (--left === 0) resolve();
+      }, undefined, (e) => {
+        console.warn('load fail', p, e);
+        tick();
+        if (--left === 0) resolve();
+      });
+    });
+  });
+}
+
+function prepModel(obj, { shadows = true } = {}) {
+  obj.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = shadows; o.receiveShadow = shadows;
+      if (o.material) {
+        o.material.side = THREE.FrontSide;
+        if (o.material.map) o.material.map.anisotropy = 4;
+        o.material.envMapIntensity = 0.5;
+      }
+    }
+  });
+  return obj;
+}
+
+function cloneModel(path) {
+  const src = loaded[path];
+  if (!src) return null;
+  const c = src.clone(true);
+  c.traverse(o => { if (o.isMesh && o.material) { o.material = o.material.clone(); } });
+  return prepModel(c);
+}
+
+function fitHeight(obj, h) {
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = new THREE.Vector3(); box.getSize(size);
+  const s = h / Math.max(0.001, size.y);
+  obj.scale.multiplyScalar(s);
+  const box2 = new THREE.Box3().setFromObject(obj);
+  return { bottom: box2.min.y, size: box2.getSize(new THREE.Vector3()) };
+}
+
+/* ============================== BUILD SCENE ============================== */
+let chandelierObj = null;
+
+function buildTableAndSeats() {
+  // clear
+  while (tableGroup.children.length) tableGroup.remove(tableGroup.children[0]);
+  charGroup.children.slice().forEach(c => charGroup.remove(c));
+  charObjs.length = 0;
+
+  const n = S.N;
+  const perSide = Math.floor(n / 2);
+  const len = Math.max(3.4, perSide * 0.78 + 1.2);
+  const wid = 1.9;
+  TABLE = { len, wid, h: 0.78 };
+
+  // table
+  const table = cloneModel('./assets/decor-glb/dining_table.glb');
+  if (table) {
+    const box = new THREE.Box3().setFromObject(table);
+    const size = box.getSize(new THREE.Vector3());
+    table.scale.set(len / size.x, 1, wid / size.z);
+    const box2 = new THREE.Box3().setFromObject(table);
+    table.position.y -= box2.min.y;
+    table.position.y += 0.0;
+    tableGroup.add(table);
+    // felt top, sitting on the real table surface
+    const topY = new THREE.Box3().setFromObject(table).max.y;
+    const felt = new THREE.Mesh(
+      new THREE.PlaneGeometry(len * 0.92, wid * 0.84),
+      new THREE.MeshStandardMaterial({ color: 0x24401f, roughness: 0.98, metalness: 0 })
+    );
+    felt.rotation.x = -Math.PI / 2;
+    felt.position.y = topY + 0.012;
+    felt.receiveShadow = true;
+    tableGroup.add(felt);
+    TABLE.h = topY;
+  }
+
+  // chairs + characters
+  const seats = seatPositions(n, len, wid);
+  S.cast.forEach((c, i) => {
+    const seat = seats[i] || seats[0];
+    const chair = cloneModel('./assets/decor-glb/dining_chair_02.glb');
+    if (chair) {
+      fitHeight(chair, 1.0);
+      const b = new THREE.Box3().setFromObject(chair);
+      chair.position.set(seat.x, -b.min.y, seat.z);
+      chair.rotation.y = seat.rot;
+      tableGroup.add(chair);
+    }
+    const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb');
+    if (model) {
+      const info = fitHeight(model, 1.74);
+      const dx = seat.x, dz = seat.z;
+      const L = Math.hypot(dx, dz) || 1;
+      const outX = dx + (dx / L) * 0.52;
+      const outZ = dz + (dz / L) * 0.52;
+      model.position.set(outX, -info.bottom, outZ);
+      model.rotation.y = Math.atan2(-outX, -outZ);
+      charGroup.add(model);
+      const label = makeLabel(c.name);
+      label.position.set(outX, 1.98, outZ);
+      charGroup.add(label);
+      charObjs.push({ model, label, seat, baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, -info.bottom, outZ) });
+    }
+  });
+
+  // chandelier
+  if (chandelierObj) scene.remove(chandelierObj);
+  chandelierObj = new THREE.Group();
+  const ch = cloneModel('./assets/decor-glb/Chandelier_01.glb');
+  if (ch) {
+    fitHeight(ch, 1.05);
+    const b = new THREE.Box3().setFromObject(ch);
+    ch.position.y = -b.min.y;
+    chandelierObj.add(ch);
+  }
+  const cord = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.012, 0.012, 1.1, 6),
+    new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.9 })
+  );
+  cord.position.y = 0.55; chandelierObj.add(cord);
+  chandelierObj.position.set(0, ROOM.h - 1.55, 0);
+  scene.add(chandelierObj);
+  chandelierLight.position.set(0, ROOM.h - 1.9, 0);
+
+  // rug
+  const oldRug = scene.getObjectByName('rug');
+  if (oldRug) scene.remove(oldRug);
+  const rug = new THREE.Mesh(
+    new THREE.PlaneGeometry(len + 3.2, wid + 3.4),
+    new THREE.MeshStandardMaterial({
+      map: tex('rug_Diffuse.jpg', 3), roughnessMap: texData('rug_Rough.jpg', 3),
+      roughness: 1, color: 0x6a5a4a, side: THREE.DoubleSide,
+    })
+  );
+  rug.name = 'rug';
+  rug.rotation.x = -Math.PI / 2; rug.position.y = 0.012; rug.receiveShadow = true;
+  scene.add(rug);
+
+  // props on the table
+  const bottles = cloneModel('./assets/decor-glb/wine_bottles_01.glb');
+  if (bottles) {
+    fitHeight(bottles, 0.34);
+    const b = new THREE.Box3().setFromObject(bottles);
+    bottles.position.set(len * 0.18, TABLE.h + 0.012 - b.min.y, 0.18);
+    tableGroup.add(bottles);
+  }
+  const candles = cloneModel('./assets/decor-glb/brass_candleholders.glb');
+  if (candles) {
+    fitHeight(candles, 0.42);
+    const b = new THREE.Box3().setFromObject(candles);
+    candles.position.set(-len * 0.2, TABLE.h + 0.012 - b.min.y, -0.1);
+    tableGroup.add(candles);
+    const cLight = new THREE.PointLight(0xffa94d, 4.5, 5.5, 2.2);
+    cLight.position.set(-len * 0.2, TABLE.h + 0.45, -0.1);
+    tableGroup.add(cLight);
+  }
+}
+
+function buildProps() {
+  const place = (path, x, z, ry, h, ry2 = 0) => {
+    const o = cloneModel(path);
+    if (!o) return null;
+    const info = fitHeight(o, h);
+    o.position.set(x, -info.bottom, z);
+    o.rotation.y = ry;
+    room.add(o);
+    return o;
+  };
+  place('./assets/decor-glb/wooden_bookshelf_worn.glb', -ROOM.w / 2 + 0.5, -2.4, Math.PI / 2, 2.3);
+  place('./assets/decor-glb/vintage_cabinet_01.glb', ROOM.w / 2 - 0.55, -2.0, -Math.PI / 2, 1.35);
+  place('./assets/decor-glb/vintage_grandfather_clock_01.glb', -ROOM.w / 2 + 0.45, 2.6, Math.PI / 2, 2.35);
+  place('./assets/decor-glb/wine_barrel_01.glb', ROOM.w / 2 - 0.8, 2.9, -Math.PI / 2, 1.0);
+  place('./assets/decor-glb/wooden_crate_01.glb', ROOM.w / 2 - 0.9, 4.2, -0.4, 0.8);
+  place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, -ROOM.d / 2 + 0.08, 0, 1.25);
+  place('./assets/decor-glb/hanging_picture_frame_02.glb', -3.4, -ROOM.d / 2 + 0.08, 0, 1.05);
+  place('./assets/decor-glb/hanging_picture_frame_02.glb', 3.4, -ROOM.d / 2 + 0.08, 0, 1.05);
+  place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, ROOM.d / 2 - 0.08, Math.PI, 1.15);
+
+  // wall sconces
+  [[-ROOM.w / 2 + 0.25, -0.6], [-ROOM.w / 2 + 0.25, 1.9]].forEach(([x, z]) => {
+    const o = cloneModel('./assets/decor-glb/brass_candleholders.glb');
+    if (!o) return;
+    const info = fitHeight(o, 0.5);
+    o.position.set(x, 1.9 - info.bottom, z);
+    room.add(o);
+    const l = new THREE.PointLight(0xffb060, 6, 7, 2.2);
+    l.position.set(x + 0.3, 2.2, z);
+    room.add(l);
+  });
+}
+
+/* ============================== CAMERA CINEMATIC ============================== */
+function cameraTo(pos, target, ms = 1200) {
+  const p0 = camera.position.clone(), t0 = controls.target.clone();
+  const p1 = new THREE.Vector3(...pos), t1 = new THREE.Vector3(...target);
+  const start = performance.now();
+  function step() {
+    const k = Math.min(1, (performance.now() - start) / ms);
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    camera.position.lerpVectors(p0, p1, e);
+    controls.target.lerpVectors(t0, t1, e);
+    controls.update();
+    if (k < 1) requestAnimationFrame(step);
+  }
+  step();
+}
+
+/* ============================== UI HELPERS ============================== */
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+function log(html, kind = '') {
+  const d = document.createElement('div');
+  d.innerHTML = kind ? `<span class="k">${kind}</span> ${html}` : html;
+  logEl.appendChild(d);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function toast(t) {
+  const el = $('toast');
+  el.textContent = t;
+  el.classList.add('on');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('on'), 2200);
+}
+function setActions(btns) {
+  const a = $('actions');
+  a.innerHTML = '';
+  btns.forEach(b => {
+    const el = document.createElement('button');
+    el.textContent = b.label;
+    el.className = b.cls || '';
+    if (b.disabled) el.disabled = true;
+    el.onclick = b.onClick;
+    a.appendChild(el);
+  });
+}
+function hint(t) { $('hint').textContent = t; }
+function showScreen(id, on = true) { $(id).classList.toggle('on', on); }
+function phaseChip() {
+  const el = $('phaseChip');
+  const night = S.phase === 'night';
+  el.innerHTML = night ? `🌙 <b>الليل</b> — الليلة ${S.night}` : `☀️ <b>النهار</b> — اليوم ${S.day}`;
+  el.className = 'chip ' + (night ? 'phase-night' : 'phase-day');
+}
+function aliveChip() {
+  const alive = S.players.filter(p => p.alive).length;
+  $('aliveChip').innerHTML = `👥 <b>${alive}</b> حي`;
+}
+
+/* ============================== GAME SETUP ============================== */
+function rolePlan(n) {
+  const mafiaCount = Math.max(2, Math.round(n / 4));
+  const roles = [];
+  roles.push('leader');
+  if (mafiaCount >= 3) roles.push('silencer');
+  for (let i = roles.length; i < mafiaCount; i++) roles.push('mafia');
+  roles.push('doctor', 'detective');
+  if (n >= 9) roles.push('sniper');
+  if (n >= 10) roles.push('mayor');
+  if (n >= 12) roles.push('avenger');
+  while (roles.length < n) roles.push('citizen');
+  return roles.slice(0, n);
+}
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function newGame(myId) {
+  S.N = S.cast.length;
+  S.myId = myId;
+  S.day = 1; S.night = 1; S.phase = 'night';
+  S.kill = null; S.protect = null; S.protectPrev = null; S.mute = null; S.check = null; S.shot = null;
+  S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = [];
+  const roles = shuffle(rolePlan(S.N));
+  S.players = S.cast.map((c, i) => ({
+    id: i, name: c.name, slug: c.slug, role: roles[i], alive: true, isHuman: i === myId,
+    said: 0, suspicion: {},
+  }));
+  S.players.forEach(p => S.players.forEach(q => { if (p.id !== q.id) p.suspicion[q.id] = 0.2 + Math.random() * 0.35; }));
+  // mafia know each other
+  const mafia = S.players.filter(p => ROLES[p.role].team === 'mafia');
+  mafia.forEach(m => mafia.forEach(o => { if (m.id !== o.id) m.suspicion[o.id] = 0; }));
+  // build scene
+  buildTableAndSeats();
+  refreshVisuals();
+  aliveChip(); phaseChip();
+  $('myChip').style.display = 'flex';
+  const me = S.players[myId];
+  $('myChip').innerHTML = `🎭 <b>${me.name}</b>`;
+  logEl.innerHTML = '';
+  logEl.classList.add('on');
+  log('الحكم: المجلس اتقفل. ٢٠ كرسي، عشرين دور، ومحدش عارف مين مين.', 'الحكم:');
+}
+
+function me() { return S.players[S.myId]; }
+function alivePlayers() { return S.players.filter(p => p.alive); }
+function byId(id) { return S.players[id]; }
+function mafiaAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 'mafia'); }
+function goodAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 'good'); }
+
+function refreshVisuals() {
+  charObjs.forEach((o, i) => {
+    const p = S.players[i];
+    if (!p) return;
+    const alive = p.alive;
+    o.model.traverse(m => {
+      if (m.isMesh && m.material) {
+        m.material.transparent = !alive;
+        m.material.opacity = alive ? 1 : 0.34;
+      }
+    });
+    o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
+    o.label.material.opacity = alive ? 1 : 0.4;
+  });
+}
+
+/* ============================== NIGHT ============================== */
+function startNight() {
+  S.phase = 'night';
+  phaseChip();
+  S.kill = null; S.protect = null; S.mute = null; S.check = null; S.shot = null;
+  S.mutedToday = null;
+  setNightMood(true);
+  log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', '🌙');
+  const steps = [];
+  if (mafiaAlive().length) steps.push(mafiaStep);
+  if (alivePlayers().some(p => p.role === 'doctor')) steps.push(doctorStep);
+  if (alivePlayers().some(p => p.role === 'silencer')) steps.push(silencerStep);
+  if (alivePlayers().some(p => p.role === 'detective')) steps.push(detectiveStep);
+  if (alivePlayers().some(p => p.role === 'sniper' && !S.sniperUsed)) steps.push(sniperStep);
+  runSteps(steps, () => resolveNight());
+}
+
+function runSteps(steps, done) {
+  if (!steps.length) return done();
+  const step = steps.shift();
+  step(() => runSteps(steps, done));
+}
+
+function askTarget(title, desc, filter, onPick, opts = {}) {
+  const list = alivePlayers().filter(filter);
+  if (!list.length) return onPick(null);
+  const card = $('modalCard');
+  card.innerHTML = `<h2>${title}</h2><p class="muted">${desc}</p>
+    <div class="grid" id="tgtGrid"></div>
+    <div class="row" style="justify-content:flex-end"><button class="ghost" id="tgtSkip">${opts.skipLabel || 'من غير اختيار'}</button></div>`;
+  const grid = card.querySelector('#tgtGrid');
+  list.forEach(p => {
+    const d = document.createElement('div');
+    d.className = 'pick';
+    d.innerHTML = `<span class="n">${p.id + 1}</span> ${p.name}`;
+    d.onclick = () => { showScreen('modal', false); onPick(p); };
+    grid.appendChild(d);
+  });
+  card.querySelector('#tgtSkip').onclick = () => { showScreen('modal', false); onPick(null); };
+  showScreen('modal');
+}
+
+function mafiaStep(next) {
+  const mafia = mafiaAlive();
+  const human = mafia.find(p => p.isHuman);
+  if (human && human.role === 'leader') {
+    hint('انت زعيم المافيا — اختار ضحية الليل');
+    askTarget('ضحية الليل', 'اختار لاعب يخرج في آخر الليل. القرار النهائي ليك.', p => ROLES[p.role].team !== 'mafia', (t) => {
+      S.kill = t ? t.id : null;
+      log(`الحكم: المافيا اختارت ضحيتها.`, '🌙');
+      next();
+    });
+    return;
+  }
+  // AI mafia decide
+  const good = goodAlive();
+  const leader = mafia.find(p => p.role === 'leader') || mafia[0];
+  const target = pickAITarget(leader, good, mafia);
+  S.kill = target ? target.id : null;
+  log('الحكم: المافيا صحيت واختارت ضحيتها في السر.', '🌙');
+  setTimeout(next, 500);
+}
+
+function pickAITarget(actor, candidates, teammates = []) {
+  let best = null, bestScore = -1;
+  candidates.forEach(c => {
+    let s = Math.random() * 0.4;
+    // prefer threats: those who talk a lot / who are known roles
+    s += (c.said || 0) * 0.12;
+    if (c.role === 'detective' || c.role === 'doctor' || c.role === 'mayor') s += 0.25;
+    if (teammates.some(t => t.id === c.id)) s -= 5;
+    if (s > bestScore) { bestScore = s; best = c; }
+  });
+  return best;
+}
+
+function doctorStep(next) {
+  const doc = alivePlayers().find(p => p.role === 'doctor');
+  if (!doc) return next();
+  if (doc.isHuman) {
+    hint('انت الطبيب — اختار مين تحميه الليلة');
+    askTarget('الحماية', 'اختار لاعب تحميه من الاغتيال. مش تقدر تحمي نفسك ليلتين ورا بعض.', p => !(S.protectPrev === p.id), (t) => {
+      S.protect = t ? t.id : null;
+      log('الحكم: الطبيب فتح عينه واختار.', '🌙');
+      next();
+    });
+    return;
+  }
+  const cands = alivePlayers().filter(p => p.id !== S.protectPrev);
+  const t = pickAITarget(doc, cands);
+  S.protect = t ? t.id : null;
+  setTimeout(next, 350);
+}
+
+function silencerStep(next) {
+  const s = alivePlayers().find(p => p.role === 'silencer');
+  if (!s) return next();
+  if (s.isHuman) {
+    hint('انت مسكّت المافيا — اختار مين يمنع من الكلام بكرة');
+    askTarget('المسكّت', 'اللاعب ده مش هيتكلم ولا يدافع في نهار بكرة.', p => p.id !== s.id, (t) => {
+      S.mute = t ? t.id : null;
+      log('الحكم: المسكّت اختار ضحيته.', '🌙');
+      next();
+    });
+    return;
+  }
+  const t = pickAITarget(s, alivePlayers().filter(p => p.id !== s.id && ROLES[p.role].team === 'good'));
+  S.mute = t ? t.id : null;
+  setTimeout(next, 300);
+}
+
+function detectiveStep(next) {
+  const d = alivePlayers().find(p => p.role === 'detective');
+  if (!d) return next();
+  if (d.isHuman) {
+    hint('انت المحقق — اختار لاعب تفحصه');
+    askTarget('التحقيق', 'هتعرف سرًا هل اللاعب ده من المافيا ولا صالح.', p => p.id !== d.id, (t) => {
+      if (!t) return next();
+      const isM = ROLES[t.role].team === 'mafia';
+      S.checkLog.push({ id: t.id, isMafia: isM });
+      log(`الحكم (سرًا ليك): <b>${t.name}</b> ${isM ? 'من المافيا' : 'صالح'}.`, '🔎');
+      toast(`${t.name}: ${isM ? 'مافيا' : 'صالح'}`);
+      next();
+    });
+    return;
+  }
+  const checked = new Set(S.checkLog.map(c => c.id));
+  const cands = alivePlayers().filter(p => p.id !== d.id && !checked.has(p.id));
+  const t = cands[Math.floor(Math.random() * cands.length)];
+  S.check = t ? t.id : null;
+  setTimeout(next, 300);
+}
+
+function sniperStep(next) {
+  const s = alivePlayers().find(p => p.role === 'sniper');
+  if (!s) return next();
+  if (s.isHuman) {
+    hint('انت القناص — عندك طلقة واحدة في اللعبة');
+    askTarget('طلقة القناص', 'تقدر تستخدمها مرة واحدة بس. متأكد؟', p => p.id !== s.id, (t) => {
+      if (t) { S.shot = t.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', '💥'); }
+      next();
+    }, { skipLabel: 'مش هضرب النهاردة' });
+    return;
+  }
+  setTimeout(next, 250);
+}
+
+function resolveNight() {
+  const deaths = [];
+  if (S.kill != null && S.kill !== S.protect) deaths.push({ id: S.kill, cause: 'مافيا' });
+  if (S.shot != null && S.shot !== S.protect && !deaths.some(d => d.id === S.shot)) deaths.push({ id: S.shot, cause: 'قناص' });
+  S.protectPrev = S.protect;
+  S.mutedToday = S.mute;
+  S.phase = 'day';
+  setNightMood(false);
+  phaseChip();
+  const alive = alivePlayers().length;
+  if (!deaths.length) {
+    log('الحكم: صباح جديد… ومحدش خرج الليلة. الحماية نجحت.', '☀️');
+  } else {
+    deaths.forEach(d => {
+      log(`الحكم: <b>${byId(d.id).name}</b> خرج من اللعبة (${d.cause}).`, '☀️');
+      killPlayer(d.id, () => {});
+    });
+  }
+  if (S.mutedToday != null && byId(S.mutedToday)?.alive) {
+    log(`الحكم: <b>${byId(S.mutedToday).name}</b> مسكّت — مش هيتكلم النهاردة.`, '🤐');
+  }
+  refreshVisuals(); aliveChip();
+  setTimeout(() => {
+    if (checkWin()) return;
+    if (deaths.length) pendingAvenger(deaths.map(d => d.id), startDay);
+    else startDay();
+  }, 900);
+}
+
+function killPlayer(id, cb) {
+  const p = byId(id);
+  if (!p || !p.alive) return cb && cb();
+  p.alive = false;
+  refreshVisuals();
+  aliveChip();
+  if (p.role === 'leader') {
+    const next = mafiaAlive()[0];
+    if (next) { next.role = 'leader'; log(`الحكم: قيادة المافيا انتقلت لـ<b>${next.name}</b>.`, '🩸'); }
+  }
+  if (p.role === 'avenger') {
+    if (p.isHuman) {
+      askTarget('الانتقام', 'انت الولد الصالح المنتقم — اختار لاعب يخرج معاك.', q => q.alive, (t) => {
+        if (t) { log(`الحكم: <b>${p.name}</b> خرج ومعه <b>${t.name}</b>.`, '🩸'); killPlayer(t.id, () => { checkWin(); cb && cb(); }); }
+        else { checkWin(); cb && cb(); }
+      });
+    } else {
+      const t = pickAITarget(p, alivePlayers().filter(q => q.id !== p.id));
+      if (t) { log(`الحكم: <b>${p.name}</b> كان المنتقم — خرج ومعه <b>${t.name}</b>.`, '🩸'); killPlayer(t.id, () => {}); }
+    }
+  }
+  cb && cb();
+}
+
+function pendingAvenger(ids, done) {
+  done();
+}
+
+/* ============================== DAY ============================== */
+function startDay() {
+  S.phase = 'day';
+  phaseChip();
+  const alive = alivePlayers();
+  const humanMuted = S.mutedToday === S.myId && me().alive;
+  hint(humanMuted ? 'انت مسكّت النهاردة — تقدر تسمع بس' : 'اسمع الكلام، وراقب مين بيتلخبط');
+  setActions([{ label: 'كمّل النقاش', cls: 'primary', onClick: () => discussion() }]);
+  if (humanMuted) setActions([{ label: 'اسمع بس (مسكّت)', cls: 'ghost', disabled: true }]);
+  discussion();
+}
+
+const LINES = {
+  accuse: [
+    'أنا شاكك في {b}. كلامه اتلخبط لما جينا على الليل.',
+    '{b} سكت فجأة أول ما اتكلمنا عن الاغتيال.',
+    'أنا مع ترشيح {b}. مش مطمن له من أول يوم.',
+    '{b} بيدافع عن نفسه زيادة عن اللزوم.',
+    'لو أنا مكانكم كنت رشحت {b} على طول.',
+    '{b} كان أول واحد يغيّر الموضوع.',
+  ],
+  defend: [
+    'أنا صالح. لو خرّجتوني هتندموا بكرة.',
+    'أنا مش مافيا، وأي حد بيقول غير كده بيلعب على خوفكم.',
+    'شوفوا تصويتي امبارح، أنا مع الصالحين.',
+    'أنا معاكم، بس بترشيح {b} مش أنا.',
+  ],
+  agree: [
+    'أنا مع {b} في اللي قاله.',
+    'كلام {b} منطقي، مش عارف ليه بتشكوا فيه.',
+    'أنا مش هصوّت على {b} النهاردة.',
+  ],
+};
+
+function say(p, text) {
+  p.said = (p.said || 0) + 1;
+  log(`<b>${p.name}</b>: ${text}`);
+}
+
+function discussion() {
+  const alive = alivePlayers().filter(p => !p.isHuman);
+  const muted = S.mutedToday;
+  const speakers = shuffle(alive.slice()).slice(0, Math.min(5, alive.length));
+  speakers.forEach((p, i) => {
+    setTimeout(() => {
+      if (!p.alive) return;
+      if (p.id === muted) { log(`الحكم: <b>${p.name}</b> مسكّت ومش هيتكلم.`, '🤐'); return; }
+      const others = alivePlayers().filter(q => q.id !== p.id);
+      const t = pickAITarget(p, others);
+      if (!t) return;
+      const pool = Math.random() < 0.75 ? LINES.accuse : LINES.agree;
+      const line = pool[Math.floor(Math.random() * pool.length)].replace('{b}', `<b>${t.name}</b>`);
+      say(p, line);
+      // suspicion ripple
+      if (pool === LINES.accuse) bumpSuspicion(p, t.id, 0.12);
+    }, 400 * i);
+  });
+  setTimeout(() => {
+    if (!me().alive) return voting();
+    setActions([
+      { label: 'اتهم حد', cls: 'primary', onClick: () => accusePick() },
+      { label: 'اسكت واسمع', cls: 'ghost', onClick: () => voting() },
+    ]);
+    hint('دورك: تقدر تتهم حد أو تسكت');
+  }, 400 * speakers.length + 500);
+}
+
+function bumpSuspicion(from, targetId, amount) {
+  S.players.forEach(p => {
+    if (p.id === from.id || p.id === targetId) return;
+    if (p.suspicion[targetId] != null) p.suspicion[targetId] += amount * (0.5 + Math.random());
+  });
+}
+
+function accusePick() {
+  askTarget('اتهام', 'اختار مين تشك فيه قدام المجلس.', p => p.id !== S.myId && p.alive, (t) => {
+    if (t) {
+      say(me(), `أنا شاكك في <b>${t.name}</b>. عايز أسمع دفاعه.`);
+      bumpSuspicion(me(), t.id, 0.25);
+    }
+    voting();
+  }, { skipLabel: 'مش هتهم حد' });
+}
+
+function voting() {
+  const alive = alivePlayers();
+  const tally = {};
+  alive.forEach(p => {
+    let target = null;
+    if (p.isHuman) return;
+    const cands = alive.filter(q => q.id !== p.id);
+    const scored = cands.map(c => ({ c, s: (p.suspicion[c.id] ?? 0.3) + Math.random() * 0.25 }));
+    scored.sort((a, b) => b.s - a.s);
+    target = scored[0].c;
+    tally[target.id] = (tally[target.id] || 0) + 1;
+    log(`<b>${p.name}</b> صوّت لـ<b>${target.name}</b>.`);
+  });
+  if (me().alive) {
+    askTarget('تصويتك', 'اختار مين تخرجه من المجلس.', p => p.id !== S.myId && p.alive, (t) => {
+      if (t) { tally[t.id] = (tally[t.id] || 0) + 1; log(`<b>${me().name}</b> صوّت لـ<b>${t.name}</b>.`); }
+      finishVote(tally);
+    }, { skipLabel: 'ممتنع' });
+    return;
+  }
+  finishVote(tally);
+}
+
+function finishVote(tally) {
+  const entries = Object.entries(tally).map(([id, v]) => ({ id: +id, v })).sort((a, b) => b.v - a.v);
+  if (!entries.length) { endDayNoExecution('محدش صوّت.'); return; }
+  const top = entries[0];
+  const tied = entries.filter(e => e.v === top.v);
+  let target = byId(top.id);
+  if (tied.length > 1) {
+    const mayor = alivePlayers().find(p => p.role === 'mayor');
+    if (mayor) {
+      target = byId(tied[0].id);
+      log(`الحكم: تعادل — والعمدة <b>${mayor.name}</b> كسر التعادل.`, '⚖️');
+    } else {
+      log('الحكم: تعادل في الأصوات — محدش هيخرج النهاردة.', '⚖️');
+      endDayNoExecution(null);
+      return;
+    }
+  }
+  // defense
+  const card = $('modalCard');
+  card.innerHTML = `<h2>دفاع أخير: ${target.name}</h2>
+    <p id="defLine" class="muted">…</p>
+    <div class="row" style="justify-content:flex-end">
+      <button class="ghost" id="defKeep">سيبوه</button>
+      <button class="danger" id="defOut">اخرجوه</button>
+    </div>`;
+  showScreen('modal');
+  const others = alivePlayers().filter(q => q.id !== target.id);
+  const b = others[Math.floor(Math.random() * others.length)];
+  const line = LINES.defend[Math.floor(Math.random() * LINES.defend.length)].replace('{b}', b ? b.name : 'حد تاني');
+  setTimeout(() => { card.querySelector('#defLine').textContent = `${target.name}: ${line}`; }, 350);
+  card.querySelector('#defKeep').onclick = () => { showScreen('modal', false); endDayNoExecution(`المجلس قرر يسيب <b>${target.name}</b>.`); };
+  card.querySelector('#defOut').onclick = () => {
+    showScreen('modal', false);
+    log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, '⚖️');
+    killPlayer(target.id, () => {
+      refreshVisuals(); aliveChip();
+      if (checkWin()) return;
+      nextNight();
+    });
+  };
+}
+
+function endDayNoExecution(msg) {
+  if (msg) log('الحكم: ' + msg, '⚖️');
+  if (checkWin()) return;
+  nextNight();
+}
+
+function nextNight() {
+  S.day++; S.night++;
+  setActions([]);
+  hint('الليل رجع تاني…');
+  setTimeout(() => startNight(), 700);
+}
+
+/* ============================== WIN ============================== */
+function checkWin() {
+  const m = mafiaAlive().length, g = goodAlive().length;
+  if (m === 0) { endGame('good'); return true; }
+  if (m >= g) { endGame('mafia'); return true; }
+  return false;
+}
+
+function endGame(team) {
+  S.over = true;
+  setActions([]);
+  const card = $('modalCard');
+  const iWin = ROLES[me().role].team === team;
+  const mafiaNames = S.players.filter(p => ROLES[p.role].team === 'mafia').map(p => `${p.name} (${ROLES[p.role].name})`).join(' · ');
+  card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
+    <p>${iWin ? 'ومبروك عليك، انت في الفريق الكسبان.' : 'الفريق التاني خد الجولة دي.'}</p>
+    <p class="muted">فريق المافيا كان: ${mafiaNames}</p>
+    <div class="row" style="justify-content:flex-end">
+      <button class="ghost" id="endRules">القوانين</button>
+      <button class="primary" id="endAgain">جولة جديدة</button>
+    </div>`;
+  showScreen('modal');
+  card.querySelector('#endAgain').onclick = () => { showScreen('modal', false); location.reload(); };
+  card.querySelector('#endRules').onclick = showRules;
+}
+
+function showRules() {
+  const card = $('modalCard');
+  card.innerHTML = `<h2>قوانين المجلس</h2>
+  <div class="list">
+    <div class="li"><span>فريق المافيا</span><span class="tag mafia">زعيم · فرد · مسكّت</span></div>
+    <div class="li"><span>فريق الصالحين</span><span class="tag good">مواطن · طبيب · محقق · قناص · عمدة · منتقم</span></div>
+    <div class="li"><span>فوز الصالحين</span><span>خروج كل المافيا</span></div>
+    <div class="li"><span>فوز المافيا</span><span>عددها يساوي أو يزيد على الباقي</span></div>
+    <div class="li"><span>ترتيب الليل</span><span>مافيا → طبيب → مسكّت → محقق → قناص</span></div>
+    <div class="li"><span>التعادل</span><span>العمدة يكسر التعادل، وإلا محدش يخرج</span></div>
+    <div class="li"><span>الخارج</span><span>مش بيتكلم ولا بيصوّت ولا بيلمّح</span></div>
+  </div>
+  <div class="row" style="justify-content:flex-end"><button class="primary" id="rulesOk">تمام</button></div>`;
+  showScreen('modal');
+  card.querySelector('#rulesOk').onclick = () => showScreen('modal', false);
+}
+
+/* ============================== MOOD ============================== */
+function setNightMood(night) {
+  const to = night
+    ? { chand: 12, fill: 3.2, hemi: 0.16, exp: 0.9, fog: 0x08080d, fd: 0.03 }
+    : { chand: 30, fill: 0.0, hemi: 0.36, exp: 1.16, fog: 0x0a0a0e, fd: 0.02 };
+  const start = performance.now();
+  const from = { chand: chandelierLight.intensity, fill: fill.intensity, hemi: hemi.intensity, exp: renderer.toneMappingExposure, fd: scene.fog.density };
+  function step() {
+    const k = Math.min(1, (performance.now() - start) / 1400);
+    const e = k * k * (3 - 2 * k);
+    chandelierLight.intensity = from.chand + (to.chand - from.chand) * e;
+    fill.intensity = from.fill + (to.fill - from.fill) * e;
+    hemi.intensity = from.hemi + (to.hemi - from.hemi) * e;
+    renderer.toneMappingExposure = from.exp + (to.exp - from.exp) * e;
+    scene.fog.density = from.fd + (to.fd - from.fd) * e;
+    if (k < 1) requestAnimationFrame(step);
+  }
+  step();
+}
+
+/* ============================== BOOT ============================== */
+function buildPickGrid() {
+  const grid = $('pickGrid');
+  grid.innerHTML = '';
+  const n = S.N;
+  S.cast = ROSTER.slice(0, n).map(r => ({ ...r }));
+  S.cast.forEach((c, i) => {
+    const d = document.createElement('div');
+    d.className = 'pick';
+    d.innerHTML = `<span class="n">${i + 1}</span> ${c.name}`;
+    d.onclick = () => {
+      grid.querySelectorAll('.pick').forEach(x => x.classList.remove('sel'));
+      d.classList.add('sel');
+      grid.dataset.sel = i;
+    };
+    grid.appendChild(d);
+  });
+  grid.dataset.sel = 0;
+  grid.querySelector('.pick')?.classList.add('sel');
+}
+
+function wireUI() {
+  const row = $('countRow');
+  row.innerHTML = '';
+  [8, 10, 12, 14, 16, 18, 20].forEach(n => {
+    const b = document.createElement('button');
+    b.textContent = n;
+    b.className = n === S.N ? 'primary' : 'ghost';
+    b.onclick = () => {
+      S.N = n;
+      row.querySelectorAll('button').forEach(x => x.className = 'ghost');
+      b.className = 'primary';
+    };
+    row.appendChild(b);
+  });
+  $('btnStart').onclick = () => {
+    showScreen('startScreen', false);
+    buildPickGrid();
+    showScreen('pickScreen');
+  };
+  $('btnRules').onclick = showRules;
+  $('btnPickRandom').onclick = () => {
+    const i = Math.floor(Math.random() * S.cast.length);
+    const grid = $('pickGrid');
+    grid.querySelectorAll('.pick').forEach((x, k) => x.classList.toggle('sel', k === i));
+    grid.dataset.sel = i;
+  };
+  $('btnPickGo').onclick = () => {
+    const i = +( $('pickGrid').dataset.sel || 0 );
+    showScreen('pickScreen', false);
+    newGame(i);
+    const p = me();
+    const r = ROLES[p.role];
+    $('roleFor').textContent = `${p.name} — دورك`;
+    $('roleName').textContent = r.name;
+    $('roleTeam').textContent = r.team === 'mafia' ? 'فريق المافيا' : 'فريق الصالحين';
+    $('roleTeam').className = 'team ' + (r.team === 'mafia' ? 'tag mafia' : 'tag good');
+    $('roleDesc').textContent = r.desc;
+    showScreen('roleScreen');
+    cameraTo([0, 3.5, 7.4], [0, 1.15, 0], 1600);
+  };
+  $('btnRoleOk').onclick = () => {
+    showScreen('roleScreen', false);
+    startNight();
+  };
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  const t = performance.now() * 0.001;
+  if (chandelierObj) chandelierObj.rotation.y = Math.sin(t * 0.12) * 0.05;
+  renderer.render(scene, camera);
+}
+
+(async function boot() {
+  buildRoom();
+  buildProps();
+  S.cast = ROSTER.slice(0, 16);
+  S.N = 16;
+  buildTableAndSeats();
+  animate();
+  wireUI();
+  cameraTo([0, 4.1, 9.2], [0, 1.05, 0], 2600);
+  await loadAll();
+  // rebuild with real assets now loaded
+  buildTableAndSeats();
+  $('loader').style.opacity = '0';
+  setTimeout(() => $('loader').style.display = 'none', 600);
+})();
