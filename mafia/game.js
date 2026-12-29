@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0146';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0146';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0146';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0146';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0146';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0146';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0146';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0146';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0149';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0149';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0149';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0149';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0149';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0149';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0149';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0149';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -849,6 +849,30 @@ function judgeMaterial() {
   return new THREE.MeshStandardMaterial({ color: 0x6a6258, emissive: 0x241a10, emissiveIntensity: 0.8, roughness: 0.6, side: THREE.DoubleSide, vertexColors: false });
 }
 
+function fallbackCharModel() {
+  for (const r of ROSTER) {
+    const m = cloneModel('./assets/chars-opt/' + r.slug + '.glb');
+    if (m) return m;
+  }
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.85, 6, 12),
+    new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.8 }));
+  body.position.y = 0.9; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0x9c7a5f, roughness: 0.7 }));
+  head.position.y = 1.55; g.add(head);
+  return g;
+}
+
+function ensureSeats() {
+  if (!S.cast || !S.cast.length) return;
+  const missing = S.cast.some((c, i) => !charObjs[i] || !charObjs[i].model);
+  if (!missing) return;
+  if (S.players.length) return;          // اللعبة بدأت خلاص، مانلمسش الكراسي
+  builtN = 0;
+  buildTableAndSeats();
+}
+
 function buildTableAndSeats() {
   if (builtN === S.N && charObjs.length) return;
   // clear (materials are per-mesh clones; geometry is shared with the loaded source, so only materials are disposed)
@@ -955,7 +979,7 @@ function buildTableAndSeats() {
       chair.rotation.y = seat.rot + Math.PI;   // الكرسي يبقى ضهره بره والقعدة قصاد الطاولة
       tableGroup.add(chair);
     }
-    const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb');
+    const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb') || fallbackCharModel();
     if (model) {
       const info = fitHeight(model, 1.74);
       const outX = seat.x, outZ = seat.z;   // نفس مكان الكرسي بالظبط
@@ -1616,6 +1640,7 @@ function bumpSuspicion(from, targetId, amount) {
 }
 
 function accusePick() {
+  if (me() && ROLES[me().role] && ROLES[me().role].team === 'judge') { voting(); return; }   // الحكم مايتهمش
   askTarget('اتهام', 'اختار مين تشك فيه قدام المجلس.', p => p.id !== S.myId && p.alive, (t) => {
     if (t) {
       say(me(), `أنا شاكك في <b>${t.name}</b>. عايز أسمع دفاعه.`);
@@ -1640,7 +1665,7 @@ function voting() {
     tally[target.id] = (tally[target.id] || 0) + 1;
     log(`<b>${p.name}</b> صوّت لـ<b>${target.name}</b>.`);
   });
-  if (me().alive) {
+  if (me().alive && ROLES[me().role].team !== 'judge') {
     askTarget('تصويتك', 'اختار مين تخرجه من المجلس.', p => p.id !== S.myId && p.alive, (t) => {
       if (t) { tally[t.id] = (tally[t.id] || 0) + 1; log(`<b>${me().name}</b> صوّت لـ<b>${t.name}</b>.`); }
       finishVote(tally);
@@ -2374,8 +2399,11 @@ function animate() {
     loadDeferred().then(() => {
       try { buildProps(); } catch (e) {}
       // الشخصيات الباقية وصلت: نبني الكراسي من أول وجديد قبل ما اللعبة تبدأ
-      try { if (!S.players.length) { builtN = 0; buildTableAndSeats(); } } catch (e) {}
+      try { ensureSeats(); } catch (e) {}
     });
     loadJudgeRig();
+    // ضمان إن الكراسي مليانة حتى لو التحميل البطيء اتأخر
+    setTimeout(() => { try { ensureSeats(); } catch (e) {} }, 6000);
+    setTimeout(() => { try { ensureSeats(); } catch (e) {} }, 14000);
   }, 900);
 })();
