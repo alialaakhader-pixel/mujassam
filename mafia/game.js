@@ -49,18 +49,19 @@ const S = {
 
 /* ============================== THREE SETUP ============================== */
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const LITE = new URLSearchParams(location.search).has('lite');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LITE, powerPreference: 'high-performance' });
+renderer.setPixelRatio(LITE ? 0.7 : Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !LITE;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.02;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x06060a);
-scene.fog = new THREE.FogExp2(0x0a0a0e, 0.022);
+scene.background = new THREE.Color(0x050508);
+scene.fog = new THREE.FogExp2(0x06060b, 0.038);
 
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 120);
 camera.position.set(0, 4.1, 9.2);
@@ -80,10 +81,10 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
 scene.environmentIntensity = 0.32;
 
 /* ============================== LIGHTS ============================== */
-const hemi = new THREE.HemisphereLight(0x9a8f7a, 0x141210, 0.34);
+const hemi = new THREE.HemisphereLight(0x40507a, 0x0a0a0c, 0.34);
 scene.add(hemi);
 
-const key = new THREE.DirectionalLight(0xffd9a0, 0.55);
+const key = new THREE.DirectionalLight(0xffc98a, 0.5);
 key.position.set(4, 9, 5);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
@@ -93,13 +94,51 @@ key.shadow.camera.top = 12; key.shadow.camera.bottom = -12;
 key.shadow.bias = -0.0006;
 scene.add(key);
 
-const chandelierLight = new THREE.PointLight(0xffb266, 26, 16, 2.1);
+const chandelierLight = new THREE.PointLight(0xffb060, 10, 13, 2.2);
 chandelierLight.position.set(0, 3.0, 0);
 scene.add(chandelierLight);
 
-const fill = new THREE.PointLight(0x88aaff, 0, 14, 2.4); // night blue
+const fill = new THREE.PointLight(0x5c7bff, 0, 16, 2.4); // night blue
 fill.position.set(0, 2.4, 5.4);
 scene.add(fill);
+
+// ---- El6 mafia cinematic rig: gold spot from above, blood-red rim, drifting smoke
+const tableSpot = new THREE.SpotLight(0xffcf8a, 78, 18, 0.95, 0.62, 1.5);
+tableSpot.position.set(0, 4.05, 0);
+tableSpot.target.position.set(0, 0.8, 0);
+tableSpot.castShadow = true;
+tableSpot.shadow.mapSize.set(1024, 1024);
+tableSpot.shadow.bias = -0.0008;
+scene.add(tableSpot); scene.add(tableSpot.target);
+
+const redRim = new THREE.PointLight(0xff2233, 9, 12, 2.3);
+redRim.position.set(0, 2.1, -4.6);
+scene.add(redRim);
+
+const redRim2 = new THREE.PointLight(0xff3322, 6, 10, 2.4);
+redRim2.position.set(-4.5, 1.8, 2.6);
+scene.add(redRim2);
+
+function smokeTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(128, 128, 8, 128, 128, 128);
+  grd.addColorStop(0, 'rgba(190,190,205,0.55)');
+  grd.addColorStop(0.55, 'rgba(150,150,170,0.18)');
+  grd.addColorStop(1, 'rgba(120,120,140,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const smokeTex = smokeTexture();
+const smokeSprites = [];
+for (let i = 0; i < 9; i++) {
+  const m = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0.055, depthWrite: false, blending: THREE.AdditiveBlending });
+  const sp = new THREE.Sprite(m);
+  sp.scale.set(6 + Math.random() * 6, 4 + Math.random() * 4, 1);
+  sp.position.set((Math.random() - 0.5) * 11, 1.1 + Math.random() * 1.6, (Math.random() - 0.5) * 8);
+  sp.userData = { speed: 0.05 + Math.random() * 0.09, phase: Math.random() * 6.28, baseY: sp.position.y };
+  scene.add(sp); smokeSprites.push(sp);
+}
 
 /* ============================== MATERIALS ============================== */
 const loader = new GLTFLoader();
@@ -127,15 +166,15 @@ scene.add(room);
 function buildRoom() {
   const floorMat = new THREE.MeshStandardMaterial({
     map: tex('floor_Diffuse.jpg', 6), normalMap: texData('floor_nor_gl.jpg', 6),
-    roughnessMap: texData('floor_Rough.jpg', 6), roughness: 1, metalness: 0.02, color: 0x9c8a72,
+    roughnessMap: texData('floor_Rough.jpg', 6), roughness: 0.62, metalness: 0.12, color: 0x2b2b31,
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), floorMat);
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
   room.add(floor);
 
   const wallMat = new THREE.MeshStandardMaterial({
-    map: tex('walls_Diffuse.jpg', 4), normalMap: texData('walls_nor_gl.jpg', 4),
-    roughnessMap: texData('walls_Rough.jpg', 4), roughness: 1, color: 0x6b5b48,
+    map: tex('walls_Diffuse.jpg', 1), normalMap: texData('walls_nor_gl.jpg', 1),
+    roughnessMap: texData('walls_Rough.jpg', 1), roughness: 0.78, metalness: 0.06, color: 0x1b1b20,
   });
   const wallGeo = new THREE.PlaneGeometry(ROOM.w, ROOM.h);
   const back = new THREE.Mesh(wallGeo, wallMat);
@@ -147,13 +186,13 @@ function buildRoom() {
   const sideR = sideL.clone(); sideR.position.x = ROOM.w / 2; sideR.rotation.y = -Math.PI / 2; room.add(sideR);
 
   const ceilMat = new THREE.MeshStandardMaterial({
-    map: tex('ceiling_Diffuse.jpg', 5), roughnessMap: texData('ceiling_Rough.jpg', 5), roughness: 1, color: 0x6d6459,
+    map: tex('ceiling_Diffuse.jpg', 5), roughnessMap: texData('ceiling_Rough.jpg', 5), roughness: 0.9, color: 0x141418,
   });
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ceilMat);
   ceil.rotation.x = Math.PI / 2; ceil.position.y = ROOM.h; room.add(ceil);
 
   // baseboard + beams
-  const woodDark = new THREE.MeshStandardMaterial({ color: 0x2a211a, roughness: 0.75, metalness: 0.05 });
+  const woodDark = new THREE.MeshStandardMaterial({ color: 0x101013, roughness: 0.55, metalness: 0.35 });
   const beamGeo = new THREE.BoxGeometry(ROOM.w, 0.22, 0.22);
   for (let i = -2; i <= 2; i++) {
     const b = new THREE.Mesh(beamGeo, woodDark);
@@ -325,7 +364,7 @@ function buildTableAndSeats() {
     const topY = new THREE.Box3().setFromObject(table).max.y;
     const felt = new THREE.Mesh(
       new THREE.PlaneGeometry(len * 0.92, wid * 0.84),
-      new THREE.MeshStandardMaterial({ color: 0x24401f, roughness: 0.98, metalness: 0 })
+      new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.42, metalness: 0.35 })
     );
     felt.rotation.x = -Math.PI / 2;
     felt.position.y = topY + 0.012;
@@ -389,7 +428,7 @@ function buildTableAndSeats() {
     new THREE.PlaneGeometry(len + 3.2, wid + 3.4),
     new THREE.MeshStandardMaterial({
       map: tex('rug_Diffuse.jpg', 3), roughnessMap: texData('rug_Rough.jpg', 3),
-      roughness: 1, color: 0x6a5a4a, side: THREE.DoubleSide,
+      roughness: 0.95, color: 0x2a1418, side: THREE.DoubleSide,
     })
   );
   rug.name = 'rug';
@@ -984,8 +1023,8 @@ function showRules() {
 /* ============================== MOOD ============================== */
 function setNightMood(night) {
   const to = night
-    ? { chand: 12, fill: 3.2, hemi: 0.16, exp: 0.9, fog: 0x08080d, fd: 0.03 }
-    : { chand: 30, fill: 0.0, hemi: 0.36, exp: 1.16, fog: 0x0a0a0e, fd: 0.02 };
+    ? { chand: 5, fill: 4.2, hemi: 0.12, exp: 0.82, fog: 0x05050a, fd: 0.045 }
+    : { chand: 14, fill: 0.0, hemi: 0.24, exp: 1.0, fog: 0x06060b, fd: 0.032 };
   const start = performance.now();
   const from = { chand: chandelierLight.intensity, fill: fill.intensity, hemi: hemi.intensity, exp: renderer.toneMappingExposure, fd: scene.fog.density };
   function step() {
@@ -1079,6 +1118,12 @@ function animate() {
   controls.update();
   const t = performance.now() * 0.001;
   if (chandelierObj) chandelierObj.rotation.y = Math.sin(t * 0.12) * 0.05;
+  smokeSprites.forEach((sp, i) => {
+    sp.position.x += Math.sin(t * 0.13 + sp.userData.phase) * 0.0016;
+    sp.position.y = sp.userData.baseY + Math.sin(t * 0.19 + i) * 0.07;
+    sp.material.opacity = 0.045 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.25 + i));
+  });
+  redRim.intensity = 8 + Math.sin(t * 0.9) * 1.6;
   renderer.render(scene, camera);
 }
 
