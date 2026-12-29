@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2312';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2312';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2312';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2312';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2312';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2312';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2312';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2334';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2334';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2334';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2334';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2334';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2334';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2334';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
@@ -359,6 +359,48 @@ function fpFrame() {
     .add(new THREE.Vector3(-0.08 * f, -0.12 * f, 0)));
   cam.updateMatrixWorld();
 }
+// ===== منظور أول من مقعد اللاعب =====
+const EYE = { on: false, baseYaw: 0, yaw: 0, pitch: -0.16, dragging: false, lx: 0, ly: 0 };
+function eyeEnter() {
+  const o = charObjs[S.myId];
+  if (!o || !o.model) return false;
+  EYE.on = true;
+  controls.enabled = false;
+  charObjs.forEach((c, i) => { if (c.model) c.model.visible = i !== S.myId; });
+  const pos = o.model.position;
+  EYE.pos = new THREE.Vector3(pos.x, 1.62, pos.z);
+  camera.position.copy(EYE.pos);
+  const dir = new THREE.Vector3(-pos.x, 0, -pos.z).normalize();
+  EYE.baseYaw = Math.atan2(-dir.x, -dir.z);
+  EYE.yaw = 0; EYE.pitch = -0.16;
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(EYE.pitch, EYE.baseYaw, 0);
+  return true;
+}
+function eyeExit() {
+  EYE.on = false;
+  controls.enabled = true;
+  charObjs.forEach(c => { if (c.model) c.model.visible = true; });
+}
+function eyeUpdate() {
+  if (!EYE.on || !EYE.pos) return;
+  camera.position.copy(EYE.pos);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(EYE.pitch, EYE.baseYaw + EYE.yaw, 0);
+}
+function eyeBindDrag() {
+  const el = renderer.domElement;
+  el.addEventListener('pointerdown', (e) => { if (!EYE.on) return; EYE.dragging = true; EYE.lx = e.clientX; EYE.ly = e.clientY; });
+  addEventListener('pointerup', () => { EYE.dragging = false; });
+  addEventListener('pointermove', (e) => {
+    if (!EYE.on || !EYE.dragging) return;
+    EYE.yaw = Math.max(-1.2, Math.min(1.2, EYE.yaw - (e.clientX - EYE.lx) * 0.004));
+    EYE.pitch = Math.max(-0.6, Math.min(0.35, EYE.pitch - (e.clientY - EYE.ly) * 0.003));
+    EYE.lx = e.clientX; EYE.ly = e.clientY;
+  });
+}
+eyeBindDrag();
+
 function fpHeadPos(p) {
   const o = charObjs[p.id];
   const seat = o ? o.seat : { x: 0, z: 3.2 };
@@ -545,7 +587,7 @@ function buildTableAndSeats() {
   // round table: pedestal + felt top + thin gold rim
   const topY = 0.78;
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x14121a, roughness: 0.62, metalness: 0.25 });
-  const feltMat = new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.42, metalness: 0.35 });
+  const feltMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.88, metalness: 0.05 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.32, metalness: 0.9 });
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.62, topY - 0.06, 28), baseMat);
   pedestal.position.y = (topY - 0.06) / 2;
@@ -879,7 +921,24 @@ function refreshVisuals() {
 /* ============================== NIGHT ============================== */
 // --- مشهد غمض/فتح العيون (حزمة Muse، مستخدمة زي ما هي) ---
 let EYES = null;
-function eyes() { if (!EYES) EYES = createEyesScene(); return EYES; }
+function eyes() {
+  if (!EYES) {
+    EYES = createEyesScene();
+    // إصلاحات في طبقة الربط بس (ملفات Muse متلمستش):
+    // 1) الكارت ياخد عرض الشاشة كامل — قاعدة .card العامة في index.html كانت بتحشره في حرف.
+    // 2) خلفية سودة كاملة وقت الغمض/الصحيان عشان مفيش شريط من الغرفة يبان على الأطراف.
+    if (!document.getElementById('eyes-fix')) {
+      const st = document.createElement('style');
+      st.id = 'eyes-fix';
+      st.textContent =
+        '.eyes-scene .card{width:100%;left:0;right:0;margin:0 auto;inset:0}' +
+        '.eyes-scene.closed,.eyes-scene.waking{background:#05050a}' +
+        '.eyes-scene .veil{background-image:radial-gradient(ellipse at 50% 45%,rgba(6,6,12,.35),rgba(2,2,6,.9) 78%)}';
+      document.head.appendChild(st);
+    }
+  }
+  return EYES;
+}
 function eyesClose() {
   try { eyes().close({ mode: 'other', night: S.night || 1, holdMs: 0 }); }
   catch (e) { console.warn('eyes close:', e.message); }
@@ -1283,6 +1342,7 @@ function endGame(team) {
   setActions([]);
   const card = $('modalCard');
   const iWin = ROLES[me().role].team === team;
+  try { SFX.stopMusic(); (iWin ? SFX.win : SFX.lose)(); } catch (e) {}
   const mafiaNames = S.players.filter(p => ROLES[p.role].team === 'mafia').map(p => `${p.name} (${ROLES[p.role].name})`).join(' · ');
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
     <p>${iWin ? 'ومبروك عليك، انت في الفريق الكسبان.' : 'الفريق التاني خد الجولة دي.'}</p>
@@ -1413,6 +1473,7 @@ function wireUI() {
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
     sitAll(() => setTimeout(() => speakTrial(), 400));
+    setTimeout(() => { if (!eyeEnter()) console.warn('eye: no seat'); }, 2200);
     setTimeout(() => startNight(), 2600);
   };
 }
@@ -1424,6 +1485,7 @@ addEventListener('resize', () => {
 });
 
 window.__dbg = () => ({
+  eye: { on: EYE.on, pos: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], myId: S.myId },
   chars: charObjs.length,
   first: charObjs[0] ? {
     pos: charObjs[0].model.position.toArray().map(n => +n.toFixed(2)),
@@ -1466,9 +1528,28 @@ function animate() {
     }
     if (FP.anim) FP.anim.update(1 / 60);
   } else {
-    charObjs.forEach(o => { if (o.label) o.label.visible = true; });
+    if (charObjs.length) {
+      const v = new THREE.Vector3();
+      const ds = charObjs.map(o => {
+        if (!o.model) return { o, d: 999, seen: false };
+        v.copy(o.model.position); v.y += 1.7;
+        const dist = v.distanceTo(camera.position);
+        v.project(camera);
+        const seen = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+        return { o, d: dist, seen };
+      }).filter(x => x.seen);
+      ds.sort((a, b) => a.d - b.d);
+      const keepN = Math.max(4, Math.ceil(charObjs.length * 0.5));
+      const keep = new Set(ds.slice(0, keepN).map(x => x.o));
+      charObjs.forEach(o => {
+        if (!o.label) return;
+        if (!o.label.userData.bs) o.label.userData.bs = o.label.scale.clone();
+        o.label.scale.copy(o.label.userData.bs).multiplyScalar(0.72);
+        o.label.visible = keep.has(o);
+      });
+    }
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
-    controls.update();
+    if (EYE.on) eyeUpdate(); else controls.update();
   }
   const t = performance.now() * 0.001;
   if (chandelierObj) chandelierObj.rotation.y = Math.sin(t * 0.12) * 0.05;
@@ -1506,6 +1587,11 @@ function animate() {
   // single build, after every model is in memory
   buildTableAndSeats();
   await setupHand();
+  if (new URLSearchParams(location.search).get('eye') === '1') {
+    if (S.myId == null) S.myId = 0;
+    const ok = eyeEnter();
+    document.title = 'EYE ' + ok + ' n=' + charObjs.length;
+  }
 
   if (new URLSearchParams(location.search).get('eyestest')) {
     document.getElementById('splashScreen').classList.remove('on');
@@ -1521,6 +1607,20 @@ function animate() {
   if (new URLSearchParams(location.search).get('room') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
     document.getElementById('startScreen').classList.remove('on');
+  }
+  if (new URLSearchParams(location.search).get('eye') === '1') {
+    document.getElementById('splashScreen').classList.remove('on');
+    document.getElementById('startScreen').classList.remove('on');
+    setTimeout(() => {
+      if (S.myId == null) S.myId = 0;
+      const iv = setInterval(() => {
+        try {
+          if (charObjs.length && eyeEnter()) { clearInterval(iv); console.log('EYE debug ok'); }
+          else console.log('EYE wait chars=' + charObjs.length + ' myId=' + S.myId);
+        } catch (e) { console.log('EYE error ' + e.message); clearInterval(iv); }
+      }, 400);
+      setTimeout(() => clearInterval(iv), 30000);
+    }, 800);
   }
   if (new URLSearchParams(location.search).get('fpdemo') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
