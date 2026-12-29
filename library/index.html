@@ -143,7 +143,7 @@ html,body{max-width:100%;overflow-x:hidden}
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const state = { items: [], view: [], shown: 0, sec: 'faraena', cat: '', q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, loading: true };
+const state = { items: [], view: [], shown: 0, sec: 'faraena', cat: '', shardsLoaded: new Set(), q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, loading: true };
 const PAGE = 48;
 const AR_CATS = {
   'science-technology': 'علوم وتقنية', 'cultural-heritage-history': 'تراث وتاريخ', 'animals-pets': 'حيوانات',
@@ -399,6 +399,7 @@ new IntersectionObserver((entries) => {
     b.setAttribute('aria-pressed', String(s.id === state.sec));
     b.addEventListener('click', () => {
       state.sec = s.id; state.cat = '';
+      if (window.__loadSec) window.__loadSec(s.id);
       [...secs.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       [...$('chips').children].forEach((c, i) => c.setAttribute('aria-pressed', String(i === 0)));
       apply();
@@ -416,7 +417,23 @@ new IntersectionObserver((entries) => {
     b.addEventListener('click', () => { state.cat = c; [...chips.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b))); apply(); });
     chips.append(b);
   }
+  const secShards = {};
+  for (const s of (meta.sections || [])) secShards[s.id] = s.shards || [];
+  const loadNamed = async (name) => {
+    if (state.shardsLoaded.has(name)) return;
+    state.shardsLoaded.add(name);
+    try {
+      const part = await fetch(`./data/${name}`, { cache: 'no-store' }).then((r) => r.json());
+      addItems(part);
+    } catch (err) { /* one bad shard must not break the page */ }
+  };
+  window.__loadSec = async (id) => {
+    const list = secShards[id] || [];
+    for (const name of list) await loadNamed(name);
+    apply();
+  };
   const first = await fetch(`./data/${meta.shards[0]}`, { cache: 'no-store' }).then((r) => r.json());
+  state.shardsLoaded.add(meta.shards[0]);
   addItems(first);
   $('meta').textContent = `${state.view.length.toLocaleString('ar-EG')} من ${meta.count.toLocaleString('ar-EG')} — بقية الفهرس بتتحمّل لما تبحث أو تنزل لتحت…`;
   const rest = meta.shards.slice(1);
