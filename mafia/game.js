@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2130';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2137';
 import { createHandAnimator } from './lib/hand-anim.js';
 import { openOnlineEntry } from './lib/online.js';
+import { createMafiaAudio } from './lib/mafia-audio.js';
+
+/* ============================== AUDIO (Muse) ============================== */
+const SFX = createMafiaAudio();
+addEventListener('pointerdown', () => SFX.mountMuteButton(document.body), { once: true });
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -551,8 +556,7 @@ function buildTableAndSeats() {
         m.needsUpdate = true;
       });
     });
-    // felt top, sitting on the real table surface; full size, otherwise a
-    // light wooden strip stays visible along the front edge
+    // felt top, full size: a smaller sheet left a light wooden strip on the edge
     const topY = new THREE.Box3().setFromObject(table).max.y;
     const felt = new THREE.Mesh(
       new THREE.PlaneGeometry(len * 1.0, wid * 1.0),
@@ -883,6 +887,7 @@ function refreshVisuals() {
 
 /* ============================== NIGHT ============================== */
 function startNight() {
+  try { SFX.startNight(); } catch (e) {}
   S.phase = 'night';
   phaseChip();
   S.kill = null; S.protect = null; S.mute = null; S.check = null; S.shot = null;
@@ -1056,6 +1061,7 @@ function resolveNight() {
 }
 
 function killPlayer(id, cb) {
+  try { SFX.eliminate(); } catch (e) {}
   const p = byId(id);
   if (!p || !p.alive) return cb && cb();
   p.alive = false;
@@ -1085,6 +1091,7 @@ function pendingAvenger(ids, done) {
 
 /* ============================== DAY ============================== */
 function startDay() {
+  try { SFX.startDay(); } catch (e) {}
   S.phase = 'day';
   phaseChip();
   const alive = alivePlayers();
@@ -1191,6 +1198,7 @@ function voting() {
 }
 
 function finishVote(tally) {
+  try { SFX.vote(); } catch (e) {}
   const entries = Object.entries(tally).map(([id, v]) => ({ id: +id, v })).sort((a, b) => b.v - a.v);
   if (!entries.length) { endDayNoExecution('محدش صوّت.'); return; }
   const top = entries[0];
