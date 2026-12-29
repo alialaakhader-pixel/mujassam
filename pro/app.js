@@ -1721,8 +1721,13 @@ async function run(file) {
         // ellipse (that came out as a pot, wide in the middle and pinched at the rim)
         // a cup is a vessel: build it hollow with a real opening and inner walls.
         // The closed cylinder stays as the fallback if the hollow build fails.
+        // the hollow lathe is right for a vessel photographed from the side: a real
+        // opening and inner walls. On a photo taken from above it revolves the
+        // round outline into a squat pot, so that case keeps the straight cylinder.
         let hollow = null;
-        try { hollow = eng.hollowLathe(useMask.m, useMask.w, useMask.h, { segments: 96, flatEnds: true }); } catch (e) { hollow = null; }
+        if (!planView) {
+          try { hollow = eng.hollowLathe(useMask.m, useMask.w, useMask.h, { segments: 96, flatEnds: true }); } catch (e) { hollow = null; }
+        }
         const g = (hollow && hollow.mesh && hollow.mesh.indices.length > 300)
           ? hollow.mesh
           : (window.__cupPlan && m3.cylinderBody
