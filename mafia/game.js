@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2049';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2103';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -372,12 +372,15 @@ function buildTableAndSeats() {
     tableGroup.add(table);
     // felt top, sitting on the real table surface
     const topY = new THREE.Box3().setFromObject(table).max.y;
+    // the top has to read as one glossy black lacquer surface: covering only
+    // the middle of the table left a light wooden strip along the front edge,
+    // which is what made the table look like plain wood
     const felt = new THREE.Mesh(
-      new THREE.PlaneGeometry(len * 0.92, wid * 0.84),
-      new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.42, metalness: 0.35 })
+      new THREE.PlaneGeometry(len * 1.0, wid * 1.0),
+      new THREE.MeshStandardMaterial({ color: 0x07070a, roughness: 0.07, metalness: 0.62 })
     );
     felt.rotation.x = -Math.PI / 2;
-    felt.position.y = topY + 0.012;
+    felt.position.y = topY + 0.022;
     felt.receiveShadow = true;
     tableGroup.add(felt);
     TABLE.h = topY;
