@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js';
-import { OrbitControls } from './lib/OrbitControls.js';
-import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2158';
-import { createHandAnimator } from './lib/hand-anim.js';
-import { openOnlineEntry } from './lib/online.js';
-import { createMafiaAudio } from './lib/mafia-audio.js';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2215';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2215';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2215';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2215';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2215';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2215';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2215';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
