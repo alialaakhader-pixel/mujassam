@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0127';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0127';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0127';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0127';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0127';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0127';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0127';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0127';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0136';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0136';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0136';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0136';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0136';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0136';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0136';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0136';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -669,6 +669,23 @@ function fpHitBoxes() {
     b.dataset.pid = String(o.pid);
   });
   for (let k = list.length; k < layer.children.length; k++) layer.children[k].style.display = 'none';
+  // منع تراكب البوكسات: أي بوكس بيتقاطع مع اللي قبله بيطلع سطر لفوق
+  const shown = [...layer.children].filter(b => b.style.display !== 'none')
+    .map(b => ({ b, x: parseFloat(b.style.left), y: parseFloat(b.style.top), w: parseFloat(b.style.width), h: parseFloat(b.style.height) }))
+    .sort((a, c) => a.x - c.x);
+  for (let i = 1; i < shown.length; i++) {
+    for (let pass = 0; pass < 4; pass++) {
+      let moved = false;
+      for (let j = 0; j < i; j++) {
+        const A = shown[j], B = shown[i];
+        const overlapX = Math.abs(A.x - B.x) < (A.w + B.w) / 2 - 4;
+        const overlapY = Math.abs(A.y - B.y) < (A.h + B.h) / 2 - 4;
+        if (overlapX && overlapY) { B.y = A.y - (A.h + B.h) / 2 + 2; moved = true; }
+      }
+      if (!moved) break;
+    }
+    shown[i].b.style.top = shown[i].y.toFixed(0) + 'px';
+  }
 }
 function fpClearHitBoxes() { if (FP.hits) { FP.hits.remove(); FP.hits = null; } }
 function fpPickPlayer(o) {
@@ -789,6 +806,20 @@ function fitHeight(obj, h) {
 let chandelierObj = null;
 
 let builtN = 0;
+function judgeMaterial() {
+  if (new URLSearchParams(location.search).get('judgetest') === '1') {
+    return new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.6, vertexColors: false });
+  }
+  if (JUDGE.texture) {
+    return new THREE.MeshStandardMaterial({
+      map: JUDGE.texture, emissive: 0xffffff, emissiveMap: JUDGE.texture, emissiveIntensity: 0.6,
+      roughness: 0.6, metalness: 0.12, side: THREE.DoubleSide, vertexColors: false
+    });
+  }
+  // لو التكستشر مامتحملش: لبس أسود بتطريز دهبي بدل السيلويت
+  return new THREE.MeshStandardMaterial({ color: 0x6a6258, emissive: 0x241a10, emissiveIntensity: 0.8, roughness: 0.6, side: THREE.DoubleSide, vertexColors: false });
+}
+
 function buildTableAndSeats() {
   if (builtN === S.N && charObjs.length) return;
   // clear (materials are per-mesh clones; geometry is shared with the loaded source, so only materials are disposed)
@@ -841,13 +872,35 @@ function buildTableAndSeats() {
     judgeModel.traverse(o => {
       if (!o.isMesh && !o.isSkinnedMesh) return;
       o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
-      if (JUDGE.texture) o.material = new THREE.MeshStandardMaterial({ map: JUDGE.texture, roughness: 0.72, metalness: 0.08 });
+      if (o.geometry && !o.geometry.attributes.normal) { try { o.geometry.computeVertexNormals(); } catch (e) {} }
+      o.material = judgeMaterial();
     });
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
+    (function judgeDiag() {
+      let n = 0, info = [];
+      judgeModel.traverse(o => {
+        if (!o.isMesh && !o.isSkinnedMesh) return;
+        n++;
+        const m = o.material;
+        if (n <= 2) info.push((o.isSkinnedMesh ? 'skinned' : 'mesh') + ' mat=' + (m && m.type) + ' color=' + (m && m.color && m.color.getHexString()) + ' map=' + !!(m && m.map) + ' uv=' + !!o.geometry.attributes.uv + ' vcol=' + !!o.geometry.attributes.color + ' normal=' + !!o.geometry.attributes.normal + ' vc=' + (m && m.vertexColors));
+      });
+      console.log('JUDGE diag meshes=' + n + ' tex=' + !!JUDGE.texture + ' | ' + info.join(' | '));
+    })();
+    // إضاءة مخصصة للحكم: سبوت من فوق/قدام + rim من ورا عشان مايبقاش سيلويت
+    const jSpot = new THREE.SpotLight(0xffe9c8, 160, 9, 0.6, 0.55, 1.0);
+    jSpot.position.set(0.4, 3.6, -(R + 0.9));
+    jSpot.target.position.set(0, 1.1, -(R + 2.05));
+    scene.add(jSpot); scene.add(jSpot.target);
+    const jRim = new THREE.PointLight(0xc8a24a, 40, 7, 1.6);
+    jRim.position.set(-0.5, 1.9, -(R + 3.1));
+    scene.add(jRim);
+    const jFill = new THREE.PointLight(0xbfd4ff, 30, 6, 1.6);
+    jFill.position.set(0.9, 1.4, -(R + 1.2));
+    scene.add(jFill);
     const tag = makeLabel('الحكم');
-    tag.position.set(0, (JUDGE.topY || 1.82) + 0.30, -(R + 2.05));
-    tag.scale.multiplyScalar(1.5);
+    tag.position.set(0, (JUDGE.topY || 1.82) + 0.34, -(R + 2.05));
+    tag.scale.multiplyScalar(0.55);
     charGroup.add(tag);
     JUDGE.tag = tag;
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32),
@@ -1083,7 +1136,7 @@ function aliveChip() {
 
 /* ============================== GAME SETUP ============================== */
 const SETTINGS = { n: 16, mafia: 4, mafiaPick: 4 };
-function maxMafia(n) { return Math.max(2, Math.floor(n / 3)); }
+function maxMafia(n) { return Math.max(2, Math.floor(n * 0.25)); }   // ٢٥٪ بالكتير
 function rolePlan(n, mafiaWant) {
   const mafiaCount = Math.max(2, Math.min(maxMafia(n), mafiaWant || Math.round(n / 4)));
   const roles = [];
@@ -1712,12 +1765,13 @@ function loadJudgeRig() {
         console.log('JUDGE rig size', ri.size.x.toFixed(2), ri.size.y.toFixed(2), ri.size.z.toFixed(2));
         const sp = JUDGE.seatPos || new THREE.Vector3(0, 0, -4);
         rig.position.set(0, -ri.bottom, sp.z);
-        if (JUDGE.tag) JUDGE.tag.position.y = ri.size.y + 0.30;
+        if (JUDGE.tag) JUDGE.tag.position.y = ri.size.y + 0.34;
         rig.rotation.y = 0;
         rig.traverse(o => {
           if (!o.isMesh && !o.isSkinnedMesh) return;
           o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
-          if (JUDGE.texture) o.material = new THREE.MeshStandardMaterial({ map: JUDGE.texture, roughness: 0.72, metalness: 0.08 });
+          if (o.geometry && !o.geometry.attributes.normal) { try { o.geometry.computeVertexNormals(); } catch (e) {} }
+          o.material = judgeMaterial();
         });
         charGroup.add(rig);
         JUDGE.obj = rig;
@@ -2130,7 +2184,7 @@ function animate() {
         if (!o.label) return;
         if (!o.label.userData.bs) o.label.userData.bs = o.label.scale.clone();
         o.label.scale.copy(o.label.userData.bs).multiplyScalar(0.72);
-        o.label.visible = keep.has(o);
+        o.label.visible = !JUDGE.on && keep.has(o);   // في وضع الحكم الأسماء في البانل
       });
     }
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
