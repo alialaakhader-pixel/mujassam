@@ -1722,7 +1722,25 @@ async function run(file) {
           : m3.latheBody(useMask, { segments: 96, extent: 1 });
         if (g && g.indices && g.indices.length > 300) {
           const P3 = g.positions; const U3 = g.uvs;
-          if (!window.__cupPlan) {
+          if (window.__cupPlan) {
+            // a cup photo is a front view: wrap it once round the wall, mirrored on
+            // the back, and give the lid one flat colour. The lid shares vertices
+            // with the wall's top rim, so pick by vertex order (wall first, then
+            // top centre + lid ring, then bottom centre + base ring) rather than
+            // by height, or the rim drags the photo down the wall.
+            const segN = 96;
+            const wallVerts = segN * 2;
+            for (let v = 0; v * 2 < U3.length; v += 1) {
+              const i2 = v * 2; const j2 = v * 3;
+              if (v < wallVerts) {
+                const th = Math.atan2(P3[j2 + 2], P3[j2]);
+                U3[i2] = 0.5 - 0.5 * Math.cos(th);
+                U3[i2 + 1] = 1 - P3[j2 + 1] / 0.75;
+              } else {
+                U3[i2] = 0.5; U3[i2 + 1] = 0.06;
+              }
+            }
+          } else {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
             for (let i2 = 0, j2 = 0; i2 < U3.length; i2 += 2, j2 += 3) {
