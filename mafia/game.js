@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2118';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2126';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -356,8 +356,10 @@ function buildTableAndSeats() {
 
   const n = S.N;
   const perSide = Math.floor(n / 2);
-  const len = Math.max(3.4, perSide * 0.78 + 1.2);
-  const wid = 1.9;
+  // the table was reading too big for the room; tighter spacing and a
+  // narrower top keep the chairs tucked against the edge
+  const len = Math.max(2.8, perSide * 0.62 + 1.2);
+  const wid = 1.5;
   TABLE = { len, wid, h: 0.78 };
 
   // table
