@@ -1766,7 +1766,7 @@ async function run(file) {
               }
               return [window.__cupShape ? window.__cupShape.mode : '?', +u0.toFixed(3), +u1.toFixed(3), +v0.toFixed(3), +v1.toFixed(3)];
             };
-            window.__cupShape = { mode: "wall", ambiguous, span, apply: applyCupUV };
+            window.__cupShape = { mode: "wall", ambiguous, span, apply: applyCupUV, uv: U3 };
           } else {
             // wrap the photo once across the front and mirror it on the back, the
             // way the body does. A plain 0..1 wrap smears the print into ghosts.
@@ -1910,10 +1910,17 @@ async function run(file) {
         sb.onclick = () => {
           cs.mode = cs.mode === "wall" ? "lid" : "wall";
           cs.apply(cs.mode);
-          // hand the viewer a fresh copy of the uv array: the geometry it built the
-          // first time wraps the same buffer, so mutating in place changed both
-          const flipped = { positions: mesh.positions, normals: mesh.normals, indices: mesh.indices, uvs: new Float32Array(mesh.uvs) };
-          setModel(flipped, texCanvas, stats, glb).catch((e) => { window.__cupErr2 = String((e && e.message) || e); });
+          // push the new uvs straight into the geometry the viewer is drawing: the
+          // buffer it wraps is not the same array the builder handed over, so the
+          // values have to be copied in and flagged
+          const v = window.__viewer;
+          if (v && v.obj && v.obj.geometry && v.obj.geometry.attributes.uv) {
+            const attr = v.obj.geometry.attributes.uv;
+            attr.array.set(cs.uv);
+            attr.needsUpdate = true;
+          } else {
+            setModel(mesh, texCanvas, stats, glb).catch((e) => { window.__cupErr2 = String((e && e.message) || e); });
+          }
         };
       } else sb.hidden = true;
     }
