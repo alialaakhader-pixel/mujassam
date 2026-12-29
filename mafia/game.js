@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0045';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0045';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0045';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0045';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0045';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0045';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0045';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0045';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0100';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0100';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0100';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0100';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0100';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0100';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0100';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0100';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -60,8 +60,13 @@ const S = {
 /* ============================== THREE SETUP ============================== */
 const canvas = document.getElementById('c');
 const LITE = new URLSearchParams(location.search).has('lite');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LITE, powerPreference: 'high-performance' });
-renderer.setPixelRatio(LITE ? 0.7 : Math.min(devicePixelRatio, 1.75));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
+const DEVICE_DPR = window.devicePixelRatio || 1;
+const WEAK = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+const DPR_MAX = DPR_PARAM > 0 ? DPR_PARAM : Math.max(LITE ? 1.5 : 0, Math.min(DEVICE_DPR, WEAK ? 2.5 : 3));
+let QUALITY = DPR_MAX;
+renderer.setPixelRatio(QUALITY);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = !LITE;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -87,7 +92,7 @@ controls.enablePan = false;
 controls.target.set(0, 1.05, 0);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
 scene.environmentIntensity = 0.32;
 
 /* ============================== LIGHTS ============================== */
@@ -631,11 +636,11 @@ function fpHitBoxes() {
     if (!b) {
       b = document.createElement('div');
       b.className = 'fp-hit';
-      b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);width:86px;height:112px;pointer-events:auto;' +
+      b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);pointer-events:auto;' +
         'border:2px solid rgba(200,162,74,.55);border-radius:16px;background:rgba(10,9,8,.18);' +
         'display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;' +
-        'font-family:Cairo,sans-serif;font-size:11px;font-weight:700;color:#f2e6c6;text-align:center';
-      b.innerHTML = '<span style="background:rgba(10,9,8,.72);border-radius:8px;padding:2px 6px"></span>';
+        'font-family:Cairo,sans-serif;font-size:10.5px;font-weight:700;color:#f2e6c6;text-align:center;white-space:nowrap';
+      b.innerHTML = '<span style="background:rgba(10,9,8,.8);border-radius:8px;padding:2px 6px;white-space:nowrap"></span>';
       layer.appendChild(b);
     }
     const W = innerWidth, H = innerHeight;
@@ -644,8 +649,8 @@ function fpHitBoxes() {
     const on = head.z < 1 && feet.z < 1 && Math.abs(head.x) < 1.15 && Math.abs(head.y) < 1.2;
     if (!on) { b.style.display = 'none'; return; }
     const hy = (-head.y * 0.5 + 0.5) * H, fy = (-feet.y * 0.5 + 0.5) * H;
-    const hh = Math.max(76, Math.min(320, Math.abs(fy - hy)));
-    const ww = Math.max(56, hh * 0.55);
+    const hh = Math.max(78, Math.min(320, Math.abs(fy - hy)));
+    const ww = Math.max(92, hh * 0.72);
     const cx = (head.x * 0.5 + 0.5) * W;
     const clampX = v2 => Math.max(v2 / 2 + 2, Math.min(W - v2 / 2 - 2, cx));
     const p = S.players[o.pid];
@@ -708,7 +713,7 @@ addAsset('./assets/judge/judge.glb');
 const loaded = {};
 let done = 0;
 function tick() {
-  done++;
+  done++; (window.__boot = window.__boot || []).push('tick ' + done + '/' + ASSETS.length);
   const p = Math.round((done / ASSETS.length) * 100);
   loadBar.style.width = p + '%';
   loadTxt.textContent = p + '٪';
@@ -804,19 +809,33 @@ function buildTableAndSeats() {
   tableGroup.add(rim);
   TABLE.h = topY;
 
-  // الحكم: شخص زيادة على راس الطاولة، مش من اللاعبين
+  // الحكم: مجسم متحرك (هيكل بعظام) بلبس الحكم على راس الطاولة
+  const jStatic = loaded['./assets/judge/judge.glb'];
+  if (jStatic) jStatic.traverse(o => { if (o.isMesh && o.material && o.material.map && !JUDGE.texture) JUDGE.texture = o.material.map; });
+  const judgeRig = null;
   const judgeModel = cloneModel('./assets/judge/judge.glb');
   if (judgeModel) {
     const ji = fitHeight(judgeModel, 1.82);
     judgeModel.position.set(0, -ji.bottom, -(R + 2.05));
     judgeModel.rotation.y = 0;
-    judgeModel.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    judgeModel.traverse(o => {
+      if (!o.isMesh && !o.isSkinnedMesh) return;
+      o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+      if (JUDGE.texture) o.material = new THREE.MeshStandardMaterial({ map: JUDGE.texture, roughness: 0.72, metalness: 0.08 });
+    });
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
     const tag = makeLabel('الحكم');
-    tag.position.set(0, 1.95, -(R + 2.05));
+    tag.position.set(0, 2.15, -(R + 2.05));
+    tag.scale.multiplyScalar(1.5);
     charGroup.add(tag);
     JUDGE.tag = tag;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32),
+      new THREE.MeshBasicMaterial({ color: 0xc8a24a, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.02, -(R + 2.05));
+    charGroup.add(ring);
+    JUDGE.seatPos = new THREE.Vector3(0, -ji.bottom, -(R + 2.05));
   }
 
   // chairs + characters
@@ -1203,6 +1222,7 @@ function startNight() {
   S.mutedToday = null;
   setNightMood(true);
   log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', '🌙');
+  judgeSay('الليل وقع. كل واحد يغمض عينه… والمافيا تصحى.');
   eyesClose();
   const steps = [];
   if (mafiaAlive().length) steps.push(mafiaStep);
@@ -1274,6 +1294,7 @@ function pickAITarget(actor, candidates, teammates = []) {
 }
 
 function doctorStep(next) {
+  judgeSay('الطبيب يصحى… يختار اللي هيحميه الليلة.');
   const doc = alivePlayers().find(p => p.role === 'doctor');
   if (!doc) return next();
   if (doc.isHuman) {
@@ -1292,6 +1313,7 @@ function doctorStep(next) {
 }
 
 function silencerStep(next) {
+  judgeSay('مسكّت المافيا يصحى… يختار واحد يسكّته بكرة.');
   const s = alivePlayers().find(p => p.role === 'silencer');
   if (!s) return next();
   if (s.isHuman) {
@@ -1309,6 +1331,7 @@ function silencerStep(next) {
 }
 
 function detectiveStep(next) {
+  judgeSay('المحقق يصحى… يختار واحد يفحصه.');
   const d = alivePlayers().find(p => p.role === 'detective');
   if (!d) return next();
   if (d.isHuman) {
@@ -1344,6 +1367,7 @@ function sniperStep(next) {
 }
 
 function resolveNight() {
+  judgeSay('الصبح جه… الكل يفتح عينه.');
   const deaths = [];
   if (S.kill != null && S.kill !== S.protect) deaths.push({ id: S.kill, cause: 'مافيا' });
   if (S.shot != null && S.shot !== S.protect && !deaths.some(d => d.id === S.shot)) deaths.push({ id: S.shot, cause: 'قناص' });
@@ -1360,6 +1384,7 @@ function resolveNight() {
       const dp = byId(d.id);
       const drole = dp && ROLES[dp.role] ? ROLES[dp.role].name : '؟';
       log(`الحكم: <b>${dp ? dp.name : 'حد'}</b> خرج من اللعبة — كان (${drole}).`, '☀️');
+      judgeSay(`${dp ? dp.name : 'حد'} خرج من اللعبة.`);
       killPlayer(d.id, () => {});
     });
   }
@@ -1383,7 +1408,11 @@ function killPlayer(id, cb) {
   aliveChip();
   if (p.role === 'leader') {
     const next = mafiaAlive()[0];
-    if (next) { next.role = 'leader'; log(`الحكم: قيادة المافيا انتقلت لـ<b>${next.name}</b>.`, '🩸'); }
+    if (next) {
+      p.role = 'mafia';
+      next.role = 'leader';
+      log(`الحكم: قيادة المافيا انتقلت لـ<b>${next.name}</b>.`, '🩸');
+    }
   }
   if (p.role === 'avenger') {
     if (p.isHuman) {
@@ -1490,6 +1519,7 @@ function accusePick() {
 }
 
 function voting() {
+  judgeSay('التصويت بدأ. كل واحد يقول مين يشك فيه.');
   try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
   const tally = {};
@@ -1543,7 +1573,10 @@ function finishVote(tally) {
   const others = alivePlayers().filter(q => q.id !== target.id);
   const b = others[Math.floor(Math.random() * others.length)];
   const line = LINES.defend[Math.floor(Math.random() * LINES.defend.length)].replace('{b}', b ? b.name : 'حد تاني');
-  setTimeout(() => { card.querySelector('#defLine').textContent = `${target.name}: ${line}`; }, 350);
+  setTimeout(() => {
+    const dl = card.querySelector('#defLine');
+    if (dl) dl.textContent = `${target.name}: ${line}`;
+  }, 350);
   card.querySelector('#defKeep').onclick = () => { showScreen('modal', false); endDayNoExecution(`المجلس قرر يسيب <b>${target.name}</b>.`); };
   card.querySelector('#defOut').onclick = () => {
     showScreen('modal', false);
@@ -1578,6 +1611,7 @@ function checkWin() {
 }
 
 function endGame(team) {
+  judgeSay(team === 'mafia' ? 'المافيا كسبت. اللعبة خلصت.' : 'الصالحون كسبوا. اللعبة خلصت.');
   S.over = true;
   setActions([]);
   // شاشة النتيجة لازم تبان فوق مشهد العين — ننضّف الـoverlay الأول
@@ -1642,15 +1676,90 @@ function setNightMood(night) {
 }
 
 /* ============================== الحكم ============================== */
-const JUDGE = { on: false };
+function loadJudgeRig() {
+  const L2 = new GLTFLoader();
+  L2.load('./assets/rig/character.glb', (g) => {
+    const rig = g.scene;
+    L2.load('./assets/rig/ual1.glb', (ua) => {
+      try {
+        const clips = ua.animations || [];
+        if (JUDGE.obj && JUDGE.obj.parent) JUDGE.obj.parent.remove(JUDGE.obj);
+        fitHeight(rig, 1.82);
+        const sp = JUDGE.seatPos || new THREE.Vector3(0, 0, -4);
+        rig.position.set(0, sp.y - 0.02, sp.z);
+        rig.rotation.y = 0;
+        rig.traverse(o => {
+          if (!o.isMesh && !o.isSkinnedMesh) return;
+          o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+          if (JUDGE.texture) o.material = new THREE.MeshStandardMaterial({ map: JUDGE.texture, roughness: 0.72, metalness: 0.08 });
+        });
+        charGroup.add(rig);
+        JUDGE.obj = rig;
+        JUDGE.mixer = new THREE.AnimationMixer(rig);
+        const byName = n => clips.find(c => c.name === n);
+        const idleClip = byName('Idle_Talking_Loop') || byName('Idle_Loop');
+        const actClip = byName('Interact') || byName('PickUp_Table');
+        if (idleClip) { JUDGE.idleAct = JUDGE.mixer.clipAction(idleClip); JUDGE.idleAct.play(); }
+        if (actClip) JUDGE.actClip = actClip;
+        console.log('JUDGE rig ok clips=' + clips.length);
+      } catch (e) { console.warn('judge rig apply:', e && e.message); }
+    }, undefined, (e) => console.warn('judge clips fail', e && e.message));
+  }, undefined, (e) => console.warn('judge rig fail', e && e.message));
+}
+const JUDGE = { on: false, voice: true };
+
+function judgeBannerEl() {
+  let el = document.getElementById('judgeBanner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'judgeBanner';
+    el.style.cssText = 'position:fixed;top:96px;left:50%;transform:translateX(-50%);z-index:39;max-width:88vw;' +
+      'background:linear-gradient(180deg,rgba(20,16,12,.96),rgba(10,9,8,.96));border:1px solid rgba(200,162,74,.55);' +
+      'border-radius:14px;padding:10px 16px;color:#f4e9cf;font-family:Cairo,sans-serif;font-weight:700;font-size:14px;' +
+      'text-align:center;opacity:0;transition:opacity .3s;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function pickArVoice() {
+  try {
+    const vs = speechSynthesis.getVoices() || [];
+    return vs.find(v => /ar[-_]EG/i.test(v.lang)) || vs.find(v => /^ar/i.test(v.lang)) || null;
+  } catch (e) { return null; }
+}
+function judgeSay(text) {
+  const el = judgeBannerEl();
+  el.textContent = text;
+  el.style.opacity = '1';
+  clearTimeout(JUDGE._bt);
+  JUDGE._bt = setTimeout(() => { el.style.opacity = '0'; }, 4200);
+  if (JUDGE.mixer && JUDGE.actClip) {
+    try {
+      const a = JUDGE.mixer.clipAction(JUDGE.actClip);
+      a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play();
+      clearTimeout(JUDGE._at);
+      JUDGE._at = setTimeout(() => { try { a.fadeOut(0.4); if (JUDGE.idleAct) JUDGE.idleAct.fadeIn(0.4).play(); } catch (e) {} }, 1800);
+    } catch (e) {}
+  }
+  if (!JUDGE.voice) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ar-EG';
+    const v = pickArVoice(); if (v) u.voice = v;
+    u.rate = 0.95; u.pitch = 0.92;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { JUDGE._v = pickArVoice(); };
 function judgePanel() {
   let el = document.getElementById('judgePanel');
   if (!el) {
     el = document.createElement('div');
     el.id = 'judgePanel';
-    el.style.cssText = 'position:fixed;top:64px;right:8px;width:min(232px,58vw);z-index:38;background:rgba(14,13,11,.94);' +
-      'border:1px solid rgba(200,162,74,.45);border-radius:14px;padding:8px 10px;font-family:Cairo,sans-serif;font-size:11.5px;' +
-      'color:#e8dfcc;display:none;max-height:46vh;overflow:auto';
+    el.style.cssText = 'position:fixed;right:6px;width:min(158px,40vw);z-index:38;background:rgba(14,13,11,.92);' +
+      'border:1px solid rgba(200,162,74,.45);border-radius:12px;padding:6px 8px;font-family:Cairo,sans-serif;font-size:10.5px;' +
+      'color:#e8dfcc;display:none;max-height:34vh;overflow:auto';
     el.innerHTML = '<div style="color:#e3c47b;font-weight:800;margin-bottom:6px">الحكم — كل الكروت</div>' +
       '<div id="jpList"></div>' +
       '<button id="jpNext" class="primary" style="width:100%;margin-top:8px;min-height:42px">التالي</button>';
@@ -1663,6 +1772,10 @@ function judgeRender() {
   const el = judgePanel();
   if (!JUDGE.on) { el.style.display = 'none'; return; }
   el.style.display = 'block';
+  try {
+    const tb = document.querySelector('.topbar');
+    if (tb) el.style.top = Math.round(tb.getBoundingClientRect().bottom + 4) + 'px';
+  } catch (e) {}
   const list = document.getElementById('jpList');
   if (!list) return;
   list.innerHTML = S.players.map(p => {
@@ -1681,7 +1794,7 @@ function judgeAdvance() {
 }
 function judgeCamera() {
   const R = (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : 1.9;
-  cameraTo([0, 3.4, -(R + 3.2)], [0, 1.05, 0], 1200);
+  cameraTo([1.75, 2.85, -(R + 2.35)], [0, 0.95, 0], 1200);
 }
 
 /* ============================== BOOT ============================== */
@@ -1702,9 +1815,8 @@ function buildPickGrid() {
     };
     grid.appendChild(d);
   });
-  grid.dataset.sel = 0;
-  grid.dataset.slug = ROSTER[0] ? ROSTER[0].slug : '';
-  grid.querySelector('.pick')?.classList.add('sel');
+  grid.dataset.sel = '';
+  grid.dataset.slug = '';
   refreshPickAvail();
 }
 
@@ -1733,6 +1845,14 @@ function wireUI() {
     if (AUDIO.muted && window.speechSynthesis) window.speechSynthesis.cancel();
   };
   document.querySelector('.topbar').appendChild(mute);
+  const jm = document.createElement('div');
+  jm.className = 'chip mute-chip'; jm.id = 'judgeVoiceChip'; jm.textContent = '🗣️'; jm.title = 'صوت الحكم';
+  jm.onclick = () => {
+    JUDGE.voice = !JUDGE.voice;
+    jm.textContent = JUDGE.voice ? '🗣️' : '🤐';
+    try { if (!JUDGE.voice && window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+  };
+  document.querySelector('.topbar').appendChild(jm);
   $('splashTag').textContent = THEME.tagline;
   $('btnSplash').onclick = () => {
     $('splashScreen').classList.remove('on');
@@ -1777,6 +1897,7 @@ function wireUI() {
   $('btnPickGo').onclick = () => {
     const grid = $('pickGrid');
     const slug = grid.dataset.slug;
+    if (!slug) { hint('اختار شخصية الأول'); return; }
     let i = ROSTER.findIndex(r => r.slug === slug);
     if (i < 0) i = +(grid.dataset.sel || 0);
     TAKEN.push(slug);
@@ -1808,13 +1929,18 @@ function wireUI() {
   };
 }
 
-addEventListener('resize', () => {
+function syncSize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+  renderer.setPixelRatio(QUALITY);
+  renderer.setSize(innerWidth, innerHeight, true);
+}
+addEventListener('resize', syncSize);
+addEventListener('orientationchange', () => setTimeout(syncSize, 300));
+if (window.visualViewport) visualViewport.addEventListener('resize', syncSize);
 
 window.__endGame = (t) => endGame(t || 'mafia');
+window.__judgeSay = (t) => judgeSay(t || 'الليل وقع… والمافيا تصحى.');
 window.__judgeDemo = () => {
   if (!S.players.length) {
     S.myId = 0;
@@ -1854,8 +1980,25 @@ window.__dbg = () => ({
   sceneKids: scene.children.length,
 });
 
+let _qT = 0, _qN = 0;
+function qualityTick(dt) {
+  if (LITE) return;
+  _qT += dt; _qN++;
+  if (_qT < 2.5) return;
+  const fps = _qN / _qT;
+  _qT = 0; _qN = 0;
+  if (fps < 30 && QUALITY > 1.05) {
+    QUALITY = Math.max(1, QUALITY - 0.35);
+    renderer.setPixelRatio(QUALITY); renderer.setSize(innerWidth, innerHeight);
+  } else if (fps > 55 && QUALITY < DPR_MAX) {
+    QUALITY = Math.min(DPR_MAX, QUALITY + 0.35);
+    renderer.setPixelRatio(QUALITY); renderer.setSize(innerWidth, innerHeight);
+  }
+}
+
 function animate() {
   requestAnimationFrame(animate);
+  qualityTick(1 / 60);
   if (FP.active) {
     charObjs.forEach(o => { if (o.label) o.label.visible = false; });
     camera.rotation.set(FP.pitch, FP.yaw, 0);
@@ -1870,13 +2013,7 @@ function animate() {
     fpHitBoxes();
     if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
     const nameEl = fpNameEl();
-    const killMode = FP.mode === 'kill' || FP.mode === 'avenger';
-    if (killMode) { nameEl.style.display = 'none'; }
-    else {
-      const nm = hit ? hit.p.name : (FP.demoName || '');
-      if (nm) { nameEl.textContent = nm; nameEl.style.display = 'block'; }
-      else { nameEl.style.display = 'none'; }
-    }
+    nameEl.style.display = 'none';
     if (FP.rig) {
       const d = hit ? hit.head.clone().sub(camera.position) : new THREE.Vector3(0, 0, -1);
       const yaw = Math.atan2(-d.x, -d.z) - FP.yaw;
@@ -1912,7 +2049,8 @@ function animate() {
     if (EYE.on) eyeUpdate(); else controls.update();
   }
   const t = performance.now() * 0.001;
-  if (JUDGE.obj) {
+  if (JUDGE.mixer) { try { JUDGE.mixer.update(1 / 60); } catch (e) {} }
+  else if (JUDGE.obj) {
     JUDGE.obj.rotation.y = Math.sin(t * 0.28) * 0.05;
     JUDGE.obj.rotation.x = Math.sin(t * 0.19 + 1.1) * 0.012;
   }
@@ -1950,8 +2088,11 @@ function animate() {
   cameraTo([0, 4.1, 9.2], [0, 1.05, 0], 2600);
   await loadAll();
   // single build, after every model is in memory
-  buildTableAndSeats();
-  await setupHand();
+  (window.__boot = window.__boot || []).push('loadAll done');
+  try { buildTableAndSeats(); } catch (e) { console.warn('buildTableAndSeats:', e && e.message); }
+  (window.__boot = window.__boot || []).push('seats ' + charObjs.length);
+  try { await Promise.race([setupHand(), new Promise(r => setTimeout(r, 12000))]); } catch (e) { console.warn('setupHand:', e && e.message); }
+  (window.__boot = window.__boot || []).push('hand done');
   if (new URLSearchParams(location.search).get('eye') === '1') {
     if (S.myId == null) S.myId = 0;
     const ok = eyeEnter();
@@ -2049,4 +2190,5 @@ function animate() {
   }, 2500);
   $('loader').style.opacity = '0';
   setTimeout(() => $('loader').style.display = 'none', 600);
+  loadJudgeRig();
 })();

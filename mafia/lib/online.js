@@ -91,6 +91,108 @@ function screen(id, on = true) { $(id).classList.toggle('on', on); }
 
 function logEvent(t, extra = {}) { try { console.log('[online]', t, extra); } catch (e) {} }
 
+
+/* ---------- مايك الجماعة (WebRTC صوت عبر PeerJS) ---------- */
+let localStream = null, micMuted = false;
+const remotes = new Map();      // peerId -> { audio, analyser, data }
+let micBtn = null, speakBox = null, levelTimer = null;
+
+function micUI() {
+  if (micBtn) return;
+  micBtn = document.createElement('button');
+  micBtn.id = 'olMic';
+  micBtn.textContent = '🎤 المايك';
+  micBtn.style.cssText = 'position:fixed;left:10px;bottom:14px;z-index:70;font-family:Cairo,sans-serif;font-weight:700;' +
+    'font-size:13px;border-radius:999px;padding:10px 16px;border:1px solid rgba(200,162,74,.55);' +
+    'background:rgba(16,14,12,.92);color:#f0e6d2;min-height:44px';
+  micBtn.onclick = toggleMic;
+  document.body.appendChild(micBtn);
+  speakBox = document.createElement('div');
+  speakBox.id = 'olSpeak';
+  speakBox.style.cssText = 'position:fixed;left:10px;bottom:64px;z-index:70;font-family:Cairo,sans-serif;' +
+    'font-size:11.5px;color:#e8dfcc;display:flex;flex-direction:column;gap:4px;pointer-events:none';
+  document.body.appendChild(speakBox);
+}
+async function toggleMic() {
+  micUI();
+  if (!localStream) {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    } catch (e) {
+      micBtn.textContent = '🎤 الإذن مرفوض — تكملوا بالكتابة';
+      micBtn.style.borderColor = '#a52a2a';
+      return;                                  // اللعبة تكمل عادي من غير صوت
+    }
+    micMuted = false;
+    micBtn.textContent = '🎤 شغال';
+    micBtn.style.borderColor = '#7fb069';
+    callAll();
+    startLevels();
+  } else {
+    micMuted = !micMuted;
+    localStream.getAudioTracks().forEach(t => { t.enabled = !micMuted; });
+    micBtn.textContent = micMuted ? '🔇 مكتوم' : '🎤 شغال';
+    micBtn.style.borderColor = micMuted ? '#a52a2a' : '#7fb069';
+  }
+}
+function callAll() {
+  if (!localStream || !peer) return;
+  if (isHost) conns.forEach((c, id) => { try { bindCall(peer.call(id, localStream)); } catch (e) {} });
+  else if (hostConn) { try { bindCall(peer.call(hostConn.peer, localStream)); } catch (e) {} }
+}
+function bindCall(call) {
+  if (!call) return;
+  call.on('stream', st => attachRemote(call.peer, st));
+  call.on('error', () => {});
+}
+function attachRemote(pid, stream) {
+  if (!pid || !stream) return;
+  if (remotes.has(pid)) return;
+  const audio = document.createElement('audio');
+  audio.autoplay = true; audio.playsInline = true; audio.srcObject = stream;
+  audio.style.display = 'none';
+  document.body.appendChild(audio);
+  let analyser = null, data = null;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const src = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+    src.connect(analyser);
+    data = new Uint8Array(analyser.frequencyBinCount);
+  } catch (e) {}
+  remotes.set(pid, { audio, analyser, data });
+  startLevels();
+}
+function nameOf(pid) {
+  const p = roster.find(x => x.id === pid);
+  return p ? p.name : 'لاعب';
+}
+function startLevels() {
+  if (levelTimer) return;
+  levelTimer = setInterval(() => {
+    if (!speakBox) return;
+    const talking = [];
+    remotes.forEach((r, pid) => {
+      if (!r.analyser) return;
+      r.analyser.getByteFrequencyData(r.data);
+      let sum = 0;
+      for (let i = 0; i < r.data.length; i++) sum += r.data[i];
+      const lvl = sum / r.data.length;
+      if (lvl > 18) talking.push(nameOf(pid));
+    });
+    speakBox.innerHTML = talking.map(n => '<span style="background:rgba(127,176,105,.22);border:1px solid rgba(127,176,105,.6);border-radius:999px;padding:3px 10px">🎙️ ' + n + '</span>').join('');
+  }, 250);
+}
+function wireVoice() {
+  if (!peer || peer.__voice) return;
+  peer.__voice = true;
+  micUI();
+  peer.on('call', (call) => {
+    try { call.answer(localStream || new MediaStream()); } catch (e) {}
+    call.on('stream', st => attachRemote(call.peer, st));
+  });
+}
+
 /* ---------- host ---------- */
 function hostRoom(name) {
   myName = name;
@@ -99,11 +201,12 @@ function hostRoom(name) {
   myId = 'host';
   roster = [{ id: 'host', name, host: true, ready: true }];
   peer = new window.Peer('el6-mafia-' + roomCode, { debug: 1 });
-  peer.on('open', () => { logEvent('host-open', { roomCode }); showLobby(); });
+  peer.on('open', () => { logEvent('host-open', { roomCode }); wireVoice(); showLobby(); });
   peer.on('error', (e) => { logEvent('host-error', { type: e.type }); if (e.type === 'unavailable-id') { roomCode = makeCode(); hostRoom(name); } else olError('مشكلة في الاتصال: ' + e.type); });
   peer.on('connection', (c) => {
     conns.set(c.peer, c);
     c.on('data', (d) => hostOnData(c, d));
+    if (localStream) { try { bindCall(peer.call(c.peer, localStream)); } catch (e) {} }
     c.on('close', () => { conns.delete(c.peer); roster = roster.filter(p => p.id !== c.peer); broadcastRoster(); showLobby(); });
   });
 }
@@ -155,6 +258,7 @@ function joinRoom(code, name) {
     hostConn = peer.connect('el6-mafia-' + roomCode, { reliable: true });
     hostConn.on('open', () => hostConn.send({ t: 'hello', name }));
     hostConn.on('data', guestOnData);
+    wireVoice();
     hostConn.on('close', () => olError('الاتصال بالغرفة اتقطع'));
     showLobby();
   });
