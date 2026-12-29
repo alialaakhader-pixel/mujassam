@@ -84,7 +84,6 @@ let roster = [];            // [{id,name,host}]
 let myRole = null;
 let myReady = false;
 let audioCtx = null;
-let roomSize = 8;              // العدد اللي صاحب الغرفة اختاره
 
 const $ = (id) => document.getElementById(id);
 
@@ -250,11 +249,8 @@ function broadcastAll(msg) {
   conns.forEach(c => { try { c.send(msg); } catch (e) {} });
 }
 
-function startGame(force) {
-  const need = roomSize;
-  const min = 5;
-  if (roster.length < min) { olError('محتاج ' + min + ' لاعبين على الأقل'); return; }
-  if (roster.length < need && !force) { olError('محتاج ' + need + ' لاعبين — ناقص ' + (need - roster.length) + '، أو ابدأ باللي موجود'); return; }
+function startGame() {
+  if (roster.length < 8) { olError('محتاج ٨ لاعبين على الأقل — الكراسي الفاضية تفضل فاضية'); return; }
   const deck = shuffle(buildDeck(roster.length));
   roster.forEach((p, i) => {
     const role = deck[i];
@@ -337,12 +333,9 @@ function showLobby() {
   });
   $('olCount').textContent = roster.length + ' لاعب';
   $('olStart').style.display = isHost ? 'block' : 'none';
-  const need = roomSize;
   const allReady = roster.length >= 5 && roster.every(p => p.ready);
   $('olStart').disabled = !allReady;
-  if (roster.length < 5) $('olStart').textContent = 'محتاج ٥ لاعبين على الأقل (' + roster.length + '/' + need + ')';
-  else if (roster.length < need) $('olStart').textContent = 'ابدأ باللي موجود (' + roster.length + '/' + need + ')';
-  else $('olStart').textContent = allReady ? 'ابدأ وتوزيع الأدوار' : 'مستني الكل يبقى جاهز';
+  $('olStart').textContent = roster.length < 5 ? 'محتاج ٥ لاعبين على الأقل' : (allReady ? 'ابدأ وتوزيع الأدوار' : 'مستني الكل يبقى جاهز');
   $('olWait').style.display = isHost ? 'none' : 'block';
   $('olReady').style.display = isHost ? 'none' : 'block';
 }
@@ -367,8 +360,6 @@ function appendChat(from, text) {
   box.appendChild(line);
   box.scrollTop = box.scrollHeight;
 }
-
-export function setRoomSize(n) { roomSize = Math.max(5, Math.min(20, n | 0)) || 8; }
 
 export function initOnline() {
   if (inited) return;
@@ -441,7 +432,7 @@ export function initOnline() {
     if (c.length < 4) { olError('الكود ٤ حروف'); return; }
     joinRoom(c, n);
   };
-  $('olStart').onclick = () => startGame(roster.length < roomSize);
+  $('olStart').onclick = startGame;
   $('olReady').onclick = () => {
     if (!hostConn || !hostConn.open) return;
     myReady = !myReady;

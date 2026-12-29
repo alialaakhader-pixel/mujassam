@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0157';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0157';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0157';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0157';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0157';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0157';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0157';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0157';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0149';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0149';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0149';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0149';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0149';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0149';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0149';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0149';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -814,10 +814,9 @@ let chandelierObj = null;
 let builtN = 0;
 // لبس الحكم على الريج: عباية سودا + وشاح أحمر + تطريز دهبي (جيومتري بسيط مربوط بالجسم)
 function dressJudge(rig) {
-  try {
-  const black = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.78, metalness: 0.08, emissive: 0x0a0806, emissiveIntensity: 0.12, side: THREE.DoubleSide });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xC9A227, roughness: 0.45, metalness: 0.35, emissive: 0x3a2c08, emissiveIntensity: 0.15 });
-  const red = new THREE.MeshStandardMaterial({ color: 0x7a1220, roughness: 0.7, metalness: 0.05, emissive: 0x2a060a, emissiveIntensity: 0.15 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x12100e, roughness: 0.88, metalness: 0.05, emissive: 0x0b0806, emissiveIntensity: 0.45, side: THREE.DoubleSide });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc8a24a, roughness: 0.32, metalness: 0.85, emissive: 0x6b5320, emissiveIntensity: 0.55 });
+  const red = new THREE.MeshStandardMaterial({ color: 0x8f1f1f, roughness: 0.62, emissive: 0x3a0b0b, emissiveIntensity: 0.55 });
   const add = (geo, mat, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(0, y, z || 0); m.castShadow = false; m.receiveShadow = false; rig.add(m); return m; };
   // عباية
   add(new THREE.CylinderGeometry(0.26, 0.52, 1.18, 24, 1, true), black, 0.62);
@@ -834,18 +833,20 @@ function dressJudge(rig) {
   // غطا راس (طاقية الحكم)
   add(new THREE.CylinderGeometry(0.15, 0.19, 0.16, 18), black, 1.70);
   add(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 18), gold, 1.62);
-  console.log('JUDGE dressed');
-  } catch (e) { console.warn('dressJudge:', e && e.message); }
 }
 
 function judgeMaterial() {
   if (new URLSearchParams(location.search).get('judgetest') === '1') {
     return new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.6, vertexColors: false });
   }
-  if (JUDGE.texture && false) {
+  if (JUDGE.texture) {
+    return new THREE.MeshStandardMaterial({
+      map: JUDGE.texture, emissive: 0xffffff, emissiveMap: JUDGE.texture, emissiveIntensity: 0.6,
+      roughness: 0.6, metalness: 0.12, side: THREE.DoubleSide, vertexColors: false
+    });
+  }
   // لو التكستشر مامتحملش: لبس أسود بتطريز دهبي بدل السيلويت
-  // لبس الحكم بالوان صريحة بدل التكستشر
-  return new THREE.MeshStandardMaterial({ color: 0x0d0d0f, emissive: 0x241a08, emissiveIntensity: 0.18, roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide, vertexColors: false });
+  return new THREE.MeshStandardMaterial({ color: 0x6a6258, emissive: 0x241a10, emissiveIntensity: 0.8, roughness: 0.6, side: THREE.DoubleSide, vertexColors: false });
 }
 
 function fallbackCharModel() {
@@ -942,18 +943,18 @@ function buildTableAndSeats() {
       console.log('JUDGE diag meshes=' + n + ' tex=' + !!JUDGE.texture + ' | ' + info.join(' | '));
     })();
     // إضاءة مخصصة للحكم: سبوت من فوق/قدام + rim من ورا عشان مايبقاش سيلويت
-    const jSpot = new THREE.SpotLight(0xffe9c8, 65, 9, 0.6, 0.55, 1.0);
+    const jSpot = new THREE.SpotLight(0xffe9c8, 160, 9, 0.6, 0.55, 1.0);
     jSpot.position.set(0.4, 3.6, -(R + 0.9));
     jSpot.target.position.set(0, 1.1, -(R + 2.05));
     scene.add(jSpot); scene.add(jSpot.target);
-    const jRim = new THREE.PointLight(0xc8a24a, 30, 7, 1.6);
+    const jRim = new THREE.PointLight(0xc8a24a, 40, 7, 1.6);
     jRim.position.set(-0.5, 1.9, -(R + 3.1));
     scene.add(jRim);
-    const jFill = new THREE.PointLight(0xbfd4ff, 12, 6, 1.6);
+    const jFill = new THREE.PointLight(0xbfd4ff, 30, 6, 1.6);
     jFill.position.set(0.9, 1.4, -(R + 1.2));
     scene.add(jFill);
     const tag = makeLabel('الحكم');
-    tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.55, JUDGE.z);
+    tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.34, JUDGE.z);
     tag.scale.multiplyScalar(0.55);
     charGroup.add(tag);
     JUDGE.tag = tag;
@@ -1821,7 +1822,7 @@ function loadJudgeRig() {
         console.log('JUDGE rig size', ri.size.x.toFixed(2), ri.size.y.toFixed(2), ri.size.z.toFixed(2));
         const sp = JUDGE.seatPos || new THREE.Vector3(0, 0, -4);
         rig.position.set(0, -ri.bottom, sp.z);
-        if (JUDGE.tag) JUDGE.tag.position.y = ri.size.y + 0.55;
+        if (JUDGE.tag) JUDGE.tag.position.y = ri.size.y + 0.34;
         rig.rotation.y = 0;
         rig.traverse(o => {
           if (!o.isMesh && !o.isSkinnedMesh) return;
@@ -1923,7 +1924,7 @@ function judgeRender() {
   // اللوج يبقى سطر واحد في وضع الحكم
   try {
     const lg = $('log');
-    if (lg && JUDGE.on) { lg.style.maxHeight = '12vh'; lg.style.fontSize = '9.5px'; lg.style.width = 'min(132px,34vw)'; }
+    if (lg && JUDGE.on) { lg.style.maxHeight = '18vh'; lg.style.fontSize = '10px'; lg.style.width = 'min(150px,38vw)'; }
   } catch (e) {}
   if (!JUDGE.panelOpen) return;
   try {
@@ -2084,7 +2085,7 @@ function wireUI() {
     };
   }
   $('btnRules').onclick = showRules;
-  if ($('btnOnline')) $('btnOnline').onclick = () => { try { setRoomSize(SETTINGS.n); } catch (e) {} openOnlineEntry(); };
+  if ($('btnOnline')) $('btnOnline').onclick = openOnlineEntry;
   $('btnPickRandom').onclick = () => {
     const i = Math.floor(Math.random() * S.cast.length);
     const grid = $('pickGrid');
