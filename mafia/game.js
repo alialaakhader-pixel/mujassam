@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js';
+import { THEME, logoMarkup } from './theme.js?v=20261229-1805';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
