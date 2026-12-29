@@ -1717,7 +1717,7 @@ async function run(file) {
           : m3.latheBody(useMask, { segments: 96, extent: 1 });
         if (g && g.indices && g.indices.length > 300) {
           const P3 = g.positions; const U3 = g.uvs;
-          if (window.__cupPlan && !m3.cylinderBody) {
+          if (window.__cupPlan) {
             // a photo taken from above belongs on the lid, not wrapped round the
             // wall: project it down onto the top face and give the wall one colour
             // from the object's own edge.
