@@ -1769,7 +1769,11 @@ async function run(file) {
             window.__m360.tris = g.indices.length / 3;
           }
         }
-      } catch (e) { /* fall through to the solid */ }
+      } catch (e) {
+        // record why the turned cup fell back, so the next check can read it
+        window.__m360 = window.__m360 || {};
+        window.__m360.cupErr = String((e && e.message) || e);
+      }
     }
     if (!mesh) {
       // one photo of a thing: the same shell, but the back is the front mirrored
