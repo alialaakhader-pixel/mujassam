@@ -719,13 +719,13 @@ function personFromBase(base, m) {
     // the skirt starts inside the torso and flares fast, so its rim is hidden in the
     // body instead of cutting through the hips and leaving a torn edge
     const yTop = 0.66 * H; const yBot = 0.035 * H;
-    const rTop = 0.055 * H; const rBot = 0.215 * H;
+    const rTop = 0.055 * H; const rBot = 0.26 * H;
     const baseIdx = mP.length / 3;
     const stride = segs + 1;
     for (let r = 0; r <= rows; r += 1) {
       const t = r / rows;
       const y = yTop + (yBot - yTop) * t;
-      const rad = rTop + (rBot - rTop) * Math.pow(t, 0.32);
+      const rad = rTop + (rBot - rTop) * Math.pow(t, 0.25);
       for (let sg = 0; sg <= segs; sg += 1) {
         const a = (sg / segs) * Math.PI * 2;
         const x = Math.cos(a) * rad; const z = Math.sin(a) * rad;
