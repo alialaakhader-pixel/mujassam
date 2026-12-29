@@ -1755,6 +1755,15 @@ async function run(file) {
               }
             };
             applyCupUV("lid");
+            window.__cupUV = () => {
+              let u0 = 9; let u1 = -9; let v0 = 9; let v1 = -9;
+              for (let v = 0; v * 2 < U3.length; v += 1) {
+                if (v >= wallVerts) continue;
+                u0 = Math.min(u0, U3[v * 2]); u1 = Math.max(u1, U3[v * 2]);
+                v0 = Math.min(v0, U3[v * 2 + 1]); v1 = Math.max(v1, U3[v * 2 + 1]);
+              }
+              return [window.__cupShape ? window.__cupShape.mode : '?', +u0.toFixed(3), +u1.toFixed(3), +v0.toFixed(3), +v1.toFixed(3)];
+            };
             window.__cupShape = { mode: "lid", ambiguous, span, apply: applyCupUV };
           } else {
             // wrap the photo once across the front and mirror it on the back, the
@@ -1899,7 +1908,7 @@ async function run(file) {
         sb.onclick = () => {
           cs.mode = cs.mode === "lid" ? "wall" : "lid";
           cs.apply(cs.mode);
-          setModel(mesh, texCanvas, stats, glb);
+          setModel(mesh, texCanvas, stats, glb).catch((e) => { window.__cupErr2 = String((e && e.message) || e); });
         };
       } else sb.hidden = true;
     }
