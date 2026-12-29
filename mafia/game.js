@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0136';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0136';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0136';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0136';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0136';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0136';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0136';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0136';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0146';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0146';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0146';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0146';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0146';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0146';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0146';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0146';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -641,10 +641,12 @@ function fpHitBoxes() {
       b = document.createElement('div');
       b.className = 'fp-hit';
       b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);pointer-events:auto;' +
-        'border:2px solid rgba(200,162,74,.55);border-radius:16px;background:rgba(10,9,8,.18);' +
-        'display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;' +
-        'font-family:Cairo,sans-serif;font-size:10.5px;font-weight:700;color:#f2e6c6;text-align:center;white-space:nowrap';
-      b.innerHTML = '<span style="background:rgba(10,9,8,.8);border-radius:8px;padding:2px 6px;white-space:nowrap"></span>';
+        'border:1px solid rgba(200,162,74,.5);border-radius:10px;background:rgba(10,9,8,.74);' +
+        'display:flex;align-items:center;justify-content:center;padding:0 8px;' +
+        'font-family:Cairo,sans-serif;font-size:11.5px;font-weight:700;color:#f2e6c6;text-align:center;white-space:nowrap;' +
+        'height:32px;box-sizing:border-box';
+      b.innerHTML = '<span style="white-space:nowrap"></span><i style="position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);' +
+        'width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:6px solid rgba(200,162,74,.75)"></i>';
       layer.appendChild(b);
     }
     const W = innerWidth, H = innerHeight;
@@ -652,19 +654,23 @@ function fpHitBoxes() {
     const feet = new THREE.Vector3(o.model.position.x, Math.max(o.footY, o.model.position.y + 0.15), o.model.position.z).project(camera);
     const on = head.z < 1 && feet.z < 1 && Math.abs(head.x) < 1.15 && Math.abs(head.y) < 1.2;
     if (!on) { b.style.display = 'none'; return; }
-    const hy = (-head.y * 0.5 + 0.5) * H, fy = (-feet.y * 0.5 + 0.5) * H;
-    const hh = Math.max(78, Math.min(320, Math.abs(fy - hy)));
-    const ww = Math.max(92, hh * 0.72);
+    const hy = (-head.y * 0.5 + 0.5) * H;
+    const p = S.players[o.pid];
+    const nm = p ? p.name : '';
+    const ww = Math.max(64, nm.length * 7.2 + 20);
+    const hh = 32;
     const cx = (head.x * 0.5 + 0.5) * W;
     const clampX = v2 => Math.max(v2 / 2 + 2, Math.min(W - v2 / 2 - 2, cx));
-    const p = S.players[o.pid];
+    const sel = !!(FP.target && p && FP.target.p && FP.target.p.id === p.id);
     b.style.display = 'flex';
     b.style.width = ww.toFixed(0) + 'px';
-    b.style.height = hh.toFixed(0) + 'px';
+    b.style.height = hh + 'px';
     b.style.left = clampX(ww).toFixed(0) + 'px';
-    b.style.top = ((hy + fy) / 2).toFixed(0) + 'px';
-    b.style.boxShadow = '0 0 0 1px rgba(0,0,0,.45), 0 0 22px rgba(200,162,74,.35)';
-    b.firstChild.textContent = p ? p.name : '';
+    b.style.top = (hy - 6 - hh / 2).toFixed(0) + 'px';
+    b.style.borderColor = sel ? 'rgba(232,205,140,.95)' : 'rgba(200,162,74,.45)';
+    b.style.background = sel ? 'rgba(200,162,74,.35)' : 'rgba(10,9,8,.72)';
+    b.style.boxShadow = sel ? '0 0 16px rgba(200,162,74,.6)' : 'none';
+    b.firstChild.textContent = nm;
     b.onclick = (ev) => { ev.stopPropagation(); fpPickPlayer(o); };
     b.dataset.pid = String(o.pid);
   });
@@ -806,6 +812,29 @@ function fitHeight(obj, h) {
 let chandelierObj = null;
 
 let builtN = 0;
+// لبس الحكم على الريج: عباية سودا + وشاح أحمر + تطريز دهبي (جيومتري بسيط مربوط بالجسم)
+function dressJudge(rig) {
+  const black = new THREE.MeshStandardMaterial({ color: 0x12100e, roughness: 0.88, metalness: 0.05, emissive: 0x0b0806, emissiveIntensity: 0.45, side: THREE.DoubleSide });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc8a24a, roughness: 0.32, metalness: 0.85, emissive: 0x6b5320, emissiveIntensity: 0.55 });
+  const red = new THREE.MeshStandardMaterial({ color: 0x8f1f1f, roughness: 0.62, emissive: 0x3a0b0b, emissiveIntensity: 0.55 });
+  const add = (geo, mat, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(0, y, z || 0); m.castShadow = false; m.receiveShadow = false; rig.add(m); return m; };
+  // عباية
+  add(new THREE.CylinderGeometry(0.26, 0.52, 1.18, 24, 1, true), black, 0.62);
+  // ياقة + تطريز دهبي على الأطراف
+  add(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 24, 1, true), gold, 1.20);
+  add(new THREE.CylinderGeometry(0.52, 0.52, 0.05, 24, 1, true), gold, 0.04);
+  // وشاح أحمر على الصدر
+  add(new THREE.CylinderGeometry(0.28, 0.30, 0.10, 24, 1, true), red, 1.02);
+  // كتفين وأكمام
+  const sh = new THREE.MeshStandardMaterial({ color: 0x16130f, roughness: 0.85, emissive: 0x0b0806, emissiveIntensity: 0.45 });
+  add(new THREE.SphereGeometry(0.17, 16, 12), sh, 1.36);
+  add(new THREE.CylinderGeometry(0.10, 0.13, 0.62, 14, 1, true), sh, 1.10, 0.30);
+  add(new THREE.CylinderGeometry(0.10, 0.13, 0.62, 14, 1, true), sh, 1.10, -0.30);
+  // غطا راس (طاقية الحكم)
+  add(new THREE.CylinderGeometry(0.15, 0.19, 0.16, 18), black, 1.70);
+  add(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 18), gold, 1.62);
+}
+
 function judgeMaterial() {
   if (new URLSearchParams(location.search).get('judgetest') === '1') {
     return new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.6, vertexColors: false });
@@ -866,7 +895,9 @@ function buildTableAndSeats() {
   if (judgeModel) {
     const ji = fitHeight(judgeModel, 1.82);
     console.log('JUDGE size', ji.size.x.toFixed(2), ji.size.y.toFixed(2), ji.size.z.toFixed(2), 'bottom', ji.bottom.toFixed(2));
-    judgeModel.position.set(0, -ji.bottom, -(R + 2.05));
+    JUDGE.x = -0.78; JUDGE.z = -(R + 2.5);
+    judgeModel.position.set(JUDGE.x, -ji.bottom, JUDGE.z);
+    judgeModel.rotation.y = -0.32;
     judgeModel.rotation.y = 0;
     JUDGE.topY = ji.size.y;
     judgeModel.traverse(o => {
@@ -899,14 +930,14 @@ function buildTableAndSeats() {
     jFill.position.set(0.9, 1.4, -(R + 1.2));
     scene.add(jFill);
     const tag = makeLabel('الحكم');
-    tag.position.set(0, (JUDGE.topY || 1.82) + 0.34, -(R + 2.05));
+    tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.34, JUDGE.z);
     tag.scale.multiplyScalar(0.55);
     charGroup.add(tag);
     JUDGE.tag = tag;
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32),
       new THREE.MeshBasicMaterial({ color: 0xc8a24a, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(0, 0.02, -(R + 2.05));
+    ring.position.set(JUDGE.x, 0.02, JUDGE.z);
     charGroup.add(ring);
     JUDGE.seatPos = new THREE.Vector3(0, -ji.bottom, -(R + 2.05));
   }
@@ -1762,6 +1793,7 @@ function loadJudgeRig() {
         const clips = ua.animations || [];
         if (JUDGE.obj && JUDGE.obj.parent) JUDGE.obj.parent.remove(JUDGE.obj);
         const ri = fitHeight(rig, 1.82);
+        dressJudge(rig);
         console.log('JUDGE rig size', ri.size.x.toFixed(2), ri.size.y.toFixed(2), ri.size.z.toFixed(2));
         const sp = JUDGE.seatPos || new THREE.Vector3(0, 0, -4);
         rig.position.set(0, -ri.bottom, sp.z);
@@ -1771,7 +1803,7 @@ function loadJudgeRig() {
           if (!o.isMesh && !o.isSkinnedMesh) return;
           o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
           if (o.geometry && !o.geometry.attributes.normal) { try { o.geometry.computeVertexNormals(); } catch (e) {} }
-          o.material = judgeMaterial();
+          o.material = new THREE.MeshStandardMaterial({ color: 0xb98a6b, roughness: 0.78, metalness: 0.02 });
         });
         charGroup.add(rig);
         JUDGE.obj = rig;
@@ -2280,8 +2312,13 @@ function animate() {
         S.players[0].role = 'leader';
         [3, 7, 11].forEach(i => { if (S.players[i]) S.players[i].role = 'mafia'; });
       }
-      enterFP(S.players[S.myId], () => {}, 'kill');
-    }, 2200);
+      const iv = setInterval(() => {
+        if (!FP.scene) return;
+        clearInterval(iv);
+        enterFP(S.players[S.myId], () => {}, 'kill');
+      }, 400);
+      setTimeout(() => clearInterval(iv), 25000);
+    }, 1500);
   }
   if (new URLSearchParams(location.search).get('fpdemo') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
