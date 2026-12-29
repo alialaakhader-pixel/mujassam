@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0032';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0032';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0032';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0032';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0032';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0032';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0032';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0045';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0045';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0045';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0045';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0045';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0045';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0045';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0045';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -46,6 +46,7 @@ const ROLES = {
   sniper:   { name: 'القناص',       team: 'good',  desc: 'طلقة واحدة في اللعبة كلها. تستخدمها لما الحكم يوقظك.' },
   mayor:    { name: 'العمدة',       team: 'good',  desc: 'صوتك يكسر التعادل في التصويت.' },
   avenger:  { name: 'الولد الصالح المنتقم', team: 'good', desc: 'لو خرجت من اللعبة، تختار لاعب يخرج معاك فورًا.' },
+  judge:    { name: 'الحكم', team: 'judge', desc: 'مش لاعب. بيوزّع الكروت، بيقود الليل والنهار، وبيعرف كل الأدوار. مش بيتصوّت عليه ومش بيموت.' },
 };
 
 /* ============================== STATE ============================== */
@@ -388,7 +389,8 @@ function fpFrame() {
 // ===== منظور أول من مقعد اللاعب =====
 const EYE = { on: false, baseYaw: 0, yaw: 0, pitch: -0.16, dragging: false, lx: 0, ly: 0, forceAim: false };
 function eyeEnter() {
-  const o = objOf(S.players[S.myId]);
+  const meP = S.players[S.myId];
+  const o = objOf(meP) || (charObjs[S.myId] || null);
   if (!o || !o.model) return false;
   EYE.on = true;
   controls.enabled = false;
@@ -481,7 +483,7 @@ function eyeBindDrag() {
 }
 eyeBindDrag();
 
-function objOf(p) { return charObjs.find(o => o.pid === p.id) || null; }
+function objOf(p) { return p ? (charObjs.find(o => o.pid === p.id) || null) : null; }
 function fpHeadPos(p) {
   const o = objOf(p);
   const seat = o ? o.seat : { x: 0, z: 3.2 };
@@ -515,7 +517,7 @@ function enterFP(player, onPick, mode) {
   camera.fov = mode === 'kill' || mode === 'avenger' ? 82 : 70; camera.updateProjectionMatrix();
   FP.startedAt = performance.now();
   if (mode === 'kill' || mode === 'avenger') {
-    camera.position.set(pos.x * 1.15, 2.42, pos.z * 1.15);
+    camera.position.set(pos.x * 1.20, 2.55, pos.z * 1.20);
     aimAtTableCentre(player);
   }
   if (FP.anim) FP.anim.point();
@@ -525,7 +527,7 @@ function aimAtTableCentre(self) {
   const list = fpSelectable();
   if (!list.length) return;
   const c = new THREE.Vector3();
-  list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 0.80, o.model.position.z)));
+  list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 0.58, o.model.position.z)));
   c.multiplyScalar(1 / list.length);
   const d = c.clone().sub(camera.position);
   FP.yaw = Math.atan2(-d.x, -d.z);
@@ -534,14 +536,14 @@ function aimAtTableCentre(self) {
   camera.updateMatrixWorld();
   // لو نص اللاعبين مش في الكادر، نوسّع الزاوية
   const v = new THREE.Vector3();
-  for (let fov = 82; fov <= 86; fov += 2) {
+  for (let fov = 82; fov <= 90; fov += 2) {
     camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     let inside = 0;
     list.forEach(o => {
       v.set(o.model.position.x, o.headY, o.model.position.z).project(camera);
       if (v.z < 1 && Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9) inside++;
     });
-    if (inside >= Math.ceil(list.length * 0.6)) break;
+    if (inside >= Math.max(4, Math.ceil(list.length * 0.35))) break;
   }
 }
 
@@ -645,11 +647,12 @@ function fpHitBoxes() {
     const hh = Math.max(76, Math.min(320, Math.abs(fy - hy)));
     const ww = Math.max(56, hh * 0.55);
     const cx = (head.x * 0.5 + 0.5) * W;
+    const clampX = v2 => Math.max(v2 / 2 + 2, Math.min(W - v2 / 2 - 2, cx));
     const p = S.players[o.pid];
     b.style.display = 'flex';
     b.style.width = ww.toFixed(0) + 'px';
     b.style.height = hh.toFixed(0) + 'px';
-    b.style.left = cx.toFixed(0) + 'px';
+    b.style.left = clampX(ww).toFixed(0) + 'px';
     b.style.top = ((hy + fy) / 2).toFixed(0) + 'px';
     b.style.boxShadow = '0 0 0 1px rgba(0,0,0,.45), 0 0 22px rgba(200,162,74,.35)';
     b.firstChild.textContent = p ? p.name : '';
@@ -700,6 +703,7 @@ addAsset('./assets/decor-glb/hanging_picture_frame_01.glb');
 addAsset('./assets/decor-glb/hanging_picture_frame_02.glb');
 ROSTER.forEach(r => addAsset('./assets/chars-opt/' + r.slug + '.glb'));
 addAsset('./assets/hand/scene.gltf');
+addAsset('./assets/judge/judge.glb');
 
 const loaded = {};
 let done = 0;
@@ -799,6 +803,21 @@ function buildTableAndSeats() {
   rim.rotation.x = Math.PI / 2; rim.position.y = topY;
   tableGroup.add(rim);
   TABLE.h = topY;
+
+  // الحكم: شخص زيادة على راس الطاولة، مش من اللاعبين
+  const judgeModel = cloneModel('./assets/judge/judge.glb');
+  if (judgeModel) {
+    const ji = fitHeight(judgeModel, 1.82);
+    judgeModel.position.set(0, -ji.bottom, -(R + 2.05));
+    judgeModel.rotation.y = 0;
+    judgeModel.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    charGroup.add(judgeModel);
+    JUDGE.obj = judgeModel;
+    const tag = makeLabel('الحكم');
+    tag.position.set(0, 1.95, -(R + 2.05));
+    charGroup.add(tag);
+    JUDGE.tag = tag;
+  }
 
   // chairs + characters
   const seatR = R + 0.62 + n * 0.014;
@@ -1047,6 +1066,7 @@ function newGame(myId) {
   S.kill = null; S.protect = null; S.protectPrev = null; S.mute = null; S.check = null; S.shot = null;
   S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = [];
   const roles = shuffle(rolePlan(S.N));
+  if (JUDGE.on) roles[0] = 'judge';
   S.players = S.cast.map((c, i) => ({
     id: i, name: c.name, slug: c.slug, role: roles[i], alive: true, isHuman: i === myId,
     said: 0, suspicion: {},
@@ -1073,15 +1093,20 @@ function newGame(myId) {
 }
 
 function applyRoleFlag() {
-  // ?role=mafia للتست: يديك قيادة المافيا عشان مسار اختيار القتيل يتجرب
+  // ?role=mafia للتست: يديك قيادة المافيا، وبياخد الدور من صاحبه عشان مايبقاش فيه زعيمين
   let forced = new URLSearchParams(location.search).get('role');
   if (!forced) return;
   if (forced === 'mafia') forced = 'leader';
-  if (ROLES[forced] && S.myId != null && S.players[S.myId]) S.players[S.myId].role = forced;
+  const mine = S.players[S.myId];
+  if (!ROLES[forced] || !mine || mine.role === forced) return;
+  const holder = S.players.find(q => q !== mine && q.role === forced);
+  const old = mine.role;
+  if (holder) holder.role = old;
+  mine.role = forced;
 }
 
 function me() { return S.players[S.myId]; }
-function alivePlayers() { return S.players.filter(p => p.alive); }
+function alivePlayers() { return S.players.filter(p => p.alive && ROLES[p.role] && ROLES[p.role].team !== 'judge'); }
 function byId(id) { return S.players[id]; }
 function mafiaAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 'mafia'); }
 function goodAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 'good'); }
@@ -1332,7 +1357,9 @@ function resolveNight() {
     log('الحكم: صباح جديد… ومحدش خرج الليلة. الحماية نجحت.', '☀️');
   } else {
     deaths.forEach(d => {
-      log(`الحكم: <b>${byId(d.id).name}</b> خرج من اللعبة (${d.cause}).`, '☀️');
+      const dp = byId(d.id);
+      const drole = dp && ROLES[dp.role] ? ROLES[dp.role].name : '؟';
+      log(`الحكم: <b>${dp ? dp.name : 'حد'}</b> خرج من اللعبة — كان (${drole}).`, '☀️');
       killPlayer(d.id, () => {});
     });
   }
@@ -1614,25 +1641,86 @@ function setNightMood(night) {
   step();
 }
 
+/* ============================== الحكم ============================== */
+const JUDGE = { on: false };
+function judgePanel() {
+  let el = document.getElementById('judgePanel');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'judgePanel';
+    el.style.cssText = 'position:fixed;top:64px;right:8px;width:min(232px,58vw);z-index:38;background:rgba(14,13,11,.94);' +
+      'border:1px solid rgba(200,162,74,.45);border-radius:14px;padding:8px 10px;font-family:Cairo,sans-serif;font-size:11.5px;' +
+      'color:#e8dfcc;display:none;max-height:46vh;overflow:auto';
+    el.innerHTML = '<div style="color:#e3c47b;font-weight:800;margin-bottom:6px">الحكم — كل الكروت</div>' +
+      '<div id="jpList"></div>' +
+      '<button id="jpNext" class="primary" style="width:100%;margin-top:8px;min-height:42px">التالي</button>';
+    document.body.appendChild(el);
+    el.querySelector('#jpNext').onclick = () => judgeAdvance();
+  }
+  return el;
+}
+function judgeRender() {
+  const el = judgePanel();
+  if (!JUDGE.on) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  const list = document.getElementById('jpList');
+  if (!list) return;
+  list.innerHTML = S.players.map(p => {
+    const r = ROLES[p.role] || { name: p.role, team: 'good' };
+    const col = r.team === 'mafia' ? '#e79a9a' : (r.team === 'judge' ? '#e3c47b' : '#b6d29a');
+    return '<div style="display:flex;justify-content:space-between;gap:6px;padding:2px 0;border-bottom:1px dashed rgba(200,162,74,.14)' + (p.alive ? '' : ';opacity:.45') + '">' +
+      '<span>' + p.name + '</span><span style="color:' + col + ';font-weight:700">' + r.name + '</span></div>';
+  }).join('');
+  const b = document.getElementById('jpNext');
+  if (b) b.textContent = S.phase === 'night' ? 'اقفل الليل واعلن النهار' : 'اقفل النهار وابدأ الليل';
+}
+function judgeAdvance() {
+  if (!JUDGE.on || S.over) return;
+  if (S.phase === 'night') resolveNight(); else nextNight();
+  setTimeout(judgeRender, 300);
+}
+function judgeCamera() {
+  const R = (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : 1.9;
+  cameraTo([0, 3.4, -(R + 3.2)], [0, 1.05, 0], 1200);
+}
+
 /* ============================== BOOT ============================== */
+const TAKEN = [];   // الشخصيات اللي اتاخدت
 function buildPickGrid() {
   const grid = $('pickGrid');
   grid.innerHTML = '';
-  const n = S.N;
-  S.cast = ROSTER.slice(0, n).map(r => ({ ...r }));
-  S.cast.forEach((c, i) => {
+  ROSTER.forEach((c, i) => {
     const d = document.createElement('div');
     d.className = 'pick';
-    d.innerHTML = `<span class="n">${i + 1}</span> ${c.name}`;
+    d.dataset.slug = c.slug;
+    d.innerHTML = `<span class="n">${i + 1}</span><span class="nm">${c.name}</span>`;
     d.onclick = () => {
       grid.querySelectorAll('.pick').forEach(x => x.classList.remove('sel'));
       d.classList.add('sel');
       grid.dataset.sel = i;
+      grid.dataset.slug = c.slug;
     };
     grid.appendChild(d);
   });
   grid.dataset.sel = 0;
+  grid.dataset.slug = ROSTER[0] ? ROSTER[0].slug : '';
   grid.querySelector('.pick')?.classList.add('sel');
+  refreshPickAvail();
+}
+
+function takenSlugs() { return new Set(TAKEN); }
+function refreshPickAvail() {
+  const grid = $('pickGrid');
+  if (!grid) return;
+  const taken = takenSlugs();
+  grid.querySelectorAll('.pick').forEach(d => { if (taken.has(d.dataset.slug)) d.remove(); });
+  if (!grid.querySelector('.pick.sel')) grid.querySelector('.pick')?.classList.add('sel');
+}
+
+function buildCast(chosenIdx) {
+  const chosen = ROSTER[chosenIdx] || ROSTER[0];
+  const rest = ROSTER.filter((_, k) => k !== chosenIdx);
+  S.cast = [chosen, ...rest].slice(0, S.N).map(r => ({ ...r }));   // نفس الشخصية مرة واحدة بس
 }
 
 function wireUI() {
@@ -1669,6 +1757,15 @@ function wireUI() {
     buildPickGrid();
     showScreen('pickScreen');
   };
+  const jb = $('btnJudge');
+  if (jb) {
+    jb.className = JUDGE.on ? 'primary' : 'ghost';
+    jb.onclick = () => {
+      JUDGE.on = !JUDGE.on;
+      jb.className = JUDGE.on ? 'primary' : 'ghost';
+      jb.textContent = JUDGE.on ? 'أنا الحكم ✓' : 'أنا الحكم';
+    };
+  }
   $('btnRules').onclick = showRules;
   if ($('btnOnline')) $('btnOnline').onclick = openOnlineEntry;
   $('btnPickRandom').onclick = () => {
@@ -1678,14 +1775,20 @@ function wireUI() {
     grid.dataset.sel = i;
   };
   $('btnPickGo').onclick = () => {
-    const i = +( $('pickGrid').dataset.sel || 0 );
+    const grid = $('pickGrid');
+    const slug = grid.dataset.slug;
+    let i = ROSTER.findIndex(r => r.slug === slug);
+    if (i < 0) i = +(grid.dataset.sel || 0);
+    TAKEN.push(slug);
+    refreshPickAvail();
     showScreen('pickScreen', false);
-    newGame(i);
+    buildCast(i);
+    newGame(0);
     const p = me();
     const r = ROLES[p.role];
     $('roleFor').textContent = `${p.name} — دورك`;
     $('roleName').textContent = r.name;
-    $('roleTeam').textContent = r.team === 'mafia' ? 'فريق المافيا' : 'فريق الصالحين';
+    $('roleTeam').textContent = r.team === 'mafia' ? 'فريق المافيا' : (r.team === 'judge' ? 'الحكم — مش بيلعب ومش بيتصوّت عليه' : 'فريق الصالحين');
     $('roleTeam').className = 'team ' + (r.team === 'mafia' ? 'tag mafia' : 'tag good');
     $('roleDesc').textContent = r.desc;
     showScreen('roleScreen');
@@ -1694,6 +1797,12 @@ function wireUI() {
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
     sitAll(() => setTimeout(() => speakTrial(), 400));
+    if (JUDGE.on) {
+      setTimeout(() => { judgeCamera(); judgeRender(); }, 2200);
+      setTimeout(() => startNight(), 2600);
+      setInterval(() => { if (JUDGE.on) judgeRender(); }, 2500);
+      return;
+    }
     setTimeout(() => { if (!eyeEnter()) console.warn('eye: no seat'); }, 2200);
     setTimeout(() => startNight(), 2600);
   };
@@ -1706,6 +1815,18 @@ addEventListener('resize', () => {
 });
 
 window.__endGame = (t) => endGame(t || 'mafia');
+window.__judgeDemo = () => {
+  if (!S.players.length) {
+    S.myId = 0;
+    S.players = S.cast.map((c, i) => ({ id: i, name: c.name, slug: c.slug, role: 'citizen', alive: true, isHuman: i === 0, said: 0, suspicion: {} }));
+    S.players[0].role = 'judge';
+    [3, 7, 11].forEach(i => { if (S.players[i]) S.players[i].role = 'mafia'; });
+    if (S.players[2]) S.players[2].role = 'doctor';
+    if (S.players[5]) S.players[5].role = 'detective';
+  }
+  JUDGE.on = true;
+  judgeRender();
+};
 window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
@@ -1749,9 +1870,13 @@ function animate() {
     fpHitBoxes();
     if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
     const nameEl = fpNameEl();
-    const nm = hit ? hit.p.name : (FP.demoName || '');
-    if (nm) { nameEl.textContent = nm; nameEl.style.display = 'block'; }
-    else { nameEl.style.display = 'none'; }
+    const killMode = FP.mode === 'kill' || FP.mode === 'avenger';
+    if (killMode) { nameEl.style.display = 'none'; }
+    else {
+      const nm = hit ? hit.p.name : (FP.demoName || '');
+      if (nm) { nameEl.textContent = nm; nameEl.style.display = 'block'; }
+      else { nameEl.style.display = 'none'; }
+    }
     if (FP.rig) {
       const d = hit ? hit.head.clone().sub(camera.position) : new THREE.Vector3(0, 0, -1);
       const yaw = Math.atan2(-d.x, -d.z) - FP.yaw;
@@ -1787,6 +1912,10 @@ function animate() {
     if (EYE.on) eyeUpdate(); else controls.update();
   }
   const t = performance.now() * 0.001;
+  if (JUDGE.obj) {
+    JUDGE.obj.rotation.y = Math.sin(t * 0.28) * 0.05;
+    JUDGE.obj.rotation.x = Math.sin(t * 0.19 + 1.1) * 0.012;
+  }
   if (chandelierObj) chandelierObj.rotation.y = Math.sin(t * 0.12) * 0.05;
   smokeSprites.forEach((sp, i) => {
     sp.position.x += Math.sin(t * 0.13 + sp.userData.phase) * 0.0016;
