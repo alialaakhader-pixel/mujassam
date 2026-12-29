@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0025';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0025';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0025';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0025';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0025';
-import { openOnlineEntry } from './lib/online.js?v=20261230-0025';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0025';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0032';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0032';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0032';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0032';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0032';
+import { openOnlineEntry } from './lib/online.js?v=20261230-0032';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0032';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
@@ -388,7 +388,7 @@ function fpFrame() {
 // ===== منظور أول من مقعد اللاعب =====
 const EYE = { on: false, baseYaw: 0, yaw: 0, pitch: -0.16, dragging: false, lx: 0, ly: 0, forceAim: false };
 function eyeEnter() {
-  const o = charObjs[S.myId];
+  const o = objOf(S.players[S.myId]);
   if (!o || !o.model) return false;
   EYE.on = true;
   controls.enabled = false;
@@ -481,8 +481,9 @@ function eyeBindDrag() {
 }
 eyeBindDrag();
 
+function objOf(p) { return charObjs.find(o => o.pid === p.id) || null; }
 function fpHeadPos(p) {
-  const o = charObjs[p.id];
+  const o = objOf(p);
   const seat = o ? o.seat : { x: 0, z: 3.2 };
   const k = 0.95;
   return new THREE.Vector3(seat.x * k, 1.62, seat.z * k);
@@ -513,28 +514,51 @@ function enterFP(player, onPick, mode) {
   camera.rotation.set(FP.pitch, FP.yaw, 0);
   camera.fov = mode === 'kill' || mode === 'avenger' ? 82 : 70; camera.updateProjectionMatrix();
   FP.startedAt = performance.now();
-  if (mode === 'kill' || mode === 'avenger') aimAtTableCentre(player);
+  if (mode === 'kill' || mode === 'avenger') {
+    camera.position.set(pos.x * 1.15, 2.42, pos.z * 1.15);
+    aimAtTableCentre(player);
+  }
   if (FP.anim) FP.anim.point();
   hint(mode === 'avenger' ? 'بص على اللي هتاخده معاك ودوس' : 'بص على ضحيتك ودوس عليه');
 }
 function aimAtTableCentre(self) {
-  const alive = charObjs.filter((o, i) => o.model && S.players[i] && S.players[i].alive && i !== S.myId);
-  if (!alive.length) return;
+  const list = fpSelectable();
+  if (!list.length) return;
   const c = new THREE.Vector3();
-  alive.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 1.05, o.model.position.z)));
-  c.multiplyScalar(1 / alive.length);
+  list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 0.80, o.model.position.z)));
+  c.multiplyScalar(1 / list.length);
   const d = c.clone().sub(camera.position);
   FP.yaw = Math.atan2(-d.x, -d.z);
-  FP.pitch = Math.max(-0.45, Math.min(0.1, Math.atan2(d.y, Math.hypot(d.x, d.z))));
+  FP.pitch = Math.max(-0.5, Math.min(0.12, Math.atan2(d.y, Math.hypot(d.x, d.z))));
   camera.rotation.set(FP.pitch, FP.yaw, 0);
+  camera.updateMatrixWorld();
+  // لو نص اللاعبين مش في الكادر، نوسّع الزاوية
+  const v = new THREE.Vector3();
+  for (let fov = 82; fov <= 86; fov += 2) {
+    camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    let inside = 0;
+    list.forEach(o => {
+      v.set(o.model.position.x, o.headY, o.model.position.z).project(camera);
+      if (v.z < 1 && Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9) inside++;
+    });
+    if (inside >= Math.ceil(list.length * 0.6)) break;
+  }
 }
 
+function shooterTeam() {
+  const meP = S.players[S.myId];
+  return meP && ROLES[meP.role] ? ROLES[meP.role].team : null;
+}
 function fpSelectable() {
-  return charObjs.filter((o, i) => {
-    const p = S.players[i];
-    if (!o.model || !p || !p.alive) return false;
-    if (FP.mode === 'kill' && ROLES[p.role].team === 'mafia') return false;
+  const team = shooterTeam();
+  const seen = new Set();
+  return charObjs.filter(o => {
+    const p = o.model && S.players[o.pid];
+    if (!p || !p.alive) return false;
+    if (FP.mode === 'kill' && team && ROLES[p.role].team === team) return false;  // ممنوع تقتل من فريقك
     if (p.id === S.myId && FP.mode !== 'avenger') return false;
+    if (seen.has(p.id)) return false;   // ممنوع تكرار نفس اللاعب
+    seen.add(p.id);
     return true;
   });
 }
@@ -542,10 +566,11 @@ function fpSelectable() {
 function fpAimTarget() {
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   let best = null, bestDot = 0.55;
-  charObjs.forEach((o, i) => {
-    const p = S.players[i];
+  const team = shooterTeam();
+  charObjs.forEach(o => {
+    const p = S.players[o.pid];
     if (!p || !p.alive) return;
-    if (FP.mode === 'kill' && ROLES[p.role].team === 'mafia') return;
+    if (FP.mode === 'kill' && team && ROLES[p.role].team === team) return;
     if (p.id === S.myId && FP.mode !== 'avenger') return;
     const head = new THREE.Vector3(o.model.position.x, o.model.position.y + 1.5, o.model.position.z);
     const dir = head.clone().sub(camera.position).normalize();
@@ -611,22 +636,32 @@ function fpHitBoxes() {
       b.innerHTML = '<span style="background:rgba(10,9,8,.72);border-radius:8px;padding:2px 6px"></span>';
       layer.appendChild(b);
     }
-    v.set(o.model.position.x, o.model.position.y + 1.55, o.model.position.z).project(camera);
-    const on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.1;
+    const W = innerWidth, H = innerHeight;
+    const head = new THREE.Vector3(o.model.position.x, o.headY, o.model.position.z).project(camera);
+    const feet = new THREE.Vector3(o.model.position.x, Math.max(o.footY, o.model.position.y + 0.15), o.model.position.z).project(camera);
+    const on = head.z < 1 && feet.z < 1 && Math.abs(head.x) < 1.15 && Math.abs(head.y) < 1.2;
     if (!on) { b.style.display = 'none'; return; }
-    const p = S.players[charObjs.indexOf(o)];
+    const hy = (-head.y * 0.5 + 0.5) * H, fy = (-feet.y * 0.5 + 0.5) * H;
+    const hh = Math.max(76, Math.min(320, Math.abs(fy - hy)));
+    const ww = Math.max(56, hh * 0.55);
+    const cx = (head.x * 0.5 + 0.5) * W;
+    const p = S.players[o.pid];
     b.style.display = 'flex';
-    b.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px';
-    b.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px';
+    b.style.width = ww.toFixed(0) + 'px';
+    b.style.height = hh.toFixed(0) + 'px';
+    b.style.left = cx.toFixed(0) + 'px';
+    b.style.top = ((hy + fy) / 2).toFixed(0) + 'px';
+    b.style.boxShadow = '0 0 0 1px rgba(0,0,0,.45), 0 0 22px rgba(200,162,74,.35)';
     b.firstChild.textContent = p ? p.name : '';
     b.onclick = (ev) => { ev.stopPropagation(); fpPickPlayer(o); };
+    b.dataset.pid = String(o.pid);
   });
   for (let k = list.length; k < layer.children.length; k++) layer.children[k].style.display = 'none';
 }
 function fpClearHitBoxes() { if (FP.hits) { FP.hits.remove(); FP.hits = null; } }
 function fpPickPlayer(o) {
   if (!FP.active || FP.confirmT) return;
-  const p = S.players[charObjs.indexOf(o)];
+  const p = S.players[o.pid];
   if (!p) return;
   FP.target = { p, head: new THREE.Vector3(o.model.position.x, o.model.position.y + 1.5, o.model.position.z) };
   FP.confirmT = performance.now();
@@ -789,7 +824,9 @@ function buildTableAndSeats() {
       const label = makeLabel(c.name);
       label.position.set(outX, 1.46, outZ);
       charGroup.add(label);
-      charObjs.push({ model, label, seat, baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, -info.bottom, outZ) });
+      const bb = new THREE.Box3().setFromObject(model);
+      charObjs.push({ model, label, seat, pid: i, headY: bb.max.y, footY: bb.min.y,
+        baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, -info.bottom, outZ) });
     }
   });
 
@@ -1678,6 +1715,9 @@ window.__dbg = () => ({
   fp: { active: FP.active, show: FP.show, mode: FP.mode, cam: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], fov: camera.fov },
   phase: S.phase, night: S.night, day: S.day, alive: S.players.filter(p => p.alive).length,
   visModels: charObjs.filter(o => o.model && o.model.visible).length,
+  sel: (function(){ try { return fpSelectable().map(o => ({ pid: o.pid, name: (S.players[o.pid]||{}).name, role: (S.players[o.pid]||{}).role })); } catch(e){ return []; } })(),
+  boxes: [...document.querySelectorAll('.fp-hit')].filter(b => b.style.display !== 'none').map(b => ({ n: b.textContent.trim(), l: b.style.left, t: b.style.top, w: b.style.width, h: b.style.height })),
+  myRole: (S.players[S.myId] || {}).role,
   eyesOn: !!document.querySelector('.eyes-scene.on'),
   eye: { on: EYE.on, pos: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], myId: S.myId },
   chars: charObjs.length,
@@ -1817,6 +1857,19 @@ function animate() {
       }, 400);
       setTimeout(() => clearInterval(iv), 30000);
     }, 800);
+  }
+  if (new URLSearchParams(location.search).get('killdemo') === '1') {
+    document.getElementById('splashScreen').classList.remove('on');
+    document.getElementById('startScreen').classList.remove('on');
+    setTimeout(() => {
+      if (!S.players.length) {
+        S.myId = 0;
+        S.players = S.cast.map((c, i) => ({ id: i, name: c.name, slug: c.slug, role: 'citizen', alive: true, isHuman: i === 0, said: 0, suspicion: {} }));
+        S.players[0].role = 'leader';
+        [3, 7, 11].forEach(i => { if (S.players[i]) S.players[i].role = 'mafia'; });
+      }
+      enterFP(S.players[S.myId], () => {}, 'kill');
+    }, 2200);
   }
   if (new URLSearchParams(location.search).get('fpdemo') === '1') {
     document.getElementById('splashScreen').classList.remove('on');
