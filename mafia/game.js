@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2218';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2218';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2218';
-import { THEME, logoMarkup } from './theme.js?v=20261229-2218';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2218';
-import { openOnlineEntry } from './lib/online.js?v=20261229-2218';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2218';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261229-2224';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261229-2224';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261229-2224';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2224';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261229-2224';
+import { openOnlineEntry } from './lib/online.js?v=20261229-2224';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261229-2224';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -326,8 +326,9 @@ async function setupHand() {
   if (handBone) handBone.getWorldPosition(hp);
   if (shoulderBone) shoulderBone.getWorldPosition(sp);
   // exactly the framing that worked in handdiag.html: stand off the hand bone and look at it
-  handCam.position.copy(hp).add(new THREE.Vector3(0.34, 0.40, 1.62));
-  handCam.lookAt(hp.clone().add(new THREE.Vector3(-0.34, 0.22, 0)));
+  const armDir = hp.clone().sub(sp).normalize();
+  handCam.position.copy(hp).addScaledVector(armDir, -0.95).add(new THREE.Vector3(0.20, 0.34, 0));
+  handCam.lookAt(hp.clone().addScaledVector(armDir, 0.55).add(new THREE.Vector3(-0.08, -0.12, 0)));
   console.log('HAND handPos ' + [hp.x, hp.y, hp.z].map(n => +n.toFixed(2)).join(',') +
     ' camPos ' + [handCam.position.x, handCam.position.y, handCam.position.z].map(n => +n.toFixed(2)).join(','));
   FP.scene = handScene; FP.cam = handCam; FP.arm = src; FP.rig = handRoot;
@@ -343,7 +344,7 @@ async function setupHand() {
 function fpHeadPos(p) {
   const o = charObjs[p.id];
   const seat = o ? o.seat : { x: 0, z: 3.2 };
-  const k = 0.82;
+  const k = 0.95;
   return new THREE.Vector3(seat.x * k, 1.62, seat.z * k);
 }
 function enterFP(player, onPick, mode) {
