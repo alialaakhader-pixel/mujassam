@@ -1733,9 +1733,11 @@ async function run(file) {
                 U3[i] = 0.5 + 0.5 * (x / rmax);
                 U3[i + 1] = 0.5 + 0.5 * (z / rmax);
               } else {
-                const th = Math.atan2(z, x);
-                U3[i] = 0.5 - 0.5 * Math.cos(th);
-                U3[i + 1] = 0.04;
+                // one true wrap round the wall: the cosine map folded the photo onto
+                // the front and the back, which is what smeared the print
+                const th = Math.atan2(x, z);
+                U3[i] = 0.5 + th / (2 * Math.PI);
+                U3[i + 1] = 0.06;
               }
             }
           } else if (!window.__cupPlan) {
