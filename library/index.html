@@ -30,6 +30,7 @@ input[type=search]{flex:1;min-width:200px}
 input[type=search]:focus,select:focus{border-color:rgba(139,92,246,.55)}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
 .chips.secs .chip.sec[aria-pressed="true"]{background:linear-gradient(135deg,var(--blue),var(--purple));color:#fff;border-color:transparent}
+.badge.tex{background:rgba(52,211,153,.16);color:#6EE7B7}
 .badge.by{background:rgba(139,92,246,.18);color:#C4B5FD}
 .row.lic{font-size:11px;opacity:.85}
 .row.lic a{color:#93C5FD;text-decoration:none}
@@ -259,7 +260,9 @@ function card(it) {
   const faces = it.f ? `${(it.f).toLocaleString('ar-EG')} مثلث` : 'حجم غير معروف';
   const LIC = { cc0: 'CC0', pd: 'PD', 'cc-by': 'CC BY', 'cc-by-sa': 'CC BY-SA' };
   const licCode = LIC[it.lic] || 'CC0';
-  row.innerHTML = `<span class="badge${it.lic === 'cc-by' || it.lic === 'cc-by-sa' ? ' by' : ''}">${licCode}</span><span>${faces}</span>`;
+  row.innerHTML = `<span class="badge${it.lic === 'cc-by' || it.lic === 'cc-by-sa' ? ' by' : ''}">${licCode}</span>`
+    + (it.tex ? '<span class="badge tex">ملون</span>' : '')
+    + `<span>${faces}</span>`;
   const author = document.createElement('div');
   author.className = 'row';
   author.textContent = it.a ? `بواسطة ${it.a}` : '';
