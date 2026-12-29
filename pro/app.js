@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=184";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=184";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=184";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=184";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=184";
+import { buildMesh, depthMask } from "./mesh-core.js?v=185";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=185";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=185";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=185";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=185";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=184", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=185", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1218,7 +1218,12 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
     const t = i / WALL;
     ringsDef.push({ r: rBot + (rTop - rBot) * t, y: -hgt / 2 + hgt * t, kind: "wall", t });
   }
-  ringsDef.push({ r: rTop, y: hgt / 2, kind: "lid" }, { r: 0, y: hgt / 2, kind: "lid" });
+  // the lid is concentric rings, not one fan from the centre: a fan left a
+  // hairline gap along its first wedge that showed as a dark line on the photo
+  const LIDR = 6;
+  for (let i = 0; i <= LIDR; i += 1) {
+    ringsDef.push({ r: rTop * (1 - i / LIDR), y: hgt / 2, kind: "lid" });
+  }
   const pos = []; const uv = []; const idx = []; const rings = [];
   const U0 = 0.30; const SPAN = 0.70;
   for (const rd of ringsDef) {
