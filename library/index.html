@@ -261,7 +261,7 @@ function card(it) {
   const LIC = { cc0: 'CC0', pd: 'PD', 'cc-by': 'CC BY', 'cc-by-sa': 'CC BY-SA' };
   const licCode = LIC[it.lic] || 'CC0';
   row.innerHTML = `<span class="badge${it.lic === 'cc-by' || it.lic === 'cc-by-sa' ? ' by' : ''}">${licCode}</span>`
-    + (it.tex ? '<span class="badge tex">ملون</span>' : '')
+    + ((it.tex || it.col) ? '<span class="badge tex">ملون</span>' : '')
     + `<span>${faces}</span>`;
   const author = document.createElement('div');
   author.className = 'row';
