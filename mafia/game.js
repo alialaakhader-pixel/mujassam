@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
-import { THEME, logoMarkup } from './theme.js?v=20261229-1816';
+import { THEME, logoMarkup } from './theme.js?v=20261229-2041';
 
 /* ============================== CAST ============================== */
 const ROSTER = [
@@ -82,7 +82,7 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
 scene.environmentIntensity = 0.32;
 
 /* ============================== LIGHTS ============================== */
-const hemi = new THREE.HemisphereLight(0x40507a, 0x0a0a0c, 0.34);
+const hemi = new THREE.HemisphereLight(0x50607f, 0x101014, 0.62);
 scene.add(hemi);
 
 const key = new THREE.DirectionalLight(0xffc98a, 0.5);
@@ -98,6 +98,10 @@ scene.add(key);
 const chandelierLight = new THREE.PointLight(0xffb060, 10, 13, 2.2);
 chandelierLight.position.set(0, 3.0, 0);
 scene.add(chandelierLight);
+
+const charFill = new THREE.PointLight(0xffe3bd, 16, 20, 1.6);
+charFill.position.set(0, 3.4, 6.2);
+scene.add(charFill);
 
 const fill = new THREE.PointLight(0x5c7bff, 0, 16, 2.4); // night blue
 fill.position.set(0, 2.4, 5.4);
@@ -339,13 +343,16 @@ function fitHeight(obj, h) {
 /* ============================== BUILD SCENE ============================== */
 let chandelierObj = null;
 
+let builtN = 0;
 function buildTableAndSeats() {
+  if (builtN === S.N && charObjs.length) return;
   // clear (materials are per-mesh clones; geometry is shared with the loaded source, so only materials are disposed)
   tableGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); });
   charGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); if (o.isSprite && o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } });
   while (tableGroup.children.length) tableGroup.remove(tableGroup.children[0]);
   charGroup.children.slice().forEach(c => charGroup.remove(c));
   charObjs.length = 0;
+  builtN = S.N;
 
   const n = S.N;
   const perSide = Math.floor(n / 2);
@@ -507,6 +514,56 @@ function cameraTo(pos, target, ms = 1200) {
   step();
 }
 
+/* ============================== AUDIO ============================== */
+const AUDIO = { muted: false, ctx: null };
+function actx() {
+  if (!AUDIO.ctx) { const C = window.AudioContext || window.webkitAudioContext; if (C) AUDIO.ctx = new C(); }
+  return AUDIO.ctx;
+}
+function thunder(dur = 2.4) {
+  const ctx = actx(); if (!ctx || AUDIO.muted) return;
+  const len = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) { const t = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.2) * (1 + 0.4 * Math.sin(t * 40)); }
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+  const g = ctx.createGain(); g.gain.value = 0.5;
+  src.connect(lp); lp.connect(g); g.connect(ctx.destination); src.start();
+}
+function trialBanner(hold = 2600) {
+  let el = document.getElementById('trialBanner');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'trialBanner';
+    el.className = 'trial-banner'; el.textContent = 'بدأت المحاكمة';
+    document.body.appendChild(el);
+  }
+  el.classList.add('on');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('on'), hold);
+}
+function speakTrial() {
+  let spoken = false;
+  try {
+    const synth = window.speechSynthesis;
+    if (synth && !AUDIO.muted) {
+      const voices = synth.getVoices() || [];
+      const ar = voices.find(v => /^ar/i.test(v.lang)) || voices.find(v => /arab/i.test(v.name));
+      if (ar) {
+        const u = new SpeechSynthesisUtterance('بدأت المحاكمة');
+        u.voice = ar; u.lang = ar.lang; u.rate = 0.68; u.pitch = 0.28; u.volume = 1; synth.speak(u);
+        const w = new SpeechSynthesisUtterance('بدأت المحاكمة');
+        w.voice = ar; w.lang = ar.lang; w.rate = 0.5; w.pitch = 1.7; w.volume = 0.32;
+        setTimeout(() => { if (!AUDIO.muted) synth.speak(w); }, 900);
+        spoken = true;
+      }
+    }
+  } catch (e) { spoken = false; }
+  thunder();
+  trialBanner(spoken ? 2200 : 3200);
+  return spoken;
+}
+
 /* ============================== UI HELPERS ============================== */
 const $ = (id) => document.getElementById(id);
 const logEl = $('log');
@@ -598,6 +655,34 @@ function byId(id) { return S.players[id]; }
 function mafiaAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 'mafia'); }
 function goodAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 'good'); }
 
+/* ---------- everyone takes their chair when the session starts ---------- */
+let seated = false;
+function sitAll(done) {
+  if (seated) return done && done();
+  seated = true;
+  const DUR = 1500, t0 = performance.now();
+  charObjs.forEach((o, i) => { o.sitStart = t0 + i * 55; });
+  const from = charObjs.map(o => o.model.position.clone());
+  const to = charObjs.map(o => {
+    const dx = o.seat.x, dz = o.seat.z, L = Math.hypot(dx, dz) || 1;
+    return new THREE.Vector3(dx - (dx / L) * 0.06, o.model.position.y + 0.02, dz - (dz / L) * 0.06);
+  });
+  function step() {
+    const now = performance.now();
+    let finished = true;
+    charObjs.forEach((o, i) => {
+      const k = Math.max(0, Math.min(1, (now - o.sitStart) / DUR));
+      if (k < 1) finished = false;
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      o.model.position.lerpVectors(from[i], to[i], e);
+      o.label.position.set(o.model.position.x, 1.98 - 0.44 * e, o.model.position.z);
+    });
+    if (!finished) requestAnimationFrame(step);
+    else if (done) done();
+  }
+  step();
+}
+
 function refreshVisuals() {
   charObjs.forEach((o, i) => {
     const p = S.players[i];
@@ -609,14 +694,8 @@ function refreshVisuals() {
         m.material.opacity = alive ? 1 : 0.34;
       }
     });
-    // a dead player lies flat on the floor beside their chair; tilting the
-    // standing model sideways laid them across the table and chairs
-    o.model.rotation.z = 0;
-    o.model.rotation.x = alive ? 0 : -Math.PI / 2;
-    o.model.position.y = alive ? o.basePos.y : 0.14;
+    o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
     o.label.material.opacity = alive ? 1 : 0.4;
-    // a dead player's plate drops with the body instead of hanging in the air
-    o.label.position.y = alive ? 1.98 : 0.42;
   });
 }
 
@@ -1072,6 +1151,14 @@ function buildPickGrid() {
 
 function wireUI() {
   $('splashLogo').innerHTML = logoMarkup();
+  const mute = document.createElement('div');
+  mute.className = 'chip mute-chip'; mute.id = 'muteChip'; mute.textContent = '🔊'; mute.title = 'كتم الصوت';
+  mute.onclick = () => {
+    AUDIO.muted = !AUDIO.muted;
+    mute.textContent = AUDIO.muted ? '🔇' : '🔊';
+    if (AUDIO.muted && window.speechSynthesis) window.speechSynthesis.cancel();
+  };
+  document.querySelector('.topbar').appendChild(mute);
   $('splashTag').textContent = THEME.tagline;
   $('btnSplash').onclick = () => {
     $('splashScreen').classList.remove('on');
@@ -1119,7 +1206,8 @@ function wireUI() {
   };
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
-    startNight();
+    sitAll(() => setTimeout(() => speakTrial(), 400));
+    setTimeout(() => startNight(), 2600);
   };
 }
 
@@ -1127,6 +1215,20 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+});
+
+window.__dbg = () => ({
+  chars: charObjs.length,
+  first: charObjs[0] ? {
+    pos: charObjs[0].model.position.toArray().map(n => +n.toFixed(2)),
+    scale: charObjs[0].model.scale.toArray().map(n => +n.toFixed(3)),
+    visible: charObjs[0].model.visible,
+    parent: !!charObjs[0].model.parent,
+    meshes: (() => { let n = 0; charObjs[0].model.traverse(o => { if (o.isMesh) n++; }); return n; })(),
+    opacity: (() => { let o = null; charObjs[0].model.traverse(m => { if (m.isMesh && m.material && o === null) o = m.material.opacity; }); return o; })(),
+  } : null,
+  cam: camera.position.toArray().map(n => +n.toFixed(2)),
+  sceneKids: scene.children.length,
 });
 
 function animate() {

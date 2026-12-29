@@ -95,6 +95,13 @@
   #splashScreen .tag{color:#cbbfa6;font-size:14px;margin-top:14px;letter-spacing:.02em}
   #splashScreen .startbtn{margin-top:26px;animation:pulseGold 2.6s ease-in-out infinite}
   @keyframes pulseGold{0%,100%{box-shadow:0 0 0 0 rgba(200,162,74,.34)}50%{box-shadow:0 0 34px 6px rgba(200,162,74,.18)}}
+
+  .mute-chip{cursor:pointer;font-size:16px;padding:6px 11px}
+  .trial-banner{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:35;
+    font-family:'Cairo',sans-serif;font-weight:800;font-size:clamp(30px,9vw,74px);letter-spacing:.02em;
+    color:#f3e6c8;text-shadow:0 0 26px rgba(180,30,30,.85),0 0 70px rgba(120,10,10,.7),0 3px 0 #2a0505;
+    opacity:0;transition:opacity .7s ease;background:radial-gradient(60% 50% at 50% 50%,rgba(90,8,8,.28),transparent 70%)}
+  .trial-banner.on{opacity:1}
 </style>
 </head>
 <body>
@@ -177,6 +184,6 @@
 <script type="importmap">
 {"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261229-1816"></script>
+<script type="module" src="./game.js?v=20261229-2041"></script>
 </body>
 </html>
