@@ -328,6 +328,8 @@ function apply() {
   else if (state.sort === 'facesAsc') v.sort((a, b) => (a.f || 0) - (b.f || 0));
   else if (state.sort === 'facesDesc') v.sort((a, b) => (b.f || 0) - (a.f || 0));
   else if (state.sort === 'name') v.sort((a, b) => (a.n || '').localeCompare(b.n || '', 'ar'));
+  // placeholder characters stay in the catalogue but never lead a page
+  v.sort((a, b) => ((a.low ? 1 : 0) - (b.low ? 1 : 0)));
   state.view = v;
   state.shown = PAGE;
   render();
