@@ -5,7 +5,7 @@
    confidence, shading/edge/symmetry-aware depth, parametric object
    templates fitted to the silhouette and coloured from the photo, an
    improved mirrored back, and Taubin mesh smoothing. Pure functions. */
-import { analyzePixels, classicalDepth, computeNormals } from "./engine111.js?v=174";
+import { analyzePixels, classicalDepth, computeNormals } from "./engine111.js?v=175";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const near = (v, t, tol) => clamp(1 - Math.abs(v - t) / tol, 0, 1);

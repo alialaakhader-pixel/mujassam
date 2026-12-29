@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=174";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=174";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=174";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=174";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=174";
+import { buildMesh, depthMask } from "./mesh-core.js?v=175";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=175";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=175";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=175";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=175";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=174", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=175", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1105,6 +1105,59 @@ async function hollowCupLathe(mask, w, h, canvas, flatEnds) {
     return { mesh: hl.mesh, texCanvas: cc, plan, hollow: hl };
   } catch (e) { return null; }
 }
+
+// A carton is the one shape a photo already tells us completely: a rectangle
+// with a thickness. Extruding the cut instead gave torn teeth along the bottom
+// because the cut follows the shadow on the floor, so a box is built as a box:
+// six flat faces, the photo on the front, its own edge columns on the sides and
+// its own top/bottom rows on the lid and base.
+function boxTemplate(mask, w, h, ratio) {
+  let x0 = w; let x1 = -1; let y0 = h; let y1 = -1;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (!mask[y * w + x]) continue;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (x1 <= x0 || y1 <= y0) return null;
+  const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
+  const W3 = Math.max(0.2, bw / bh); const H3 = 1;
+  const D3 = Math.max(0.08, Math.min(1.6, W3) * (ratio || 0.4));
+  const hx = W3 / 2; const hy = H3 / 2; const hz = D3 / 2;
+  // the photo crop, in uv space of the atlas solidAtlas builds
+  const u0 = x0 / w; const u1 = (x1 + 1) / w;
+  const v0 = 1 - (y1 + 1) / h; const v1 = 1 - y0 / h;
+  const ew = Math.max(0.004, 0.02 * (u1 - u0)); // side sliver of the photo
+  const eh = Math.max(0.004, 0.02 * (v1 - v0));
+  const pos = []; const nrm = []; const uv = []; const idx = [];
+  const quad = (a, b, c, d, n, uvs) => {
+    const start = pos.length / 3;
+    [a, b, c, d].forEach((p) => { pos.push(p[0], p[1], p[2]); nrm.push(n[0], n[1], n[2]); });
+    uvs.forEach((t) => uv.push(t[0], t[1]));
+    idx.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  };
+  // front (z+): the picture, upright
+  quad([-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz], [0, 0, 1],
+    [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  // back (z-): the same picture, mirrored so text reads right from that side
+  quad([hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz], [0, 0, -1],
+    [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  // right (x+): the photo's right edge column
+  quad([hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz], [1, 0, 0],
+    [[u1 - ew, v0], [u1, v0], [u1, v1], [u1 - ew, v1]]);
+  // left (x-)
+  quad([-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz], [-1, 0, 0],
+    [[u0 + ew, v0], [u0, v0], [u0, v1], [u0 + ew, v1]]);
+  // top (y+): the photo's top row
+  quad([-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz], [0, 1, 0],
+    [[u0, v1 - eh], [u1, v1 - eh], [u1, v1], [u0, v1]]);
+  // bottom (y-)
+  quad([-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz], [0, -1, 0],
+    [[u0, v0], [u1, v0], [u1, v0 + eh], [u0, v0 + eh]]);
+  return { positions: new Float32Array(pos), normals: new Float32Array(nrm), uvs: new Float32Array(uv), indices: new Uint32Array(idx), closed: true };
+}
+
 // Prepare one photo for atlas bands: outside the silhouette every pixel takes
 // its row's own average colour, so bands never sample the backdrop.
 function atlasSource(p) {
@@ -2059,6 +2112,16 @@ async function run(file, backFile) {
           }
         } catch (e) { mesh = null; }
       }
+      if (!mesh && picked === "box") {
+        try {
+          const bm = boxTemplate(mask, W, H, TYPE_DEPTH.box);
+          if (bm) {
+            mesh = bm;
+            texCanvas = solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
+            window.__m360 = { build: "113", photos: 1, method: "template-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, tris: mesh.indices.length / 3 };
+          }
+        } catch (e) { mesh = null; }
+      }
       if (!mesh && STRATEGY[picked] === "lathe") {
         // v113: cup/vessel are hollow (opening + inner walls); fruit is solid
         const cup = (picked === "cup" || picked === "vessel")
@@ -2076,27 +2139,6 @@ async function run(file, backFile) {
         // flat-faced kinds get a real extrusion; round/organic keep inflation
         const flatKind = picked === "box" || picked === "phone" || picked === "book"
           || (picked === "auto" && (dp.kind === "flat" || dp.kind === "box"));
-        if (flatKind) {
-          // a carton standing on the floor keeps a fringe of shadow inside the
-          // cut, and that fringe turns into torn teeth on the bottom edge. A
-          // majority filter run twice pulls the outline back onto the box.
-          for (let pass = 0; pass < 2; pass += 1) {
-            const src = mask; const dst = new Uint8Array(mask.length);
-            for (let yy = 0; yy < H; yy += 1) {
-              for (let xx = 0; xx < W; xx += 1) {
-                let n = 0;
-                for (let dy = -1; dy <= 1; dy += 1) {
-                  for (let dx = -1; dx <= 1; dx += 1) {
-                    const px = xx + dx; const py = yy + dy;
-                    if (px >= 0 && px < W && py >= 0 && py < H && src[py * W + px]) n += 1;
-                  }
-                }
-                dst[yy * W + xx] = n >= 5 ? 255 : 0;
-              }
-            }
-            mask = dst;
-          }
-        }
         mesh = await buildInWorker({ depth: shape, dw: W, dh: H, mask, segments: cfg.segments, solid: true, human: false, thickness: ratio, detail: flatKind ? 0 : 0.1, flat: flatKind });
         mesh.closed = true;
         texCanvas = solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
