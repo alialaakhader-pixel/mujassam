@@ -2927,6 +2927,7 @@ function setModel(mesh, texCanvas, stats, blob) {
     + `<span>${t.quality}: <b>${stats.mode}</b></span>`;
 
   return ensureViewer().then((v) => {
+    window.__viewer = v;
     const THREE = v.THREE;
     if (v.root) {
       v.scene.remove(v.root);
