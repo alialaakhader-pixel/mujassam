@@ -1730,6 +1730,11 @@ async function run(file) {
             // by height, or the rim drags the photo down the wall.
             const segN = 96;
             const wallVerts = segN * 2;
+            // keep the photo's own proportions: it should cover as much of the
+            // wall as its aspect allows, and the rest of the wall is the photo's
+            // edge pixel instead of the picture stretched round the whole cup
+            const aspect = bw / Math.max(1, bh);
+            const span = Math.min(1, (aspect * 0.75) / (Math.PI * 0.5));
             for (let v = 0; v * 2 < U3.length; v += 1) {
               const i2 = v * 2; const j2 = v * 3;
               if (v < wallVerts) {
@@ -1737,7 +1742,7 @@ async function run(file) {
                 // mirror it on the back: cos() put the middle of the photo at the
                 // back, so the front showed one stretched edge of it
                 const th = Math.atan2(P3[j2 + 2], P3[j2]);
-                U3[i2] = 0.5 - 0.5 * Math.sin(th);
+                U3[i2] = 0.5 - 0.5 * Math.sin(th) * span;
                 U3[i2 + 1] = P3[j2 + 1] / 0.75;
               } else {
                 U3[i2] = 0.5; U3[i2 + 1] = 0.06;
