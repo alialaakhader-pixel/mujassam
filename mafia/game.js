@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0444';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0444';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0444';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0444';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0444';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0444';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0444';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0444';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0445';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0445';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0445';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0445';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0445';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0445';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0445';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0445';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1326,9 +1326,23 @@ function layoutLogHead() {
   } catch (e) {}
 }
 function log(html, kind = '') {
+  const plain = String(html).replace(/<[^>]+>/g, '');
+  const kids = logEl.children;
+  const last = kids && kids.length ? kids[kids.length - 1] : null;
+  // نفس الرسالة ورا بعض؟ عدّاد بدل تكرار
+  if (last && last._plain === plain && last._kind === kind) {
+    last._n = (last._n || 1) + 1;
+    last.innerHTML = (kind ? `<span class="k">${kind}</span> ` : '') + html +
+      ` <span class="rep">×${last._n}</span>`;
+    logEl.scrollTop = logEl.scrollHeight;
+    return;
+  }
   const d = document.createElement('div');
+  d._plain = plain; d._kind = kind; d._n = 1;
   d.innerHTML = kind ? `<span class="k">${kind}</span> ${html}` : html;
   logEl.appendChild(d);
+  let guard = 0;
+  while (logEl.children.length > 40 && guard++ < 200) logEl.removeChild(logEl.children[0]);   // آخر ٤٠ سطر بس
   logEl.scrollTop = logEl.scrollHeight;
 }
 function toast(t) {
