@@ -458,7 +458,7 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     // Egyptian mummy case, standing. Real proportions: 1.9 m tall, 0.72 wide, 0.42 deep,
     // so the case is w = 0.38 of its own height, with a real mummy-case silhouette:
     // narrow feet, waist, wide shoulders, then a head that tapers into a crown.
-    const w = 0.52, D = 0.32;
+    const w = 0.34, D = 0.105;
     const yBase = -0.48, yTop = 0.47;
     b.box(0, yBase + 0.025, 0, w * 1.10, 0.05, D * 2.30);              // plinth
     b.loft([
@@ -512,9 +512,12 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       // down the side of the case at some camera angles.
       const t = Math.atan2(-P[v3], -P[v3 + 2]); // the viewer's front is the mesh's -z
       const a = Math.abs(t), H = Math.PI * 0.5;
+      // Front 180 degrees carries the photo exactly once, left to right. The back
+      // has no photo of its own, so it takes the photo's own edge column: a plain
+      // painted back instead of a mirrored copy of the face.
       const u = a <= H
         ? 0.5 + 0.5 * (t / H)                                  // front: photo left to right
-        : 0.5 + 0.5 * ((Math.PI - a) / H) * Math.sign(t);       // back: mirrored, meets at 0.5
+        : (t > 0 ? 0.995 : 0.005);                              // back: photo's edge column
       const v = clamp(P[v3 + 1] + 0.5, 0, 1);
       if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
       else { U[i] = u; U[i + 1] = v; }
