@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1212';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1212';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1212';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1212';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1212';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1212';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1212';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1212';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1213';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1213';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1213';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1213';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1213';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1213';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1213';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1213';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -2331,8 +2331,17 @@ function finishVote(tally) {
   let target = byId(top.id);
   if (tied.length > 1) {
     const mayor = SETTINGS.mayorTiebreak ? alivePlayers().find(p => p.role === 'mayor') : null;
+    if (mayor && mayor.isHuman) {
+      log(`الحكم: تعادل — والعمدة <b>${mayor.name}</b> بيختار مين يدخل الدفاع.`, 'تصويت');
+      askTarget('العمدة يكسر التعادل', 'اختار مين يدخل الدفاع.', p2 => tied.some(e => e.id === p2.id), (t2) => {
+        const chosen = t2 || byId(tied[0].id);
+        if (chosen) showDefense(chosen);
+        else endDayNoExecution('محدش دخل الدفاع.');
+      }, { skipLabel: 'الأول في التعادل' });
+      return;
+    }
     if (mayor) {
-      target = byId(tied[0].id);
+      target = byId(tied[Math.floor(Math.random() * tied.length)].id);
       log(`الحكم: تعادل — والعمدة <b>${mayor.name}</b> كسر التعادل.`, 'تصويت');
     } else if (!S.revoted) {
       // القاعدة: تعادل → إعادة تصويت بين المتعادلين بس، ولو فضل التعادل محدش يخرج
@@ -2363,8 +2372,7 @@ function showDefense(target) {
     <div class="defbar"><span id="defBar"></span></div>
     <p id="defClock" class="muted defclock">متبقي ${Math.round(TURN_MS_DEF / 1000)} ثانية للتصويت</p>
     <div class="row" style="justify-content:flex-end">
-      <button class="ghost" id="defKeep">سيبوه</button>
-      <button class="danger" id="defOut">اخرجوه</button>
+      <button class="ghost" id="defKeep">خلّص الدفاع — للتصويت النهائي</button>
     </div>`;
   showScreen('modal');
   startDefTimer(card);
@@ -2381,27 +2389,64 @@ function showDefense(target) {
   let defDecided = false;
   card.querySelector('#defKeep').onclick = () => {
     if (defDecided) return; defDecided = true;
-    clearDefTimer(); showScreen('modal', false); endDayNoExecution(`المجلس قرر يسيب <b>${target.name}</b>.`);
+    clearDefTimer(); showScreen('modal', false); finalVote(target);
   };
-  card.querySelector('#defOut').onclick = () => {
-    if (defDecided) return; defDecided = true;
-    clearDefTimer();
-    showScreen('modal', false);
-    log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, 'تصويت');
-    judgeSay(`المجلس قرر يخرّج ${target.name}.`);
-    // طلع مافيا؟ اللي ما صوّتش عليه بقت مشكوك فيها
-    if (ROLES[target.role] && ROLES[target.role].team === 'mafia') {
-      Object.entries(S.voteMap || {}).forEach(([voter, tgt]) => {
-        const v = byId(+voter);
-        if (v && v.alive && +tgt !== target.id) bumpSuspicion(v, v.id, 0.14);
-      });
-    }
-    killPlayer(target.id, () => {
-      refreshVisuals(); aliveChip();
-      if (checkWin()) return;
-      nextNight();
+}
+
+// التصويت النهائي بعد الدفاع: إعدام / إبقاء — الحي بس بيصوّت، والميت والمسكّت ممنوعين
+function finalVote(target) {
+  const muteBlocksVote = SETTINGS.silencerBlocksVote && S.mutedToday != null;
+  const voters = alivePlayers().filter(q => q.id !== target.id && !(muteBlocksVote && q.id === S.mutedToday));
+  const others = alivePlayers().filter(x => x.id !== target.id);
+  const base = others.length ? others.reduce((a, x) => a + (x.suspicion[target.id] ?? 0.3), 0) / others.length : 0.3;
+  const heat = base + (target.heat || 0) * 0.08;
+  const isM = !!(ROLES[target.role] && ROLES[target.role].team === 'mafia');
+  let out = 0, keep = 0;
+  voters.filter(q => !q.isHuman).forEach(q => {
+    let sc = heat + Math.random() * 0.2;
+    if (ROLES[q.role] && ROLES[q.role].team === 'mafia') sc = isM ? sc - 0.45 : sc + 0.25;   // المافيا بتدافع عن نفسها
+    if (q.role === 'detective' && q.checks && q.checks[target.id] === true) sc += 0.6;
+    if (sc >= 0.5) out++; else keep++;
+  });
+  const humanVoter = voters.find(q => q.isHuman);
+  const finish = (hv) => {
+    if (hv === true) out++; else if (hv === false) keep++;
+    log(`الحكم: التصويت النهائي على <b>${target.name}</b> — <b>${out}</b> إعدام و<b>${keep}</b> إبقاء.`, 'تصويت');
+    if (out > keep) executeDecision(target);
+    else endDayNoExecution(`المجلس صوّت على إبقاء <b>${target.name}</b>.`);
+  };
+  if (humanVoter) {
+    const card = $('modalCard');
+    card.innerHTML = `<h2>التصويت النهائي: ${target.name}</h2>
+      <p class="muted">دفع عن نفسه. المجلس يصوّت دلوقتي: إعدام ولا إبقاء؟</p>
+      <div class="row" style="justify-content:flex-end">
+        <button class="ghost" id="finKeep">إبقاء</button>
+        <button class="danger" id="finOut">إعدام</button>
+      </div>`;
+    showScreen('modal');
+    let d = false;
+    card.querySelector('#finKeep').onclick = () => { if (d) return; d = true; showScreen('modal', false); finish(false); };
+    card.querySelector('#finOut').onclick = () => { if (d) return; d = true; showScreen('modal', false); finish(true); };
+    return;
+  }
+  finish(null);
+}
+
+function executeDecision(target) {
+  log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, 'تصويت');
+  judgeSay(`المجلس قرر يخرّج ${target.name}.`);
+  // طلع مافيا؟ اللي ما صوّتش عليه بقت مشكوك فيها
+  if (ROLES[target.role] && ROLES[target.role].team === 'mafia') {
+    Object.entries(S.voteMap || {}).forEach(([voter, tgt]) => {
+      const v = byId(+voter);
+      if (v && v.alive && +tgt !== target.id) bumpSuspicion(v, v.id, 0.14);
     });
-  };
+  }
+  killPlayer(target.id, () => {
+    refreshVisuals(); aliveChip();
+    if (checkWin()) return;
+    nextNight();
+  });
 }
 
 let NET_SEATS = null;   // كراسي الغرفة الأونلاين: [{id, name, role}]
