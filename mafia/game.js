@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0532';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0532';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0532';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0532';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0532';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0532';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0532';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0532';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0602';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0602';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0602';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0602';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0602';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0602';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0602';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0602';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -2927,6 +2927,7 @@ window.__netVote = (from, id, name) => {
   try { if (id == null || !byId(+id)) return false; NETVOTES[from] = { id: +id, name: name || '' }; return true; } catch (e) { return false; }
 };
 window.__netVotes = () => ({ ...NETVOTES });
+window.__openVoting = () => { try { S.votingNow = false; voting(); return true; } catch (e) { return 'ERR ' + e.message; } };
 // المضيف بيبدأ المحرك بعد ما الغرفة تبدأ: نفس عدد اللاعبين، ودور المضيف زي ما الغرفة وزّعته
 window.__hostEngineStart = (n, role) => {
   try {
