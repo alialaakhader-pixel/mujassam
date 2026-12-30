@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0510';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0510';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0510';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0510';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0510';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0510';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0510';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0510';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0511';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0511';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0511';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0511';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0511';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0511';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0511';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0511';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1381,7 +1381,7 @@ function showScreen(id, on = true) {
   if (id === 'modal') {
     // أي مودال مفتوح يقفل اللي وراه: بنشيل أزرار الشاشة كلها + بنمنع اللمس على الخلفية
     try { document.body.classList.toggle('modal-open', on); } catch (e) {}
-    if (on) setActions([]);
+    if (on) { setActions([]); try { turnClockEnd(); } catch (e) {} }   // مؤقت الدور مايفضلش شغال تحت المودال
   }
 }
 // اللوج لازم يتحرك تحت الشيبس — الشيبس بتلتف على الموبايل فطولها بيتغير
