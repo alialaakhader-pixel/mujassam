@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0420';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0420';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0420';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0420';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0420';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0420';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0420';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0420';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0424';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0424';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0424';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0424';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0424';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0424';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0424';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0424';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -2059,8 +2059,8 @@ function showRules() {
 function setNightMood(night) {
   // فرق واضح بين الليل والنهار: لون + شدة + ضباب + تعرية
   const to = night
-    ? { chand: 3.2, fill: 6.5, hemi: 0.07, exp: 0.72, fd: 0.058, spot: 44, key: 0.22, rim: 12, rim2: 8, fog: 0x04040a }
-    : { chand: 19, fill: 0.0, hemi: 0.36, exp: 1.08, fd: 0.024, spot: 96, key: 0.62, rim: 4, rim2: 3, fog: 0x0b0a09 };
+    ? { chand: 2.4, fill: 7.5, hemi: 0.05, exp: 0.64, fd: 0.070, spot: 34, key: 0.14, rim: 14, rim2: 9, fog: 0x03030a, chandCol: 0xff8a3c }
+    : { chand: 19, fill: 0.0, hemi: 0.52, exp: 1.18, fd: 0.016, spot: 100, key: 0.72, rim: 3, rim2: 2, fog: 0x131418, chandCol: 0xfff8f2 };
   const start = performance.now();
   const from = {
     chand: chandelierLight.intensity, fill: fill.intensity, hemi: hemi.intensity,
@@ -2069,6 +2069,8 @@ function setNightMood(night) {
   };
   const fogFrom = scene.fog.color.clone();
   const fogTo = new THREE.Color(to.fog);
+  const chandColFrom = chandelierLight.color.clone();
+  const chandColTo = new THREE.Color(to.chandCol);
   function step() {
     const k = Math.min(1, (performance.now() - start) / 1400);
     const e = k * k * (3 - 2 * k);
@@ -2081,6 +2083,7 @@ function setNightMood(night) {
     key.intensity = from.key + (to.key - from.key) * e;
     redRim.intensity = from.rim + (to.rim - from.rim) * e;
     redRim2.intensity = from.rim2 + (to.rim2 - from.rim2) * e;
+    chandelierLight.color.copy(chandColFrom).lerp(chandColTo, e);
     scene.fog.color.copy(fogFrom).lerp(fogTo, e);
     scene.background.copy(fogFrom).lerp(fogTo, e);
     if (k < 1) requestAnimationFrame(step);
@@ -2596,6 +2599,15 @@ if (window.visualViewport) visualViewport.addEventListener('resize', () => { syn
 
 window.__endGame = (t) => endGame(t || 'mafia');
 window.__mood = (night) => { try { setNightMood(!!night); return true; } catch (e) { return false; } };
+window.__setPhase = (night) => {
+  try {
+    S.phase = night ? 'night' : 'day';
+    if (night) { S.night = Math.max(1, S.night || 1); } else { S.day = Math.max(1, S.day || 1); }
+    phaseChip();
+    setNightMood(!!night);
+    return document.getElementById('phaseChip').innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  } catch (e) { return 'ERR ' + e.message; }
+};
 window.__charTick = () => { try { charTick(); return true; } catch (e) { return false; } };
 window.__judgeSay = (t) => judgeSay(t || 'الليل وقع… والمافيا تصحى.');
 window.__judgeCam = () => judgeCamera();
