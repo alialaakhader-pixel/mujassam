@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0345';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0345';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0345';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0345';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0345';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0345';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0345';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0345';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0346';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0346';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0346';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0346';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0346';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0346';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0346';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0346';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -48,6 +48,24 @@ const ROLES = {
   avenger:  { name: 'الولد الصالح المنتقم', team: 'good', desc: 'لو خرجت من اللعبة، تختار لاعب يخرج معاك فورًا.' },
   judge:    { name: 'الحكم', team: 'judge', desc: 'مش لاعب. بيوزّع الكروت، بيقود الليل والنهار، وبيعرف كل الأدوار. مش بيتصوّت عليه ومش بيموت.' },
 };
+
+
+/* ============================== أيقونات SVG (بدل الإيموجي — مش مضمون يرسم على كل جهاز) ============================== */
+const ICON = {
+  moon: '<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.4 6-5.4s6 2.1 6 5.4"/><path d="M16.5 11a3 3 0 1 0-1.4-5.7"/><path d="M17 14.8c2.3.5 4 2.3 4 5.2"/>',
+  mask: '<path d="M4 5.5h7a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4z"/><path d="M20 5.5h-3.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2H20z"/><path d="M7 10.5h.01M11 10.5h.01M15 10.5h.01M18 10.5h.01"/>',
+  sound: '<path d="M4 9.5h3l4-3.5v12l-4-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  mute: '<path d="M4 9.5h3l4-3.5v12l-4-3.5H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
+  voice: '<path d="M8 8.5h8v4a4 4 0 0 1-8 0z"/><path d="M12 16.5V20"/><path d="M9 20h6"/><path d="M17.5 6.5a6 6 0 0 1 0 8"/>',
+  list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+};
+function ic(name, size) {
+  const s = size || 14;
+  return '<span class="ic"><svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (ICON[name] || '') + '</svg></span>';
+}
 
 /* ============================== STATE ============================== */
 const S = {
@@ -1303,13 +1321,13 @@ function layoutLog() {
 function phaseChip() {
   const el = $('phaseChip');
   const night = S.phase === 'night';
-  el.innerHTML = night ? `🌙 <b>الليل</b> — الليلة ${S.night}` : `☀️ <b>النهار</b> — اليوم ${S.day}`;
+  el.innerHTML = night ? `${ic('moon')} <b>الليل</b> — الليلة ${S.night}` : `${ic('sun')} <b>النهار</b> — اليوم ${S.day}`;
   el.className = 'chip ' + (night ? 'phase-night' : 'phase-day');
 }
 function aliveChip() {
   setTimeout(layoutLog, 0);
   const alive = S.players.filter(p => p.alive).length;
-  $('aliveChip').innerHTML = `👥 <b>${alive}</b> حي`;
+  $('aliveChip').innerHTML = `${ic('people')} <b>${alive}</b> حي`;
 }
 
 /* ============================== GAME SETUP ============================== */
@@ -1362,7 +1380,7 @@ function newGame(myId) {
   aliveChip(); phaseChip();
   $('myChip').style.display = 'flex';
   const me = S.players[myId];
-  $('myChip').innerHTML = `🎭 <b>${me.name}</b>`;
+  $('myChip').innerHTML = `${ic('mask')} <b>${me.name}</b>`;
   logEl.innerHTML = '';
   try {
     const tb = document.querySelector('.topbar');
@@ -1486,7 +1504,7 @@ function startNight() {
   S.kill = null; S.protect = null; S.mute = null; S.check = null; S.shot = null;
   S.mutedToday = null;
   setNightMood(true);
-  log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', '🌙');
+  log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', 'ليل');
   judgeSay('الليل وقع. كل واحد يغمض عينه… والمافيا تصحى.');
   if (!JUDGE.on) eyesClose();
   const steps = [];
@@ -1530,7 +1548,7 @@ function mafiaStep(next) {
     Promise.resolve(eyesWakeFor(human)).then(() => {
       setTimeout(() => enterFP(human, (t) => {
         S.kill = t ? t.id : null;
-        log('الحكم: المافيا اختارت ضحيتها.', '🌙');
+        log('الحكم: المافيا اختارت ضحيتها.', 'ليل');
         next();
       }, 'kill'), 260);
     });
@@ -1541,7 +1559,7 @@ function mafiaStep(next) {
   const leader = mafia.find(p => p.role === 'leader') || mafia[0];
   const target = pickAITarget(leader, good, mafia);
   S.kill = target ? target.id : null;
-  log('الحكم: المافيا صحيت واختارت ضحيتها في السر.', '🌙');
+  log('الحكم: المافيا صحيت واختارت ضحيتها في السر.', 'ليل');
   setTimeout(next, 500);
 }
 
@@ -1566,7 +1584,7 @@ function doctorStep(next) {
     hint('انت الطبيب — اختار مين تحميه الليلة');
     askTarget('الحماية', 'اختار لاعب تحميه من الاغتيال. مش تقدر تحمي نفسك ليلتين ورا بعض.', p => !(S.protectPrev === p.id), (t) => {
       S.protect = t ? t.id : null;
-      log('الحكم: الطبيب فتح عينه واختار.', '🌙');
+      log('الحكم: الطبيب فتح عينه واختار.', 'ليل');
       next();
     });
     return;
@@ -1585,7 +1603,7 @@ function silencerStep(next) {
     hint('انت مسكّت المافيا — اختار مين يمنع من الكلام بكرة');
     askTarget('المسكّت', 'اللاعب ده مش هيتكلم ولا يدافع في نهار بكرة.', p => p.id !== s.id, (t) => {
       S.mute = t ? t.id : null;
-      log('الحكم: المسكّت اختار ضحيته.', '🌙');
+      log('الحكم: المسكّت اختار ضحيته.', 'ليل');
       next();
     });
     return;
@@ -1605,7 +1623,7 @@ function detectiveStep(next) {
       if (!t) return next();
       const isM = ROLES[t.role].team === 'mafia';
       S.checkLog.push({ id: t.id, isMafia: isM });
-      log(`الحكم (سرًا ليك): <b>${t.name}</b> ${isM ? 'من المافيا' : 'صالح'}.`, '🔎');
+      log(`الحكم (سرًا ليك): <b>${t.name}</b> ${isM ? 'من المافيا' : 'صالح'}.`, 'كشف');
       toast(`${t.name}: ${isM ? 'مافيا' : 'صالح'}`);
       next();
     });
@@ -1629,7 +1647,7 @@ function sniperStep(next) {
   if (!s) return next();
   if (s.isHuman) {
     Promise.resolve(eyesWakeFor(s)).then(() => setTimeout(() => enterFP(s, (t) => {
-      if (t) { S.shot = t.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', '💥'); }
+      if (t) { S.shot = t.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', 'طلقة'); }
       next();
     }, 'kill'), 260));
     return;
@@ -1649,23 +1667,23 @@ function resolveNight() {
   phaseChip();
   const alive = alivePlayers().length;
   if (!deaths.length) {
-    log('الحكم: صباح جديد… ومحدش خرج الليلة. الحماية نجحت.', '☀️');
+    log('الحكم: صباح جديد… ومحدش خرج الليلة. الحماية نجحت.', 'نهار');
     if (S.kill != null && S.kill === S.protect && byId(S.kill)) {
       const saved = byId(S.kill);
-      log(`الحكم: المافيا حاولت تضرب <b>${saved.name}</b> والطبيب أنقذه — يعني مش مافيا.`, '🛡️');
+      log(`الحكم: المافيا حاولت تضرب <b>${saved.name}</b> والطبيب أنقذه — يعني مش مافيا.`, 'حماية');
       S.players.forEach(q => { if (q.id !== saved.id) q.suspicion[saved.id] = 0.02; });   // بريء مؤكد
     }
   } else {
     deaths.forEach(d => {
       const dp = byId(d.id);
       const drole = dp && ROLES[dp.role] ? ROLES[dp.role].name : '؟';
-      log(`الحكم: <b>${dp ? dp.name : 'حد'}</b> خرج من اللعبة — كان (${drole}).`, '☀️');
+      log(`الحكم: <b>${dp ? dp.name : 'حد'}</b> خرج من اللعبة — كان (${drole}).`, 'نهار');
       judgeSay(`${dp ? dp.name : 'حد'} خرج من اللعبة.`);
       killPlayer(d.id, () => {});
     });
   }
   if (S.mutedToday != null && byId(S.mutedToday)?.alive) {
-    log(`الحكم: <b>${byId(S.mutedToday).name}</b> مسكّت — مش هيتكلم النهاردة.`, '🤐');
+    log(`الحكم: <b>${byId(S.mutedToday).name}</b> مسكّت — مش هيتكلم النهاردة.`, 'مسكّت');
   }
   refreshVisuals(); aliveChip();
   setTimeout(() => {
@@ -1687,19 +1705,19 @@ function killPlayer(id, cb) {
     if (next) {
       p.role = 'mafia';
       next.role = 'leader';
-      log(`الحكم: قيادة المافيا انتقلت لـ<b>${next.name}</b>.`, '🩸');
+      log(`الحكم: قيادة المافيا انتقلت لـ<b>${next.name}</b>.`, 'انتقام');
     }
   }
   if (p.role === 'avenger') {
     if (p.isHuman) {
       askTarget('الانتقام', 'انت الولد الصالح المنتقم — اختار لاعب يخرج معاك.', q => q.alive, (t) => {
-        if (t) { log(`الحكم: <b>${p.name}</b> خرج ومعه <b>${t.name}</b>.`, '🩸'); killPlayer(t.id, () => { checkWin(); cb && cb(); }); }
+        if (t) { log(`الحكم: <b>${p.name}</b> خرج ومعه <b>${t.name}</b>.`, 'انتقام'); killPlayer(t.id, () => { checkWin(); cb && cb(); }); }
         else { checkWin(); cb && cb(); }
       });
       return;                       // ممنوع نكمّل: كان cb بيتنادى مرتين (الجولة كانت بتتقدم مرتين)
     } else {
       const t = pickAITarget(p, alivePlayers().filter(q => q.id !== p.id));
-      if (t) { log(`الحكم: <b>${p.name}</b> كان المنتقم — خرج ومعه <b>${t.name}</b>.`, '🩸'); killPlayer(t.id, () => {}); }
+      if (t) { log(`الحكم: <b>${p.name}</b> كان المنتقم — خرج ومعه <b>${t.name}</b>.`, 'انتقام'); killPlayer(t.id, () => {}); }
     }
   }
   cb && cb();
@@ -1767,7 +1785,7 @@ function discussion() {
   speakers.forEach((p, i) => {
     setTimeout(() => {
       if (!p.alive) return;
-      if (p.id === muted) { log(`الحكم: <b>${p.name}</b> مسكّت ومش هيتكلم.`, '🤐'); return; }
+      if (p.id === muted) { log(`الحكم: <b>${p.name}</b> مسكّت ومش هيتكلم.`, 'مسكّت'); return; }
       // المحقق البوت بيفضح اللي كشفه — ده اللي بيوازن اللعبة
       if (p.role === 'detective' && !p.revealed) {
         const known = Object.entries(p.checks || {}).filter(([id, isM]) => isM && byId(+id) && byId(+id).alive);
@@ -1908,9 +1926,9 @@ function finishVote(tally) {
     const mayor = alivePlayers().find(p => p.role === 'mayor');
     if (mayor) {
       target = byId(tied[0].id);
-      log(`الحكم: تعادل — والعمدة <b>${mayor.name}</b> كسر التعادل.`, '⚖️');
+      log(`الحكم: تعادل — والعمدة <b>${mayor.name}</b> كسر التعادل.`, 'تصويت');
     } else {
-      log('الحكم: تعادل في الأصوات — محدش هيخرج النهاردة.', '⚖️');
+      log('الحكم: تعادل في الأصوات — محدش هيخرج النهاردة.', 'تصويت');
       endDayNoExecution(null);
       return;
     }
@@ -1937,7 +1955,7 @@ function finishVote(tally) {
   card.querySelector('#defKeep').onclick = () => { showScreen('modal', false); endDayNoExecution(`المجلس قرر يسيب <b>${target.name}</b>.`); };
   card.querySelector('#defOut').onclick = () => {
     showScreen('modal', false);
-    log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, '⚖️');
+    log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, 'تصويت');
     judgeSay(`المجلس قرر يخرّج ${target.name}.`);
     // طلع مافيا؟ اللي ما صوّتش عليه بقت مشكوك فيها
     if (ROLES[target.role] && ROLES[target.role].team === 'mafia') {
@@ -1955,7 +1973,7 @@ function finishVote(tally) {
 }
 
 function endDayNoExecution(msg) {
-  if (msg) { log('الحكم: ' + msg, '⚖️'); judgeSay(msg.replace(/<[^>]+>/g, '')); }
+  if (msg) { log('الحكم: ' + msg, 'تصويت'); judgeSay(msg.replace(/<[^>]+>/g, '')); }
   if (checkWin()) return;
   nextNight();
 }
@@ -2249,7 +2267,7 @@ function judgePanel() {
     el.querySelector('#jpNext').onclick = () => judgeAdvance();
     const tg = document.createElement('button');
     tg.id = 'jpToggle';
-    tg.textContent = '📋';
+    tg.innerHTML = ic('list', 16);
     tg.style.cssText = 'position:fixed;right:6px;z-index:39;width:44px;height:44px;border-radius:12px;' +
       'border:1px solid rgba(200,162,74,.55);background:rgba(14,13,11,.94);color:#f0e6d2;font-size:18px';
     tg.onclick = () => { JUDGE.panelOpen = !JUDGE.panelOpen; judgeRender(); };
@@ -2368,18 +2386,18 @@ function buildCast(chosenIdx) {
 function wireUI() {
   $('splashLogo').innerHTML = logoMarkup();
   const mute = document.createElement('div');
-  mute.className = 'chip mute-chip'; mute.id = 'muteChip'; mute.textContent = '🔊'; mute.title = 'كتم الصوت';
+  mute.className = 'chip mute-chip'; mute.id = 'muteChip'; mute.innerHTML = ic('sound', 16); mute.title = 'كتم الصوت';
   mute.onclick = () => {
     AUDIO.muted = !AUDIO.muted;
-    mute.textContent = AUDIO.muted ? '🔇' : '🔊';
+    mute.innerHTML = ic(AUDIO.muted ? 'mute' : 'sound', 16);
     if (AUDIO.muted && window.speechSynthesis) window.speechSynthesis.cancel();
   };
   document.querySelector('.topbar').appendChild(mute);
   const jm = document.createElement('div');
-  jm.className = 'chip mute-chip'; jm.id = 'judgeVoiceChip'; jm.textContent = '🗣️'; jm.title = 'صوت الحكم';
+  jm.className = 'chip mute-chip'; jm.id = 'judgeVoiceChip'; jm.innerHTML = ic('voice', 16); jm.title = 'صوت الحكم';
   jm.onclick = () => {
     JUDGE.voice = !JUDGE.voice;
-    jm.textContent = JUDGE.voice ? '🗣️' : '🤐';
+    jm.innerHTML = ic(JUDGE.voice ? 'voice' : 'mute', 16);
     try { if (!JUDGE.voice && window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
   };
   document.querySelector('.topbar').appendChild(jm);

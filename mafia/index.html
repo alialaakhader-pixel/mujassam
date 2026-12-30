@@ -21,6 +21,8 @@
   .chip{pointer-events:auto;display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);
     border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;backdrop-filter:blur(6px)}
   .chip b{color:var(--gold-soft);font-weight:800}
+  .ic{display:inline-flex;align-items:center;justify-content:center;color:var(--gold-soft);line-height:0}
+  .ic svg{display:block}
   .phase-night{border-color:rgba(120,150,220,.45)}
   .phase-day{border-color:rgba(200,162,74,.6)}
   .log{position:fixed;top:58px;left:10px;width:min(310px,46vw);max-height:44vh;overflow:auto;pointer-events:auto;
@@ -144,9 +146,9 @@
 
 <div class="hud">
   <div class="topbar">
-    <div class="chip" id="phaseChip">🌙 <b>الليل</b> — الليلة ١</div>
-    <div class="chip" id="aliveChip">👥 <b>20</b> حي</div>
-    <div class="chip" id="myChip" style="display:none">🎭 <b>—</b></div>
+    <div class="chip" id="phaseChip"><span class="ic"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8z"/></svg></span> <b>الليل</b> — الليلة ١</div>
+    <div class="chip" id="aliveChip"><span class="ic"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.4 6-5.4s6 2.1 6 5.4"/><path d="M16.5 11a3 3 0 1 0-1.4-5.7"/><path d="M17 14.8c2.3.5 4 2.3 4 5.2"/></svg></span> <b>20</b> حي</div>
+    <div class="chip" id="myChip" style="display:none"><span class="ic"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h7a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4z"/><path d="M20 5.5h-3.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2H20z"/></svg></span> <b>—</b></div>
   </div>
   <div class="bottom">
     <div class="hint" id="hint">اسحب بإصبعك لتدوير الكاميرا · قرّب بصباعين</div>
@@ -223,8 +225,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-0345","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-0346","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-0345"></script>
+<script type="module" src="./game.js?v=20261230-0346"></script>
 </body>
 </html>

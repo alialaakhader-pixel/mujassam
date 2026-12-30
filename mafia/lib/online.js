@@ -118,7 +118,7 @@ function micUI() {
   if (micBtn) return;
   micBtn = document.createElement('button');
   micBtn.id = 'olMic';
-  micBtn.textContent = '🎤 المايك';
+  micBtn.textContent = 'المايك';
   micBtn.style.cssText = 'position:fixed;left:10px;bottom:14px;z-index:70;font-family:Cairo,sans-serif;font-weight:700;' +
     'font-size:13px;border-radius:999px;padding:10px 16px;border:1px solid rgba(200,162,74,.55);' +
     'background:rgba(16,14,12,.92);color:#f0e6d2;min-height:44px';
@@ -171,7 +171,7 @@ async function toggleMic() {
   micUI();
   if (!localStream) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      micBtn.textContent = '🎤 المايك مش متاح';
+      micBtn.textContent = 'المايك مش متاح';
       micBtn.style.borderColor = '#a52a2a';
       micDeniedPanel('nosupport');
       return;
@@ -180,20 +180,20 @@ async function toggleMic() {
       localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
     } catch (e) {
       const name = (e && e.name) || '';
-      micBtn.textContent = '🎤 المايك مقفول — جرّب تاني';
+      micBtn.textContent = 'المايك مقفول — جرّب تاني';
       micBtn.style.borderColor = '#a52a2a';
       micDeniedPanel(name === 'NotFoundError' || name === 'DevicesNotFoundError' ? 'nodevice' : 'denied');
       return;                                  // اللعبة تكمل عادي من غير صوت
     }
     micMuted = false;
-    micBtn.textContent = '🎤 شغال';
+    micBtn.textContent = 'شغال';
     micBtn.style.borderColor = '#7fb069';
     callAll();
     startLevels();
   } else {
     micMuted = !micMuted;
     localStream.getAudioTracks().forEach(t => { t.enabled = !micMuted; });
-    micBtn.textContent = micMuted ? '🔇 مكتوم' : '🎤 شغال';
+    micBtn.textContent = micMuted ? 'مكتوم' : 'شغال';
     micBtn.style.borderColor = micMuted ? '#a52a2a' : '#7fb069';
   }
 }
@@ -242,7 +242,7 @@ function startLevels() {
       const lvl = sum / r.data.length;
       if (lvl > 18) talking.push(nameOf(pid));
     });
-    speakBox.innerHTML = talking.map(n => '<span style="background:rgba(127,176,105,.22);border:1px solid rgba(127,176,105,.6);border-radius:999px;padding:3px 10px">🎙️ ' + n + '</span>').join('');
+    speakBox.innerHTML = talking.map(n => '<span style="background:rgba(127,176,105,.22);border:1px solid rgba(127,176,105,.6);border-radius:999px;padding:3px 10px">يتكلم: ' + n + '</span>').join('');
   }, 250);
 }
 function wireVoice() {
