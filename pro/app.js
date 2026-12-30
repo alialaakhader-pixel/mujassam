@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=193";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=193";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=193";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=193";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=193";
+import { buildMesh, depthMask } from "./mesh-core.js?v=194";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=194";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=194";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=194";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=194";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=193", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=194", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -2544,7 +2544,14 @@ async function run(file, backFile) {
                   }
                 }
                 cand.sort((u, v) => v[3] - u[3]);
-                const keep = cand.slice(0, Math.max(24, Math.round(cand.length * 0.22)));
+                // a percentile is not enough: a bright wall still has a small
+                // warm bias, so the top 22% averaged back to near-white. Keep
+                // only pixels that are actually warm - within 65% of the
+                // warmest one in the picture.
+                const warmMax = cand.length ? cand[0][3] : 0;
+                const cut = Math.max(26, Math.round(warmMax * 0.65));
+                let keep = cand.filter((c) => c[3] >= cut);
+                if (keep.length < 24) keep = cand.slice(0, Math.max(24, Math.round(cand.length * 0.04)));
                 let cr = 0; let cg = 0; let cb = 0; let cn = keep.length;
                 for (const c of keep) { cr += c[0]; cg += c[1]; cb += c[2]; }
                 if (!cn) { cr = 168; cg = 112; cb = 62; cn = 1; }
