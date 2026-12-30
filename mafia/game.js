@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0834';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0834';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0834';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0834';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0834';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0834';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0834';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0834';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0842';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0842';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0842';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0842';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0842';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0842';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0842';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0842';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
