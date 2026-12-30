@@ -22,9 +22,10 @@
     border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;backdrop-filter:blur(6px)}
   .chip b{color:var(--gold-soft);font-weight:800}
   /* اسم اللاعب في الهيدر ما يتقصش على حرف الشاشة */
-  .topbar{overflow:hidden}
-  #myChip{max-width:40vw;min-width:0}
-  #myChip b{display:inline-block;max-width:calc(40vw - 46px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+  .topbar{overflow:hidden;flex-wrap:wrap;row-gap:6px}
+  .topbar .chip{flex:0 0 auto}
+  #myChip{max-width:46vw;min-width:0}
+  #myChip b{display:inline-block;max-width:calc(46vw - 46px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
   .ic{display:inline-flex;align-items:center;justify-content:center;color:var(--gold-soft);line-height:0}
   .ic svg{display:block}
   .phase-night{border-color:rgba(120,150,220,.45)}
@@ -285,8 +286,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-1208","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-1211","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-1208"></script>
+<script type="module" src="./game.js?v=20261230-1211"></script>
 </body>
 </html>
