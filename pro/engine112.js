@@ -516,17 +516,12 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       // has no photo of its own, so it takes the photo's own edge column: a plain
       // painted back instead of a mirrored copy of the face.
       const v = clamp(P[v3 + 1] + 0.5, 0, 1);
-      if (a > H) {
-        // Back: no photo of its own, so it takes the object crop's own edge column.
-        // That adapts to the photo (pale stone stays pale, dark stays dark) and it
-        // is not a mirrored copy of the face, which read as a second face.
-        U[i] = (t > 0 ? 0.995 : 0.005);
-        U[i + 1] = clamp(0.02 + 0.96 * v, 0.01, 0.99);
-      } else {
-        const u = 0.5 + 0.5 * (t / H);                          // front: photo left to right
-        if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
-        else { U[i] = u; U[i + 1] = v; }
-      }
+      // Front 180 degrees: the photo exactly once, left to right. Back: the crop's
+      // own edge column, so the back is plain painted stone that adapts to the photo
+      // (a mirrored copy of the photo read as a second face).
+      const u = a <= H ? 0.5 + 0.5 * (t / H) : (t > 0 ? 0.995 : 0.005);
+      if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
+      else { U[i] = u; U[i + 1] = v; }
     }
   }
   mesh.template = type;
