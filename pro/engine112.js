@@ -517,10 +517,10 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       // painted back instead of a mirrored copy of the face.
       const v = clamp(P[v3 + 1] + 0.5, 0, 1);
       if (a > H) {
-        // Back: no photo of its own. Sample the photo's own border (outside the
-        // object crop) so the back is plain dark stone, not a bright copy of the
-        // crop's edge or a mirrored second face.
-        U[i] = 0.015;
+        // Back: no photo of its own, so it takes the object crop's own edge column.
+        // That adapts to the photo (pale stone stays pale, dark stays dark) and it
+        // is not a mirrored copy of the face, which read as a second face.
+        U[i] = (t > 0 ? 0.995 : 0.005);
         U[i + 1] = clamp(0.02 + 0.96 * v, 0.01, 0.99);
       } else {
         const u = 0.5 + 0.5 * (t / H);                          // front: photo left to right
