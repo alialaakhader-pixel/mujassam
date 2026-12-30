@@ -445,9 +445,10 @@ function fpFrame() {
   const tanV = Math.tan((cam.fov * Math.PI / 180) / 2);
   const handSize = 0.62;
   const aiming = !!FP.aim;
-  const want = aiming ? 0.24 : (aspect < 1 ? 0.28 : 0.24);
-  const px = aiming ? 0.38 : 0.62;
-  const py = aiming ? -0.34 : -0.60;
+  const O = FP.frame || {};
+  const want = O.want != null ? O.want : (aiming ? 0.24 : (aspect < 1 ? 0.28 : 0.24));
+  const px = O.px != null ? O.px : (aiming ? 0.38 : 0.62);
+  const py = O.py != null ? O.py : (aiming ? -0.34 : -0.60);
   const dist = handSize / (2 * tanV * want);
   cam.up.copy(upv);
   cam.position.copy(hp).addScaledVector(dir, -dist);
@@ -611,6 +612,12 @@ function enterFP(player, onPick, mode) {
   // مهم: نخرج من وضع «منظور العين» الأول، وإلا كاميرا العين بترجّع الكاميرا لمستوى الكرسي كل فريم
   try { if (EYE.on) eyeExit(); } catch (e) {}
   FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0; FP.shooter = player; FP.noChips = true;
+  // الكاميرا بتقف مكان اللاعب اللي بيصوّب — لازم نخفي موديله وإلا رأسه/كتفه يسدّوا الشاشة
+  try {
+    const camO = objOf(player) || charObjs[S.myId] || null;
+    FP.hidMine = camO;
+    charObjs.forEach(c => { if (c.model) c.model.visible = !(camO && c === camO); });
+  } catch (e) {}
   try { judgeHud(); } catch (e) {}
   // الحكم بيقف في الناحية المقابلة للاعب عشان يبان في الكادر
   try { placeJudgeFacing(player); } catch (e) {}
@@ -942,6 +949,7 @@ function fpPickPlayer(o) {
   setTimeout(() => {
     FP.show = false;
     FP.active = false;
+    try { charObjs.forEach(c => { if (c.model) c.model.visible = true; }); } catch (e) {}
     camera.fov = 42; camera.updateProjectionMatrix();
     controls.enabled = true;
     camera.rotation.order = 'XYZ';
@@ -1638,6 +1646,7 @@ function layoutLogHead() {
   } catch (e) {}
 }
 function log(html, kind = '') {
+  html = AR(html);                                  // أرقام عربية في السجل دايمًا
   const plain = String(html).replace(/<[^>]+>/g, '');
   const kids = logEl.children;
   const last = kids && kids.length ? kids[kids.length - 1] : null;
@@ -1793,7 +1802,7 @@ function newGame(myId) {
   } catch (e) {}
   logEl.classList.add('on');
   try { layoutLogHead(); logToggle(true); } catch (e) {}
-  log(`الحكم: المجلس اتقفل. ${S.N} كرسي، ${S.N} دور، ومحدش عارف مين مين.`, 'الحكم:');
+  log(`الحكم: المجلس اتقفل. ${AR(S.N)} كرسي، ${AR(S.N)} دور، ومحدش عارف مين مين.`, 'الحكم:');
 }
 
 function applyRoleFlag() {
@@ -2000,6 +2009,7 @@ function askTarget(title, desc, filter, onPick, opts = {}) {
   const list = alivePlayers().filter(filter);
   if (!list.length) return onPick(null);
   const card = $('modalCard');
+  card.classList.add('compact');
   card.innerHTML = `<h2>${title}</h2><p class="muted">${desc}</p>
     <div class="grid" id="tgtGrid"></div>
     <div class="row" style="justify-content:flex-end"><button class="ghost" id="tgtSkip">${opts.skipLabel || 'من غير اختيار'}</button></div>`;
@@ -2873,7 +2883,7 @@ function finalVote(target) {
   const humanVoter = voters.find(q => q.isHuman);
   const finish = (hv) => {
     if (hv === true) out++; else if (hv === false) keep++;
-    log(`الحكم: التصويت النهائي على <b>${target.name}</b> — <b>${out}</b> إعدام و<b>${keep}</b> إبقاء.`, 'تصويت');
+    log(`الحكم: التصويت النهائي على <b>${target.name}</b> — <b>${AR(out)}</b> إعدام و<b>${AR(keep)}</b> إبقاء.`, 'تصويت');
     if (out > keep) executeDecision(target);
     else endDayNoExecution(`المجلس صوّت على إبقاء <b>${target.name}</b>.`);
   };
@@ -2985,6 +2995,7 @@ function checkWin() {
 }
 
 function endGame(team) {
+  try { $('modalCard').classList.remove('compact'); } catch (e) {}
   S.winner = team;
   // شاشة النتيجة: مفيش حكم ولا شريط حكم
   try { const hud = document.getElementById('judgeHud'); if (hud) hud.style.display = 'none'; } catch (e) {}
@@ -3063,6 +3074,7 @@ function wireAgreement() {
 }
 
 function showRules() {
+  try { $('modalCard').classList.remove('compact'); } catch (e) {}
   // القوانين بتفتح في أي وقت — المؤقت يتوقف ومايتلغيش
   let __wasRunning = false;
   try { __wasRunning = turnPause(); } catch (e) {}
@@ -3670,7 +3682,7 @@ function buildCast(chosenIdx) {
 function wireUI() {
   $('splashLogo').innerHTML = logoMarkup();
   const mute = document.createElement('div');
-  mute.className = 'chip mute-chip'; mute.id = 'muteChip'; mute.innerHTML = ic('sound', 16); mute.title = 'كتم الصوت';
+  mute.className = 'chip mute-chip'; mute.id = 'muteChip'; mute.innerHTML = ic('sound', 16) + ' <span class="cl">الصوت</span>'; mute.title = 'كتم الصوت';
   mute.onclick = () => {
     AUDIO.muted = !AUDIO.muted;
     mute.innerHTML = ic(AUDIO.muted ? 'mute' : 'sound', 16);
@@ -3678,7 +3690,7 @@ function wireUI() {
   };
   document.querySelector('.topbar').appendChild(mute);
   const jm = document.createElement('div');
-  jm.className = 'chip mute-chip'; jm.id = 'judgeVoiceChip'; jm.innerHTML = ic('voice', 16); jm.title = 'صوت الحكم';
+  jm.className = 'chip mute-chip'; jm.id = 'judgeVoiceChip'; jm.innerHTML = ic('voice', 16) + ' <span class="cl">الحكم</span>'; jm.title = 'صوت الحكم';
   jm.onclick = () => {
     JUDGE.voice = !JUDGE.voice;
     jm.innerHTML = ic(JUDGE.voice ? 'voice' : 'mute', 16);
@@ -4081,6 +4093,7 @@ window.__charBones = () => {
 window.__perf = () => ({ frame: renderer.info.render.frame, calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
   geoms: renderer.info.memory.geometries, tex: renderer.info.memory.textures,
   shadows: renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()).toArray() });
+window.__arTest = (v) => ({ raw: v, ar: AR(v), type: typeof AR });
 window.__aimTest = (pid) => { try { const p = S.players[pid == null ? S.myId : pid]; enterFP(p, () => {}, 'kill'); return { cam: camera.position.toArray().map(n=>+n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], fov: camera.fov, pid: p && p.id }; } catch (e) { return 'ERR ' + e.message; } };
 window.__fpTest = () => { FP.active = true; FP.show = true; FP.confirmT = 0; FP.mode = 'kill';
   window.__picked = null; FP.onPick = (t) => { window.__picked = t ? t.name : null; }; return { active: FP.active, mode: FP.mode }; };
@@ -4219,7 +4232,9 @@ window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
 };
+window.__fpSet = (o) => { FP.frame = Object.assign(FP.frame || {}, o || {}); return FP.frame; };
 window.__dbg = () => ({
+  over: !!S.over,
   aim: !!FP.aim,
   fp: { active: FP.active, show: FP.show, mode: FP.mode, cam: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], fov: camera.fov },
   phase: S.phase, night: S.night, day: S.day, alive: S.players.filter(p => p.alive).length,
@@ -4274,7 +4289,14 @@ function animate() {
     }
     if (FP.handRig) {
       camera.updateMatrixWorld();
-      FP.handRig.position.set(0.22, -0.28, -0.55).applyQuaternion(camera.quaternion).add(camera.position);
+      // في وضع التصويب الإيد بتتصغّر وتنزل تحت شوية عشان ماتغطّيش الطاولة
+      const aim = !!FP.lookMode;
+      if (FP.handRig.userData.aim !== aim) {
+        FP.handRig.userData.aim = aim;
+        FP.handRig.scale.setScalar(aim ? 0.60 : 1);
+      }
+      const ox = aim ? 0.40 : 0.22, oy = aim ? -0.56 : -0.28, oz = aim ? -0.62 : -0.55;
+      FP.handRig.position.set(ox, oy, oz).applyQuaternion(camera.quaternion).add(camera.position);
       FP.handRig.quaternion.copy(camera.quaternion);
     }
     if (FP.hold) { FP.hold.position.copy(camera.position); FP.hold.quaternion.copy(camera.quaternion); }
@@ -4359,7 +4381,23 @@ function animate() {
       renderer.setClearColor(oc, oa);
     } else { renderer.clearDepth(); }
     FP.cam.aspect = camera.aspect; FP.cam.updateProjectionMatrix();
+    // في وضع التصويب نبعد كاميرا الإيد لورا شوية عشان الإيد تتصغّر وماتغطّيش الأزرار
+    try {
+      if (!FP.camBase) FP.camBase = FP.cam.position.clone();
+      const shift = FP.lookMode ? 1.85 : 0;
+      if (FP.cam.userData.shift !== shift) {
+        FP.cam.userData.shift = shift;
+        const fwd = new THREE.Vector3(); FP.cam.getWorldDirection(fwd);
+        FP.cam.position.copy(FP.camBase).addScaledVector(fwd, -shift);
+        FP.cam.updateMatrixWorld();
+      }
+    } catch (e) {}
     fpFrame();
+    // أمان: لو خرجنا من التصويب بأي طريق، رجّع موديل اللاعب اللي كنا مخبّيينه
+    if (FP.hidMine && !FP.active && !EYE.on) {
+      try { charObjs.forEach(c => { if (c.model) c.model.visible = true; }); } catch (e) {}
+      FP.hidMine = null;
+    }
     renderer.render(FP.scene, FP.cam);
     renderer.autoClear = true;
     if (!FP.logged) { FP.logged = true; console.log('HAND overlay draw calls ' + renderer.info.render.calls); }
