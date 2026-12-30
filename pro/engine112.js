@@ -470,7 +470,9 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       { y: 0.30, rx: w * 0.46, rz: D * 1.02 },
       { y: 0.38, rx: w * 0.34, rz: D * 0.84 },                         // neck
       { y: 0.43, rx: w * 0.30, rz: D * 0.74 },
-      { y: yTop, rx: w * 0.24, rz: D * 0.60 },                         // crown
+      { y: 0.44, rx: w * 0.22, rz: D * 0.56 },
+      { y: yTop, rx: w * 0.05, rz: D * 0.12 },                         // crown, closed to a point
+      // so the loft's top cap is a 2 cm disc instead of a lid that shows through
     ], 30);
     // lid lip, a hair proud of the widest ring
     b.loft([
