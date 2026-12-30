@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0736';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0736';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0736';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0736';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0736';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0736';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0736';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0736';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0738';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0738';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0738';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0738';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0738';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0738';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0738';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0738';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1630,14 +1630,23 @@ function askTarget(title, desc, filter, onPick, opts = {}) {
     <div class="grid" id="tgtGrid"></div>
     <div class="row" style="justify-content:flex-end"><button class="ghost" id="tgtSkip">${opts.skipLabel || 'من غير اختيار'}</button></div>`;
   const grid = card.querySelector('#tgtGrid');
+  // قفل بعد أول اختيار: دوسة مزدوجة سريعة ماتنفّذش الاختيار مرتين
+  let decided = false;
+  const decide = (v) => {
+    if (decided) return;
+    decided = true;
+    try { grid.style.pointerEvents = 'none'; } catch (e) {}
+    showScreen('modal', false);
+    onPick(v);
+  };
   list.forEach(p => {
     const d = document.createElement('div');
     d.className = 'pick';
     d.innerHTML = `<span class="n">${p.id + 1}</span><span class="nm">${p.name}</span>`;
-    d.onclick = () => { showScreen('modal', false); onPick(p); };
+    d.onclick = () => decide(p);
     grid.appendChild(d);
   });
-  card.querySelector('#tgtSkip').onclick = () => { showScreen('modal', false); onPick(null); };
+  card.querySelector('#tgtSkip').onclick = () => decide(null);
   showScreen('modal');
 }
 
@@ -2202,8 +2211,13 @@ function showDefense(target) {
     const dl = card.querySelector('#defLine');
     if (dl) dl.textContent = `${target.name}: ${line}`;
   }, 350);
-  card.querySelector('#defKeep').onclick = () => { clearDefTimer(); showScreen('modal', false); endDayNoExecution(`المجلس قرر يسيب <b>${target.name}</b>.`); };
+  let defDecided = false;
+  card.querySelector('#defKeep').onclick = () => {
+    if (defDecided) return; defDecided = true;
+    clearDefTimer(); showScreen('modal', false); endDayNoExecution(`المجلس قرر يسيب <b>${target.name}</b>.`);
+  };
   card.querySelector('#defOut').onclick = () => {
+    if (defDecided) return; defDecided = true;
     clearDefTimer();
     showScreen('modal', false);
     log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, 'تصويت');
