@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0217';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0217';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0217';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0217';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0217';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0217';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0217';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0217';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0221';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0221';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0221';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0221';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0221';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0221';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0221';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0221';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -852,9 +852,14 @@ function judgeMaterial() {
     return new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.6, vertexColors: false });
   }
   // اللون صريح وبيتضاعف مع التكستشر (مش يلغيها)
-  // الستاتيك: مادة مش متأثرة بالإضاءة، لون غامق × التكستشر — مستحيل تطلع بيضا
-  if (JUDGE.texture) return new THREE.MeshBasicMaterial({ map: JUDGE.texture, color: 0x3a3430, side: THREE.DoubleSide });
-  return new THREE.MeshBasicMaterial({ color: 0x0d0d0f, side: THREE.DoubleSide });
+  // الحكم النهائي: الستاتيك بتكستشره الأصلي + إضاءة مخصصة (اللي كان مظبوط في 0136)
+  if (JUDGE.texture) {
+    return new THREE.MeshStandardMaterial({
+      map: JUDGE.texture, roughness: 0.72, metalness: 0.1,
+      side: THREE.DoubleSide, vertexColors: false
+    });
+  }
+  return new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.78, side: THREE.DoubleSide, vertexColors: false });
 }
 
 function fallbackCharModel() {
@@ -964,7 +969,7 @@ function buildTableAndSeats() {
     jFill.position.set(0.9, 1.4, -(R + 1.2));
     scene.add(jFill);
     const tag = makeLabel('الحكم');
-    tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.55, JUDGE.z);
+    tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.18, JUDGE.z);
     tag.scale.multiplyScalar(0.55);
     charGroup.add(tag);
     JUDGE.tag = tag;
@@ -2415,7 +2420,7 @@ function animate() {
       // الشخصيات الباقية وصلت: نبني الكراسي من أول وجديد قبل ما اللعبة تبدأ
       try { ensureSeats(); } catch (e) {}
     });
-    loadJudgeRig();
+    if (new URLSearchParams(location.search).get('judgerig') === '1') loadJudgeRig();
     // ضمان إن الكراسي مليانة حتى لو التحميل البطيء اتأخر
     setTimeout(() => { try { ensureSeats(); } catch (e) {} }, 6000);
     setTimeout(() => { try { ensureSeats(); } catch (e) {} }, 14000);
