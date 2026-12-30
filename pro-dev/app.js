@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=190";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=190";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=190";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=190";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=190";
+import { buildMesh, depthMask } from "./mesh-core.js?v=191";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=191";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=191";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=191";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=191";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=190", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=191", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1321,7 +1321,7 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
 // The photo is only a texture: trim the plain background off it (corner colour),
 // take the front face's aspect from that trim, and give the box a real depth.
 // No depth model, no mask, no extrude - the box is right on the first try.
-function regularBoxPhoto(canvas, ratio) {
+function regularBoxPhoto(canvas, ratio, hRatio) {
   const cw = canvas.width; const chh = canvas.height;
   const mc = document.createElement("canvas");
   mc.width = cw; mc.height = chh;
@@ -1393,7 +1393,9 @@ function regularBoxPhoto(canvas, ratio) {
   const topR = rect(0, rowY, PW, rowH);
   const botR = rect(0, rowY + rowH + 4, PW, rowH);
   const W = 1;
-  const H = Math.max(0.26, Math.min(1.15, bh / bw));
+  // real carton proportions, not the photo's: 1.2 x 0.62 x 0.46 for a box.
+  // The photo is a texture; letting it set the height is what made a slab.
+  const H = Math.max(0.2, Math.min(1.8, hRatio || 0.52));
   const D = Math.max(0.08, ratio || 0.45);
   const pos = []; const nor = []; const uv = []; const idx = [];
   const uvOf = (r, s, t) => [(r.X + s * r.Wp) / AT, 1 - (r.Y + (1 - t) * r.Hp) / AT];
@@ -2562,7 +2564,7 @@ async function run(file, backFile) {
         // The old path measured the cut mask, and a portrait mask turned a
         // landscape carton into a tall slab. Geometry no longer depends on the cut.
         try {
-          const rb = regularBoxPhoto(img.canvas, picked === "book" ? TYPE_DEPTH.book : TYPE_DEPTH.box);
+          const rb = regularBoxPhoto(img.canvas, picked === "book" ? TYPE_DEPTH.book : TYPE_DEPTH.box, picked === "book" ? 1.45 : 0.52);
           if (rb && rb.mesh.indices.length === 36) {
             mesh = rb.mesh; texCanvas = rb.texCanvas;
             window.__m360 = { build: "190", photos: 1, method: "regular-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, dims: rb.dims, tris: mesh.indices.length / 3 };
