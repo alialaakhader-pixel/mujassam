@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0445';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0445';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0445';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0445';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0445';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0445';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0445';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0445';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0458';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0458';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0458';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0458';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0458';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0458';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0458';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0458';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1644,7 +1644,7 @@ function pickAITarget(actor, candidates, teammates = []) {
 }
 
 function doctorStep(next) {
-  judgeSay('الطبيب يصحى… يختار اللي هيحميه الليلة.');
+  judgeSay('الطبيب يصحى… يختار اللي هيحميه الليلة.', 1300, { night: true });
   const doc = alivePlayers().find(p => p.role === 'doctor');
   if (!doc) return next();
   if (doc.isHuman) {
@@ -1663,7 +1663,7 @@ function doctorStep(next) {
 }
 
 function silencerStep(next) {
-  judgeSay('مسكّت المافيا يصحى… يختار واحد يسكّته بكرة.');
+  judgeSay('مسكّت المافيا يصحى… يختار واحد يسكّته بكرة.', 1300, { night: true });
   const s = alivePlayers().find(p => p.role === 'silencer');
   if (!s) return next();
   if (s.isHuman) {
@@ -1681,7 +1681,7 @@ function silencerStep(next) {
 }
 
 function detectiveStep(next) {
-  judgeSay('المحقق يصحى… يختار واحد يفحصه.');
+  judgeSay('المحقق يصحى… يختار واحد يفحصه.', 1300, { night: true });
   const d = alivePlayers().find(p => p.role === 'detective');
   if (!d) return next();
   if (d.isHuman) {
@@ -1800,7 +1800,8 @@ function startDay() {
   eyesDay();
   S.phase = 'day';
   phaseChip();
-  S.discussing = false; S.votingNow = false; S.publicAccused = null;
+  S.discussing = false; S.votingNow = false; S.publicAccused = null; S.revoted = false;
+  bannerFlush();                       // مفيش بانر ليل بيتسرّب للنهار
   judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
   if (!JUDGE.on) phaseBannerQueued('النهار — اليوم ' + S.day, 1800);
   try { logToggle(false); } catch (e) {}      // النهار: السجل مطوي افتراضيًا
@@ -1909,9 +1910,10 @@ function accusePick() {
   }, { skipLabel: 'مش هتهم حد' });
 }
 
-function voting() {
+function voting(onlyIds) {
   if (S.votingNow) return;           // تصويت واحد بس في اليوم
   S.votingNow = true;
+  const allowed = onlyIds && onlyIds.length ? new Set(onlyIds) : null;   // إعادة تصويت: المتعادلين بس
   judgeSay('التصويت بدأ. كل واحد يقول مين يشك فيه.');
   try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
@@ -1927,7 +1929,7 @@ function voting() {
   // المافيا بتنسّق: هدف واحد للفريق كله = الصالح اللي عليه أعلى قلق عام
   let bloc = null;
   if (mafiaSide.length) {
-    const goods = alive.filter(p => ROLES[p.role].team === 'good');
+    const goods = alive.filter(p => ROLES[p.role].team === 'good' && (!allowed || allowed.has(p.id)));
     goods.sort((a, b) => (avgHeat(b) + (b.heat || 0) * 0.05) - (avgHeat(a) + (a.heat || 0) * 0.05));
     bloc = goods[0] || null;
   }
@@ -1938,7 +1940,7 @@ function voting() {
       // مع الفريق، وأحياناً صوت عشوائي على صالح عشان مايبانوش منظمين أوي
       if (bloc && Math.random() > 0.3) target = bloc;      // ٣٠٪ تذبذب — مش كتلة ماسكة كل مرة
       else {
-        const safe = alive.filter(q => q.id !== p.id && !mafiaIds.has(q.id));
+        const safe = alive.filter(q => q.id !== p.id && !mafiaIds.has(q.id) && (!allowed || allowed.has(q.id)));
         target = safe.length ? safe[Math.floor(Math.random() * safe.length)] : null;
       }
     } else {
@@ -1953,13 +1955,14 @@ function voting() {
         }
       }
       // فيه دليل معلن؟ البلد بتمشي معاه
-      if (S.publicAccused != null && S.publicAccused !== p.id && byId(S.publicAccused)?.alive && Math.random() < 0.8) {
+      if (S.publicAccused != null && S.publicAccused !== p.id && byId(S.publicAccused)?.alive &&
+          (!allowed || allowed.has(S.publicAccused)) && Math.random() < 0.8) {
         target = byId(S.publicAccused);
         tally[target.id] = (tally[target.id] || 0) + 1;
         log(`<b>${p.name}</b> صوّت لـ<b>${target.name}</b>.`);
         return;
       }
-      const cands = alive.filter(q => q.id !== p.id);
+      const cands = alive.filter(q => q.id !== p.id && (!allowed || allowed.has(q.id)));
       if (!cands.length) return;                      // مفيش حد يتصوّت عليه
       // «القطيع»: الصالحين بيميلوا يمشوا مع اللي صوته بيكسب، زي اللعب الحقيقي
       const lead = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
@@ -1974,7 +1977,7 @@ function voting() {
     log(`<b>${p.name}</b> صوّت لـ<b>${target.name}</b>.`);
   });
   if (me().alive && ROLES[me().role].team !== 'judge') {
-    askTarget('تصويتك', 'اختار مين تخرجه من المجلس.', p => p.id !== S.myId && p.alive, (t) => {
+    askTarget('تصويتك', 'اختار مين تخرجه من المجلس.', p => p.id !== S.myId && p.alive && (!allowed || allowed.has(p.id)), (t) => {
       if (t) { tally[t.id] = (tally[t.id] || 0) + 1; log(`<b>${me().name}</b> صوّت لـ<b>${t.name}</b>.`); }
       finishVote(tally);
     }, { skipLabel: 'ممتنع' });
@@ -1995,8 +1998,19 @@ function finishVote(tally) {
     if (mayor) {
       target = byId(tied[0].id);
       log(`الحكم: تعادل — والعمدة <b>${mayor.name}</b> كسر التعادل.`, 'تصويت');
+    } else if (!S.revoted) {
+      // القاعدة: تعادل → إعادة تصويت بين المتعادلين بس، ولو فضل التعادل محدش يخرج
+      S.revoted = true;
+      const ids = tied.map(e => e.id);
+      const names = ids.map(i => (byId(i) ? byId(i).name : '؟')).join(' و ');
+      log(`الحكم: تعادل بين ${names} — إعادة تصويت بينهم بس.`, 'تصويت');
+      judgeSay(`تعادل. إعادة تصويت بين ${names} بس.`);
+      S.votingNow = false;                 // نسمح بتصويت تاني في نفس اليوم
+      setTimeout(() => voting(ids), 1000);
+      return;
     } else {
-      log('الحكم: تعادل في الأصوات — محدش هيخرج النهاردة.', 'تصويت');
+      log('الحكم: التعادل اتكرر — محدش هيخرج النهاردة.', 'تصويت');
+      judgeSay('التعادل اتكرر. محدش هيخرج النهاردة.');
       endDayNoExecution(null);
       return;
     }
@@ -2335,6 +2349,17 @@ const JUDGE = { on: false, voice: true };
 const BQ = [];
 let BQbusy = false;
 function bannerQueue(fn, ms) { BQ.push({ fn, ms: ms || 2200 }); bannerPump(); }
+function bannerFlush() {                 // بنفضّي طابور الليل قبل النهار
+  BQ.length = 0;
+  BQbusy = false;
+  try { document.body.classList.remove('banner-on'); } catch (e) {}
+  try {
+    const el = document.getElementById('judgeBanner');
+    if (el) { el.style.opacity = '0'; el.textContent = ''; el.style.display = 'none'; }
+    clearTimeout(JUDGE._bt);            // نلغي مؤقت الإخفاء بتاع البانر اللي كان شغال
+  } catch (e) {}
+  try { const t = document.getElementById('trialBanner'); if (t) t.classList.remove('on'); } catch (e) {}
+}
 function bannerPump() {
   if (BQbusy || !BQ.length) return;
   BQbusy = true;
@@ -2370,8 +2395,12 @@ function pickArVoice() {
     return vs.find(v => /ar[-_]EG/i.test(v.lang)) || vs.find(v => /^ar/i.test(v.lang)) || null;
   } catch (e) { return null; }
 }
-function judgeSay(text) {
-  bannerQueue(() => judgeSayNow(text), 2600);
+function judgeSay(text, ms, opts) {
+  bannerQueue(() => {
+    // بانر خاص بالليل لو اتأخر للنهار يتلغى — مفيش «يصحى» في النهار
+    if (opts && opts.night && S.phase !== 'night') return;
+    judgeSayNow(text);
+  }, ms || 2600);
 }
 function judgeSayNow(text) {
   judgeAnnounceAnim(2400);
@@ -2380,6 +2409,7 @@ function judgeSayNow(text) {
   // خط أصغر تلقائيًا لو النص طويل عشان مايطلعش بره الصندوق
   const len = String(text || '').length;
   el.style.fontSize = len > 110 ? '15px' : len > 70 ? '16.5px' : '18px';
+  el.style.display = 'block';
   el.style.opacity = '1';
   clearTimeout(JUDGE._bt);
   JUDGE._bt = setTimeout(() => { el.style.opacity = '0'; }, 2400);
@@ -2672,6 +2702,16 @@ window.__setPhase = (night) => {
   } catch (e) { return 'ERR ' + e.message; }
 };
 window.__charTick = () => { try { charTick(); return true; } catch (e) { return false; } };
+window.__startDay = () => { try { startDay(); return true; } catch (e) { return 'ERR ' + e.message; } };
+window.__judgeSayFull = (t, ms, nightOnly) => { try { judgeSay(t, ms || 2000, nightOnly ? { night: true } : null); return true; } catch (e) { return false; } };
+window.__bannerState = () => {
+  const el = document.getElementById('judgeBanner');
+  const chip = document.getElementById('phaseChip');
+  return {
+    text: el ? el.textContent : '', display: el ? el.style.display : '', opacity: el ? el.style.opacity : '',
+    chip: chip ? chip.textContent.replace(/\s+/g, ' ').trim() : '',
+  };
+};
 window.__judgeSay = (t) => judgeSay(t || 'الليل وقع… والمافيا تصحى.');
 window.__judgeCam = () => judgeCamera();
 window.__judgeDemo = () => {
