@@ -534,7 +534,7 @@ function eyeEnter() {
   const meP = S.players[S.myId];
   const o = objOf(meP) || (charObjs[S.myId] || null);
   if (!o || !o.model) return false;
-  EYE.on = true;
+  EYE.on = true; EYE.enteredAt = Date.now();
   controls.enabled = false;
   charObjs.forEach((c, i) => { if (c.model) c.model.visible = i !== S.myId; });
   const pos = o.model.position;
@@ -2036,9 +2036,11 @@ function eyesWakeFor(human) {
   try {
     const h = S.players[S.myId];
     if (!h || !h.alive || !human || !human.isHuman) return Promise.resolve();
-    return eyes().wake({ role: h.role, mode: 'self', playerName: h.name, night: S.night || 1 })
+    const p = eyes().wake({ role: h.role, mode: 'self', playerName: h.name, night: S.night || 1 })
       .then(() => eyes().release())
       .catch(() => {});
+    // مشهد العيون لو ما ردّش، الليل مايقفش عليه: سقف ٧ ثواني وبعدها نكمّل
+    return Promise.race([p, new Promise(r => setTimeout(r, 7000))]);
   } catch (e) { console.warn('eyes wake:', e.message); return Promise.resolve(); }
 }
 function eyesDay() {
@@ -2051,7 +2053,7 @@ function startNight() {
   S.started = true;   // الجولة بدأت: نحمّل كل موديلات الكراسي
   try { S.cast.forEach((c, i) => ensureCharLoaded(c.slug, i)); } catch (e) {}
   try { scheduleSwaps(); } catch (e) {}
-  applyRoleFlag();
+  try { applyRoleFlag(); } catch (e) { try { console.error('applyRoleFlag', e && e.message); } catch (_) {} }
   try { SFX.startNight(); } catch (e) {}
   S.phase = 'night';
   phaseChip();
@@ -2059,17 +2061,24 @@ function startNight() {
   try { logToggle(true); } catch (e) {}
   S.kill = null; S.protect = null; S.mute = null; S.check = null; S.shot = null;
   S.mutedToday = null;
-  setNightMood(true);
-  log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', 'ليل');
-  judgeSay(jline('nightStart'), 2600);
-  if (!JUDGE.on) eyesClose();
+  // كل خطوة معزولة: أي رمي هنا كان بيسيب الليل واقف من غير أي خطوة تشتغل
+  try { setNightMood(true); } catch (e) { try { console.error('setNightMood', e && e.message); } catch (_) {} }
+  try { log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', 'ليل'); } catch (e) {}
+  try { judgeSay(jline('nightStart'), 2600); } catch (e) {}
+  try { if (!JUDGE.on) eyesClose(); } catch (e) { try { console.error('eyesClose', e && e.message); } catch (_) {} }
   const steps = [];
-  if (mafiaAlive().length) steps.push(mafiaStep);
-  if (alivePlayers().some(p => p.role === 'doctor')) steps.push(doctorStep);
-  if (alivePlayers().some(p => p.role === 'silencer')) steps.push(silencerStep);
-  if (alivePlayers().some(p => p.role === 'detective')) steps.push(detectiveStep);
-  if (alivePlayers().some(p => p.role === 'sniper' && !S.sniperUsed)) steps.push(sniperStep);
-  runSteps(steps, () => resolveNight());
+  try {
+    if (mafiaAlive().length) steps.push(mafiaStep);
+    if (alivePlayers().some(p => p.role === 'doctor')) steps.push(doctorStep);
+    if (alivePlayers().some(p => p.role === 'silencer')) steps.push(silencerStep);
+    if (alivePlayers().some(p => p.role === 'detective')) steps.push(detectiveStep);
+    if (alivePlayers().some(p => p.role === 'sniper' && !S.sniperUsed)) steps.push(sniperStep);
+  } catch (e) { try { console.error('night steps', e && e.message); } catch (_) {} }
+  try { runSteps(steps, () => resolveNight()); }
+  catch (e) {
+    try { console.error('runSteps', e && e.message); } catch (_) {}
+    setTimeout(() => { try { resolveNight(); } catch (e2) {} }, 400);
+  }
 }
 
 function runSteps(steps, done) {
@@ -2122,9 +2131,15 @@ function flowWatchdog() {
     }
     // مؤقت واقف مش بيتحرك ومفيش مودال مفتوح = عطل، مش انتظار (مش بنستنى المستخدم يقرا قوانين)
     const frozen = turnOn && !modalOpen && !document.hidden && TURN.lastPaint && (Date.now() - TURN.lastPaint > 45000);
+    // «منظور العين» مفتوح ومحدش لمسه ٢٠ ثانية ومفيش مؤقت ولا مودال = عالق، نقفله ونكمّل
+    if (EYE.on && !modalOpen && !turnOn && (Date.now() - (EYE.lastMove || EYE.enteredAt || 0) > 20000)) {
+      try { log('الحكم: وضع النظر اتعلّق — رجعنا للمشهد.', 'تنبيه'); } catch (e) {}
+      try { eyeExit(); } catch (e) {}
+      STALL.n = 0; return;
+    }
     if ((modalOpen || turnOn || FP.active || FP.show || EYE.on || JUDGE.on) && !frozen) { STALL.n = 0; return; }
     STALL.n++;
-    if (STALL.n < 14) return;              // ~14 ثانية سكون = عالق
+    if (STALL.n < (S.phase === 'night' ? 8 : 14)) return;   // الليل أسرع: ٨ ثواني سكون = عالق
     STALL.n = 0;
     if (S.phase === 'night') {
       log('الحكم: خطوة الليل اتعلّقت — بنكمل.', 'تنبيه');
@@ -2363,6 +2378,7 @@ function sniperStep(next) {
 }
 
 function resolveNight() {
+  try { if (EYE.on) eyeExit(); } catch (e) {}
   judgeSay(jline('morning'), 2400);
   const deaths = [];
   if (S.kill != null && S.kill !== S.protect) deaths.push({ id: S.kill, cause: 'مافيا' });
@@ -4370,6 +4386,11 @@ window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
 };
+window.__killNow = (id) => { try { killPlayer(id, () => {}); return { alive: S.players.filter(p => p.alive).length }; } catch (e) { return 'ERR ' + e.message; } };
+window.__forceNight = () => { try { S.phase = 'day'; startNight(); return { phase: S.phase }; } catch (e) { return 'ERR ' + e.message; } };
+window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filter(p => p.alive).length,
+  mafia: mafiaAlive().length, over: !!S.over, steps: window.__steps, wd: window.__wdErr || null, step: window.__stepErr || null,
+  turn: (document.getElementById('turn') || {}).className || '', hint: (document.getElementById('hint') || {}).textContent || '' });
 window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
 window.__aimCam = (o) => { FP.camCfg = Object.assign(FP.camCfg || {}, o || {}); return FP.camCfg; };
 window.__fpSet = (o) => { FP.frame = Object.assign(FP.frame || {}, o || {}); return FP.frame; };
