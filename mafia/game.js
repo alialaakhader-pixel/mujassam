@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0404';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0404';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0404';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0404';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0404';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0404';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0404';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0404';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0420';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0420';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0420';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0420';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0420';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0420';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0420';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0420';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -2057,11 +2057,18 @@ function showRules() {
 
 /* ============================== MOOD ============================== */
 function setNightMood(night) {
+  // فرق واضح بين الليل والنهار: لون + شدة + ضباب + تعرية
   const to = night
-    ? { chand: 5, fill: 4.2, hemi: 0.12, exp: 0.82, fog: 0x05050a, fd: 0.045 }
-    : { chand: 14, fill: 0.0, hemi: 0.24, exp: 1.0, fog: 0x06060b, fd: 0.032 };
+    ? { chand: 3.2, fill: 6.5, hemi: 0.07, exp: 0.72, fd: 0.058, spot: 44, key: 0.22, rim: 12, rim2: 8, fog: 0x04040a }
+    : { chand: 19, fill: 0.0, hemi: 0.36, exp: 1.08, fd: 0.024, spot: 96, key: 0.62, rim: 4, rim2: 3, fog: 0x0b0a09 };
   const start = performance.now();
-  const from = { chand: chandelierLight.intensity, fill: fill.intensity, hemi: hemi.intensity, exp: renderer.toneMappingExposure, fd: scene.fog.density };
+  const from = {
+    chand: chandelierLight.intensity, fill: fill.intensity, hemi: hemi.intensity,
+    exp: renderer.toneMappingExposure, fd: scene.fog.density,
+    spot: tableSpot.intensity, key: key.intensity, rim: redRim.intensity, rim2: redRim2.intensity,
+  };
+  const fogFrom = scene.fog.color.clone();
+  const fogTo = new THREE.Color(to.fog);
   function step() {
     const k = Math.min(1, (performance.now() - start) / 1400);
     const e = k * k * (3 - 2 * k);
@@ -2070,9 +2077,56 @@ function setNightMood(night) {
     hemi.intensity = from.hemi + (to.hemi - from.hemi) * e;
     renderer.toneMappingExposure = from.exp + (to.exp - from.exp) * e;
     scene.fog.density = from.fd + (to.fd - from.fd) * e;
+    tableSpot.intensity = from.spot + (to.spot - from.spot) * e;
+    key.intensity = from.key + (to.key - from.key) * e;
+    redRim.intensity = from.rim + (to.rim - from.rim) * e;
+    redRim2.intensity = from.rim2 + (to.rim2 - from.rim2) * e;
+    scene.fog.color.copy(fogFrom).lerp(fogTo, e);
+    scene.background.copy(fogFrom).lerp(fogTo, e);
     if (k < 1) requestAnimationFrame(step);
   }
   step();
+}
+
+/* ============================== حركة الشخصيات (إجرائية) ============================== */
+// تنفّس + تمايل + ميل لما يتكلم + سقوط لما يخرج. مفيش ريج — transform على المجسم.
+function charTick() {
+  const now = performance.now();
+  const t = now / 1000;
+  charObjs.forEach((o, i) => {
+    const m = o.model;
+    if (!m) return;
+    if (!o._base) {
+      o._base = { sx: m.scale.x, sy: m.scale.y, sz: m.scale.z, rx: m.rotation.x, ry: m.rotation.y, y: m.position.y };
+    }
+    const p = S.players[o.pid];
+    const ph = (o.pid != null ? o.pid : i) * 1.73;
+    const rate = 0.5 + ((o.pid != null ? o.pid : i) % 6) * 0.07;   // كل شخصية بمعدل تنفّس مختلف
+    // تنفّس: صدر/كتف بترتفع شوية
+    const br = Math.sin(t * rate * 2.1 + ph) * 0.0065;
+    m.scale.y = o._base.sy * (1 + br);
+    m.scale.x = o._base.sx * (1 - br * 0.3);
+    // تمايل خفيف
+    let rx = Math.sin(t * 0.47 + ph) * 0.008;
+    const rz = Math.sin(t * 0.39 + ph * 1.4) * 0.010;
+    // ميل لما يتكلم
+    if (p && p.said !== o._said) { o._said = p.said; o._talkUntil = now + 1800; }
+    if (o._talkUntil && now < o._talkUntil) {
+      const k = (o._talkUntil - now) / 1800;
+      rx += 0.055 * k;
+    }
+    // خارج من اللعبة: يميل وينزل
+    const dead = !!(p && !p.alive);
+    o._deadK = Math.max(0, Math.min(1, (o._deadK || 0) + (dead ? 0.02 : -0.04)));
+    if (o._deadK > 0) {
+      rx += o._deadK * 0.85;
+      m.position.y = o._base.y - o._deadK * 0.28;
+    } else {
+      m.position.y = o._base.y;
+    }
+    m.rotation.x = o._base.rx + rx;
+    m.rotation.z = rz;
+  });
 }
 
 /* ============================== حركة الحكم (إجرائية، مش ريج) ============================== */
@@ -2541,6 +2595,8 @@ addEventListener('orientationchange', () => setTimeout(syncSize, 300));
 if (window.visualViewport) visualViewport.addEventListener('resize', () => { syncSize(); layoutLog(); });
 
 window.__endGame = (t) => endGame(t || 'mafia');
+window.__mood = (night) => { try { setNightMood(!!night); return true; } catch (e) { return false; } };
+window.__charTick = () => { try { charTick(); return true; } catch (e) { return false; } };
 window.__judgeSay = (t) => judgeSay(t || 'الليل وقع… والمافيا تصحى.');
 window.__judgeCam = () => judgeCamera();
 window.__judgeDemo = () => {
@@ -2600,6 +2656,7 @@ function qualityTick(dt) {
 
 function animate() {
   try { judgeTick(); } catch (e) {}
+  try { charTick(); } catch (e) {}
   requestAnimationFrame(animate);
   qualityTick(1 / 60);
   if (FP.active) {
