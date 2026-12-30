@@ -13,7 +13,7 @@ const near = (v, t, tol) => clamp(1 - Math.abs(v - t) / tol, 0, 1);
 export const TYPE_AR = {
   person: "شخص", box: "علبة", cup: "كوباية", bag: "شنطة", chair: "كرسي",
   phone: "تليفون", book: "كتاب", shoe: "جزمة", vessel: "إناء",
-  fruit: "فاكهة", generic: "جسم عام",
+  fruit: "فاكهة", generic: "جسم عام", obelisk: "مسلة",
 };
 
 /* ---- 1. silhouette features ---- */
@@ -398,12 +398,27 @@ function meshBuilder() {
       quad(rings[i][j], rings[i][k], rings[i + 1][k], rings[i + 1][j]);
     }
   };
+  // tapered square prism, faces aligned to x/z: sections [{y, hw, hd}] bottom->top
+  const prism4 = (sections) => {
+    const rings = sections.map((s) => [
+      push(-s.hw, s.y, s.hd), push(s.hw, s.y, s.hd), push(s.hw, s.y, -s.hd), push(-s.hw, s.y, -s.hd),
+    ]);
+    for (let r = 0; r < rings.length - 1; r += 1) {
+      for (let i = 0; i < 4; i += 1) {
+        const j = (i + 1) % 4;
+        quad(rings[r][i], rings[r][j], rings[r + 1][j], rings[r + 1][i]);
+      }
+    }
+    const b0 = rings[0], t0 = rings[rings.length - 1];
+    quad(b0[0], b0[3], b0[2], b0[1]);      // bottom cap
+    quad(t0[0], t0[1], t0[2], t0[3]);      // top cap
+  };
   const build = () => {
     const positions = new Float32Array(pos);
     const indices = new Uint32Array(idx);
     return { positions, uvs: new Float32Array(uv), indices, normals: computeNormals(positions, indices), closed: true };
   };
-  return { box, cyl, loft, arc, build, setSize: (w, h, map) => { W2.w = w; W2.h = h; W2.map = map || null; } };
+  return { box, cyl, loft, arc, prism4, build, setSize: (w, h, map) => { W2.w = w; W2.h = h; W2.map = map || null; } };
 }
 
 export function templateMesh(type, features, imgW = 0, imgH = 0) {
@@ -454,6 +469,47 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     // rim + two handles
     b.box(0, y0 + bodyH + 0.015, 0, w * 0.78, 0.045, d * 0.72);
     for (const sz of [-1, 1]) b.arc(0, y0 + bodyH, sz * d * 0.28, w * 0.3, 0.022, 22, 8);
+  } else if (type === "sarcophagus") {
+    // Egyptian mummy case, standing. Real proportions: 1.9 m tall, 0.72 wide, 0.42 deep,
+    // so the case is w = 0.38 of its own height, with a real mummy-case silhouette:
+    // narrow feet, waist, wide shoulders, then a head that tapers into a crown.
+    const w = 0.34, D = 0.105;
+    const yBase = -0.48, yTop = 0.47;
+    b.box(0, yBase + 0.025, 0, w * 1.10, 0.05, D * 2.30);              // plinth
+    b.loft([
+      { y: yBase + 0.05, rx: w * 0.36, rz: D * 0.86 },                 // feet
+      { y: -0.34, rx: w * 0.42, rz: D * 0.98 },
+      { y: -0.16, rx: w * 0.46, rz: D * 1.06 },                        // waist
+      { y: 0.02, rx: w * 0.52, rz: D * 1.10 },
+      { y: 0.18, rx: w * 0.56, rz: D * 1.12 },                         // shoulders
+      { y: 0.27, rx: w * 0.38, rz: D * 0.80 },                         // neck
+      { y: 0.32, rx: w * 0.34, rz: D * 0.72 },                         // neck top
+      { y: 0.38, rx: w * 0.42, rz: D * 0.86 },                         // head
+      { y: 0.44, rx: w * 0.34, rz: D * 0.70 },                         // crown
+      { y: yTop, rx: w * 0.14, rz: D * 0.28 }                          // small top cap, not a point
+      // so the loft's top cap is a 2 cm disc instead of a lid that shows through
+    ], 30);
+    // (no separate lid lip: a two-ring b.loft caps both ends and rendered as a
+    //  hat brim around the middle of the case)
+    // the collar and the face are carried by the photo itself. A separate band
+    // here rendered as open white ribbons (loft caps), so the case is one clean loft.
+  } else if (type === "obelisk") {
+    // Egyptian obelisk: a narrow square shaft on a stepped base, closed by a
+    // pyramidion. Pure geometry (1.9 m tall, 0.55 m at the base of the shaft):
+    // nothing here is extruded from the photo, the photo only rides on the faces.
+    b.prism4([
+      { y: -0.50, hw: 0.175, hd: 0.175 },   // base slab
+      { y: -0.455, hw: 0.175, hd: 0.175 },
+      { y: -0.455, hw: 0.135, hd: 0.135 },  // step
+      { y: -0.425, hw: 0.135, hd: 0.135 },
+      { y: -0.425, hw: 0.098, hd: 0.098 },  // foot of the shaft
+      { y: 0.28, hw: 0.066, hd: 0.066 },    // top of the shaft
+    ]);
+    b.prism4([                              // pyramidion
+      { y: 0.28, hw: 0.066, hd: 0.066 },
+      { y: 0.36, hw: 0.050, hd: 0.050 },
+      { y: 0.455, hw: 0.007, hd: 0.007 },
+    ]);
   } else if (type === "shoe") {
     // side profile lofted along x: heel high at back, toe low at front
     const len = clamp(W, 0.9, 2.0), hgt = 0.42;
@@ -478,6 +534,41 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     return null;
   }
   const mesh = b.build();
+  if (type === "sarcophagus") {
+    // The loft's x-projection smears the photo into vertical streaks. Wrap it
+    // around the case like a printed cylinder instead (the cup does the same).
+    const P = mesh.positions, U = mesh.uvs;
+    for (let i = 0, v3 = 0; v3 < P.length; v3 += 3, i += 2) {
+      // Mirror wrap: the whole photo across the front 180 degrees, mirrored onto
+      // the back. A plain 360 wrap leaves the photo's dark edge as a black stripe
+      // down the side of the case at some camera angles.
+      const t = Math.atan2(-P[v3], -P[v3 + 2]); // the viewer's front is the mesh's -z
+      const a = Math.abs(t), H = Math.PI * 0.5;
+      // Front 180 degrees carries the photo exactly once, left to right. The back
+      // has no photo of its own, so it takes the photo's own edge column: a plain
+      // painted back instead of a mirrored copy of the face.
+      const v = clamp(P[v3 + 1] + 0.5, 0, 1);
+      // Front 180 degrees: the photo exactly once, left to right. Back: the crop's
+      // own edge column, so the back is plain painted stone that adapts to the photo
+      // (a mirrored copy of the photo read as a second face).
+      const u = a <= H ? 0.5 + 0.5 * (t / H) : (t > 0 ? 0.995 : 0.005);
+      if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
+      else { U[i] = u; U[i + 1] = v; }
+    }
+  }
+  if (type === "obelisk") {
+    // Each of the four faces takes the whole photo: u runs across the face, v up
+    // the shaft. The default x-projection gave every face the same thin middle
+    // slice of the image.
+    const P = mesh.positions, U = mesh.uvs, S = Math.PI / 2;
+    for (let i = 0, v3 = 0; v3 < P.length; v3 += 3, i += 2) {
+      const t = Math.atan2(P[v3], P[v3 + 2]);          // -PI..PI, 0 at +z
+      const u = (((t % S) + S) % S) / S;               // 0..1 across each face
+      const v = clamp(P[v3 + 1] + 0.5, 0, 1);
+      if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
+      else { U[i] = u; U[i + 1] = v; }
+    }
+  }
   mesh.template = type;
   return mesh;
 }
