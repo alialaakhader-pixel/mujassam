@@ -613,7 +613,12 @@ function enterFP(player, onPick, mode) {
   try {
     const camO = objOf(player) || charObjs[S.myId] || null;
     FP.hidMine = camO;
-    charObjs.forEach(c => { if (c.model) c.model.visible = !(camO && c === camO); });
+    // الليبل بيطفو في الهوا لو خبّينا الموديل بس — نخبّيه معاه
+    charObjs.forEach(c => {
+      const hide = !!(camO && c === camO);
+      if (c.model) c.model.visible = !hide;
+      if (c.label) c.label.visible = !hide;
+    });
   } catch (e) {}
   try { judgeHud(); } catch (e) {}
   // الحكم بيقف في الناحية المقابلة للاعب عشان يبان في الكادر
@@ -951,7 +956,7 @@ function fpPickPlayer(o) {
   setTimeout(() => {
     FP.show = false;
     FP.active = false;
-    try { charObjs.forEach(c => { if (c.model) c.model.visible = true; }); } catch (e) {}
+    try { charObjs.forEach(c => { if (c.model) c.model.visible = true; if (c.label) c.label.visible = true; }); } catch (e) {}
     camera.fov = 42; camera.updateProjectionMatrix();
     controls.enabled = true;
     camera.rotation.order = 'XYZ';
@@ -3060,7 +3065,7 @@ function checkWin() {
 }
 
 function endGame(team) {
-  try { $('modalCard').classList.remove('compact'); } catch (e) {}
+  try { $('modalCard').classList.add('compact'); } catch (e) {}
   S.winner = team;
   // شاشة النتيجة: مفيش حكم ولا شريط حكم
   try { const hud = document.getElementById('judgeHud'); if (hud) hud.style.display = 'none'; } catch (e) {}
@@ -4298,6 +4303,7 @@ window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
 };
+window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
 window.__aimCam = (o) => { FP.camCfg = Object.assign(FP.camCfg || {}, o || {}); return FP.camCfg; };
 window.__fpSet = (o) => { FP.frame = Object.assign(FP.frame || {}, o || {}); return FP.frame; };
 window.__dbg = () => ({
@@ -4462,7 +4468,7 @@ function animate() {
     fpFrame();
     // أمان: لو خرجنا من التصويب بأي طريق، رجّع موديل اللاعب اللي كنا مخبّيينه
     if (FP.hidMine && !FP.active && !EYE.on) {
-      try { charObjs.forEach(c => { if (c.model) c.model.visible = true; }); } catch (e) {}
+      try { charObjs.forEach(c => { if (c.model) c.model.visible = true; if (c.label) c.label.visible = true; }); } catch (e) {}
       FP.hidMine = null;
     }
     renderer.render(FP.scene, FP.cam);
