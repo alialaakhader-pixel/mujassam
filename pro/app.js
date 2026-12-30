@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=188";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=188";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=188";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=188";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=188";
+import { buildMesh, depthMask } from "./mesh-core.js?v=189";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=189";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=189";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=189";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=189";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=188", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=189", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1365,6 +1365,8 @@ function boxTemplate2(px0, py0, bw, bh, canvas, ratio) {
   const topR = rect(0, rowY, PW, rowH);
   const botR = rect(0, rowY + rowH + 4, PW, rowH);
   const W = 1; const H = bh / bw; const D = Math.max(0.08, ratio || 0.4);
+  const pos = []; const nor = []; const uv = []; const idx = [];
+  const uvOf = (r, s, t) => [(r.X + s * r.Wp) / AT, 1 - (r.Y + (1 - t) * r.Hp) / AT];
   const face = (n, c, t1, t2, a, b, r) => {
     const base = pos.length / 3;
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
