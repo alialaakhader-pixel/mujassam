@@ -13,7 +13,7 @@ const near = (v, t, tol) => clamp(1 - Math.abs(v - t) / tol, 0, 1);
 export const TYPE_AR = {
   person: "شخص", box: "علبة", cup: "كوباية", bag: "شنطة", chair: "كرسي",
   phone: "تليفون", book: "كتاب", shoe: "جزمة", vessel: "إناء",
-  fruit: "فاكهة", generic: "جسم عام",
+  fruit: "فاكهة", generic: "جسم عام", sarcophagus: "تابوت",
 };
 
 /* ---- 1. silhouette features ---- */
@@ -454,6 +454,32 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     // rim + two handles
     b.box(0, y0 + bodyH + 0.015, 0, w * 0.78, 0.045, d * 0.72);
     for (const sz of [-1, 1]) b.arc(0, y0 + bodyH, sz * d * 0.28, w * 0.3, 0.022, 22, 8);
+  } else if (type === "sarcophagus") {
+    // Egyptian mummy case, standing: plinth, tapered body, collar + face plate, crown.
+    const w = clamp(W, 0.55, 1.25), D = w * 0.66;
+    const yBase = -0.48, yTop = 0.47;
+    b.box(0, yBase + 0.03, 0, w * 0.96, 0.06, D * 1.06);          // plinth
+    const secs = [
+      { y: yBase + 0.06, rx: w * 0.27, rz: D * 0.32 },
+      { y: yBase + 0.14, rx: w * 0.33, rz: D * 0.37 },
+      { y: -0.10, rx: w * 0.40, rz: D * 0.43 },
+      { y: 0.10, rx: w * 0.46, rz: D * 0.46 },
+      { y: 0.22, rx: w * 0.49, rz: D * 0.47 },                      // shoulders
+      { y: 0.34, rx: w * 0.42, rz: D * 0.43 },
+      { y: 0.42, rx: w * 0.34, rz: D * 0.37 },
+      { y: yTop, rx: w * 0.26, rz: D * 0.30 },                      // crown
+    ];
+    b.loft(secs, 26);
+    // lid lip around the widest ring
+    b.loft([
+      { y: 0.20, rx: w * 0.51, rz: D * 0.49 },
+      { y: 0.235, rx: w * 0.51, rz: D * 0.49 },
+    ], 26);
+    // raised collar and face plate on the front
+    b.box(0, 0.155, D * 0.455, w * 0.60, 0.075, 0.028);
+    b.box(0, 0.305, D * 0.43, w * 0.26, 0.17, 0.03);
+    // feet block
+    b.box(0, yBase + 0.14, D * 0.30, w * 0.42, 0.12, 0.026);
   } else if (type === "shoe") {
     // side profile lofted along x: heel high at back, toe low at front
     const len = clamp(W, 0.9, 2.0), hgt = 0.42;

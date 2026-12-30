@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=196";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=196";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=196";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=196";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=196";
+import { buildMesh, depthMask } from "./mesh-core.js?v=197";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=197";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=197";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=197";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=197";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=196", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=197", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -2527,7 +2527,7 @@ async function run(file, backFile) {
         }
         if (mesh) window.__m360 = { build: "113", photos: back ? 2 : 1, method: kind + "1-photo", figure: kind, picked, detected: window.__detected, maskEdits: maskEditInfo, backReal: !!back, tris: mesh.indices.length / 3 };
       }
-      if (!mesh && (picked === "chair" || picked === "bag" || picked === "shoe")) {
+      if (!mesh && (picked === "chair" || picked === "bag" || picked === "shoe" || picked === "sarcophagus")) {
         // v112 parametric template fitted to the silhouette, photo-coloured
         try {
           const tm = templateMesh(picked, silhouetteFeatures(mask, W, H), W, H);
