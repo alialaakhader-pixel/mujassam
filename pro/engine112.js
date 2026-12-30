@@ -492,13 +492,18 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     // geometry - nothing is extruded from the photo. The photo only colours the
     // four shaft faces, one narrow vertical strip per face so the glyphs keep
     // their proportions instead of smearing across a tall face.
+    // The template atlas is two panels wide: u 0..0.5 is the photo itself,
+    // u 0.5..1 the mirrored back. Every face has to stay inside the front panel.
     const SHAFT_Y0 = -0.43, SHAFT_Y1 = 0.34;
-    const STRIP = 0.20, STRIP_U0 = [0.00, 0.25, 0.50, 0.75];
+    const STRIP = 0.25, STRIP_U0 = [0.00, 0.25, 0.00, 0.25]; // +z/-z share one column, +x/-x the other
     const faceUV = (face, side, y) => [
       STRIP_U0[face] + side * STRIP,
       clamp((y - SHAFT_Y0) / (SHAFT_Y1 - SHAFT_Y0), 0, 1),
     ];
-    const stoneUV = () => [0.5, 0.5];
+    const stoneUV = (face, side, y) => [
+      0.20 + side * 0.06,
+      0.42 + clamp((y + 0.5) / 0.96, 0, 1) * 0.16,
+    ];
     b.prism4([
       { y: -0.500, hw: 0.160, hd: 0.160 },  // base slab
       { y: -0.462, hw: 0.160, hd: 0.160 },
