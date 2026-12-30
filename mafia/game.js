@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1138';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1138';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1138';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1138';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1138';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1138';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1138';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1138';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1144';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1144';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1144';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1144';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1144';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1144';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1144';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1144';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
