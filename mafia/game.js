@@ -602,6 +602,7 @@ function fpNameEl() {
   return el;
 }
 function enterFP(player, onPick, mode) {
+  FP.lookMode = false;
   if (!FP.scene && !HIDE_HAND) {
     // لو الإيد لسه ماحمّلتش، منختارش لوحدنا — نعرض قائمة
     askTarget('اختيار', 'اختار من القائمة.', p => p.id !== S.myId && p.alive && (FP.mode !== 'kill' || ROLES[p.role].team !== shooterTeam()), (t) => onPick(t));
@@ -624,10 +625,21 @@ function enterFP(player, onPick, mode) {
   camera.fov = mode === 'kill' || mode === 'avenger' ? 92 : 70; camera.updateProjectionMatrix();
   FP.startedAt = performance.now();
   FP.aimTried = false;
-  // كل أوضاع التصويب (مافيا/قناص/منتقم): كاميرا مرفوعة فوق الكرسي بتشوف الترابيزة واللاعبين
+  // كاميرا التصويب: من كرسي اللاعب، على مستوى عين واقف، مزحزحة ٠.٣ م لبره، وبتصوّب على مركز الطاولة
   {
-    camera.position.set(pos.x * 1.38, 2.55, pos.z * 1.38);
-    aimAtTableCentre(player);
+    const seatO = charObjs.find(o => o.pid === player.id) || null;
+    const sx = seatO ? seatO.seat.x : (pos.x / 0.95);
+    const sz = seatO ? seatO.seat.z : (pos.z / 0.95);
+    const len = Math.hypot(sx, sz) || 1;
+    const outX = sx + (sx / len) * 0.30;      // ٠.٣ م بعيد عن الطاولة
+    const outZ = sz + (sz / len) * 0.30;
+    camera.position.set(outX, 1.78, outZ);
+    FP.aimTarget = new THREE.Vector3(0, (typeof TABLE !== 'undefined' && TABLE.h) ? TABLE.h : 0.78, 0);
+    FP.lookMode = true;
+    camera.fov = 70; camera.updateProjectionMatrix();
+    camera.lookAt(FP.aimTarget);
+    camera.updateMatrixWorld();
+    FP.yaw = camera.rotation.y; FP.pitch = camera.rotation.x;
   }
   if (FP.anim) FP.anim.point();
   try { fpPickBtn(true); } catch (e) {}
@@ -4069,6 +4081,7 @@ window.__charBones = () => {
 window.__perf = () => ({ frame: renderer.info.render.frame, calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
   geoms: renderer.info.memory.geometries, tex: renderer.info.memory.textures,
   shadows: renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()).toArray() });
+window.__aimTest = (pid) => { try { const p = S.players[pid == null ? S.myId : pid]; enterFP(p, () => {}, 'kill'); return { cam: camera.position.toArray().map(n=>+n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], fov: camera.fov, pid: p && p.id }; } catch (e) { return 'ERR ' + e.message; } };
 window.__fpTest = () => { FP.active = true; FP.show = true; FP.confirmT = 0; FP.mode = 'kill';
   window.__picked = null; FP.onPick = (t) => { window.__picked = t ? t.name : null; }; return { active: FP.active, mode: FP.mode }; };
 window.__fpDbg = () => ({ active: !!FP.active, hasPick: !!FP.onPick, mode: FP.mode, myId: S.myId, kill: S.kill, phase: S.phase });
@@ -4255,7 +4268,10 @@ function animate() {
   qualityTick(1 / 60);
   if (FP.active) {
     charObjs.forEach(o => { if (o.label) o.label.visible = false; });
-    if (!window.__freezeCam) camera.rotation.set(FP.pitch, FP.yaw, 0);
+    if (!window.__freezeCam) {
+      if (FP.lookMode && FP.aimTarget) { camera.lookAt(FP.aimTarget); }   // تصويب ثابت على مركز الطاولة
+      else camera.rotation.set(FP.pitch, FP.yaw, 0);
+    }
     if (FP.handRig) {
       camera.updateMatrixWorld();
       FP.handRig.position.set(0.22, -0.28, -0.55).applyQuaternion(camera.quaternion).add(camera.position);
