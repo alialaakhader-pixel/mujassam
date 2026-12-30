@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1044';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1044';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1044';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1044';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1044';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1044';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1044';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1044';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1051';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1051';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1051';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1051';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1051';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1051';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1051';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1051';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -852,12 +852,11 @@ function addAsset(path) { ASSETS.push(path); }
 addAsset('./assets/decor-glb/dining_table.glb');
 addAsset('./assets/decor-glb/dining_chair_02.glb');
 addAsset('./assets/decor-glb/Chandelier_01.glb');
-// كل الشخصيات بتتحمّل من الأول: لما كانت مؤجلة، الكراسي كانت بتتبني قبل وصولها
-// فكلها كانت بتاخد نفس الموديل (fallback) — ٢٠ نسخة من نفس الراجل.
-const CHAR_DEFERRED = ROSTER.map(r => './assets/chars-opt/' + r.slug + '.glb');
-CHAR_DEFERRED.forEach(p => addAsset(p));
+// الشخصيات بتتحمّل متأخرة (أول رسم أسرع)، وكل موديل بيتبدّل في كرسيه أول ما يوصل
+const CHAR_DEFERRED = ROSTER.slice(1).map(r => './assets/chars-opt/' + r.slug + '.glb');
 const DEFERRED = [
-  // الشخصيات بقت في ASSETS — مفيش داعي تتحمّل تاني هنا
+  './assets/hand/scene.gltf',
+  ...CHAR_DEFERRED,
   './assets/decor-glb/brass_candleholders.glb',
   './assets/decor-glb/wine_bottles_01.glb',
   './assets/decor-glb/wooden_bookshelf_worn.glb',
@@ -869,7 +868,7 @@ const DEFERRED = [
   './assets/decor-glb/hanging_picture_frame_02.glb',
 ];
 addAsset('./assets/chars-opt/' + ROSTER[0].slug + '.glb');
-addAsset('./assets/hand/scene.gltf');
+// الدراع بيتحمّل بعد أول رسم (بيحتاج بس وقت القتل) — بيوفر ~٢ ميجا من البداية
 addAsset('./assets/judge/judge.glb');
 
 const loaded = {};
@@ -881,10 +880,34 @@ function tick() {
   loadTxt.textContent = p + '٪';
 }
 
+// موديل شخصية وصل متأخر؟ بنركّبه في كرسيه بدل الموديل المؤقت
+function swapSeatModel(path) {
+  const slug = String(path).split('/').pop().replace(/\.glb$/i, '');
+  if (!S.cast || !S.cast.length || !charObjs.length) return;
+  S.cast.forEach((c, i) => {
+    if (!c || c.slug !== slug) return;
+    const o = charObjs[i];
+    if (!o || !o.model || o.swapped) return;
+    const m = cloneModel(path);
+    if (!m) return;
+    fitHeight(m, 1.74);
+    m.position.copy(o.model.position);
+    m.rotation.copy(o.model.rotation);
+    m.scale.copy(o.model.scale);
+    m.visible = o.model.visible;
+    m.traverse(x => { if (x.isMesh) x.castShadow = false; });
+    charGroup.add(m);
+    charGroup.remove(o.model);
+    o.model = m; o.swapped = true;
+    const bb = new THREE.Box3().setFromObject(m);
+    o.headY = bb.max.y; o.footY = bb.min.y;
+  });
+}
+
 function loadDeferred() {
   return Promise.all(DEFERRED.map(p => new Promise(res => {
     if (loaded[p]) return res();
-    loader.load(p, (g) => { loaded[p] = g.scene; res(); }, undefined, () => res());
+    loader.load(p, (g) => { loaded[p] = g.scene; try { swapSeatModel(p); } catch (e) {} res(); }, undefined, () => res());
   })));
 }
 
@@ -1954,6 +1977,16 @@ const LINES = {
     'مع {b} — نسمع الباقي قبل ما نحكم.',
     '{b} قال اللي أنا كنت هقوله.',
   ],
+  extra: [
+    'أنا مش هصوّت قبل ما أسمع {b} نفسه.',
+    'خلّينا نحسبها: لو غلطنا النهاردة، بكرة الصبح ممكن نخسر اتنين.',
+    '{b} بيتكلم بثقة زيادة. الثقة الزيادة في المجلس مش علامة براءة.',
+    'أنا مش مقتنع بالاتهام ده. اللي بيتهم بسرعة بيكون عنده مصلحة.',
+    'نص المجلس ساكت. ده اللي بيخلي المافيا تكسب.',
+    'أنا هحكي اللي شفته: اللي صوّت مع الخروج امبارح كان متسرع.',
+    'لو {b} مافيا، كان أول واحد يحاول يقلب الكلام عليّا.',
+    'أنا مع التصويت بس مش على {b}. أنا عندي شك في حد تاني.',
+  ],
   doubt: [
     'أنا مش متأكد من حد. اللي بيستعجل على التصويت هو اللي يقلقني.',
     'خلّينا نهدى. مافيا بتحب تصويت سريع.',
@@ -1966,6 +1999,16 @@ const LINES = {
     'لاحظت إن {b} ساكت من الصبح. عايزين نسمعه.',
     '{b} بيرد بجملة ويمشي. ده مش طبيعي.',
   ],
+  more: [
+    'أنا مش مرتاح لسكوت {b}، وباقي المجلس كأنه مش شايف.',
+    'خلّينا نمسك اللي إحنا متأكدين منه: تصويت امبارح.',
+    'اللي بيقول «مش عارف» كل شوية هو اللي عنده حاجة يخبيها.',
+    'أنا هسمع {b} للآخر، وبعدها أقول رأيي.',
+    'لو {b} بريء، يبقى اللي بيتهمه هو اللي يستاهل الشك.',
+    'المجلس محتاج دليل، مش إحساس. بس إحساسي بيقول {b}.',
+    'أنا مش هتسرّع. بكرة ممكن نبقى أقل عدد.',
+    'كل واحد فينا بيخبي حاجة. السؤال مين بيخبي الأهم.',
+  ],
   press: [
     '{b} صوّت مع اللي خرج امبارح. إما غلط في التقدير أو معاهم.',
     '{b} كان أول واحد يبرر للمافيا. أنا مش ناسي.',
@@ -1977,7 +2020,8 @@ const LINES = {
 function lineOnce(pool, vars) {
   S.usedLines = S.usedLines || new Set();
   const fresh = pool.filter(l => !S.usedLines.has(l));
-  const pick = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length ? fresh.length : pool.length))];
+  if (!fresh.length) return null;            // القوالب خلصت — نجرب نوع تاني بدل التكرار
+  const pick = fresh[Math.floor(Math.random() * fresh.length)];
   S.usedLines.add(pick);
   return pick.replace(/\{b\}/g, vars.b || 'حد').replace(/\{a\}/g, vars.a || 'حد');
 }
@@ -2003,7 +2047,18 @@ function botLine(p) {
   else { pool = LINES.doubt; kind = 'doubt'; }
   const named = alive.find(q => q.name === vars.b) || target || null;
   const off = (kind === 'accuse' || kind === 'press' || kind === 'quiet');
-  return { text: lineOnce(pool, vars), kind, targetId: off && named ? named.id : null, name: vars.b };
+  // لو النوع اللي اخترناه قوالبه خلصت، نلف على باقي الأنواع — مفيش تكرار حرفي
+  const order = [pool, LINES.accuse, LINES.doubt, LINES.extra, LINES.more, LINES.press, LINES.agree, LINES.defend, LINES.quiet];
+  let text = null, usedKind = kind;
+  for (const pl of order) {
+    text = lineOnce(pl, vars);
+    if (text) break;
+  }
+  if (!text) {   // كل القوالب اتقالت في اللعبة دي — جملة فريدة بدل التكرار
+    const uniq = `${p.name} هنا: مش هحسم في ${vars.b} قبل ما أسمع كلامه مرة تانية.`;
+    text = uniq; S.usedLines.add(uniq);
+  }
+  return { text, kind: usedKind, targetId: off && named ? named.id : null, name: vars.b };
 }
 
 function say(p, text) {
@@ -2073,7 +2128,7 @@ function discussion() {
 // كلام المتكلم الواحد — كان جوه النقاش، اتفصل عشان مؤقت الدور يلف عليه
 function speakOne(p, muted) {
   if (!p || !p.alive) return;
-  if (p.id === muted) { log(`الحكم: <b>${p.name}</b> مسكّت ومش هيتكلم.`, 'مسكّت'); return; }
+  if (p.id === muted) return;   // سطر المسكّت بيتكتب مرة واحدة الصبح (resolveNight)
   // المحقق البوت بيفضح اللي كشفه — ده اللي بيوازن اللعبة
   if (p.role === 'detective' && !p.revealed) {
     const known = Object.entries(p.checks || {}).filter(([id, isM]) => isM && byId(+id) && byId(+id).alive);
