@@ -216,17 +216,43 @@ function attachRemote(pid, stream) {
   audio.autoplay = true; audio.playsInline = true; audio.srcObject = stream;
   audio.style.display = 'none';
   document.body.appendChild(audio);
-  let analyser = null, data = null;
+  let analyser = null, data = null, panner = null, gainNode = null;
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const src = audioCtx.createMediaStreamSource(stream);
     analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
     src.connect(analyser);
     data = new Uint8Array(analyser.frequencyBinCount);
+    // الصوت المكاني: كل صوت خارج من كرسي صاحبه — يمين وشمال حسب مكانه من الكاميرا
+    if (audioCtx.createStereoPanner) {
+      panner = audioCtx.createStereoPanner();
+      gainNode = audioCtx.createGain();
+      src.connect(panner);
+      panner.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      audio.muted = true;              // السمع من المسار المكاني بس، مش من العنصر
+    }
   } catch (e) {}
-  remotes.set(pid, { audio, analyser, data });
+  remotes.set(pid, { audio, analyser, data, panner, gainNode });
   startLevels();
 }
+// بيتنادى من اللعبة كل ربع ثانية: pan من -١ (شمال) لـ ١ (يمين)، gain من ٠ لـ ١
+export function setSpatial(pid, pan, gain) {
+  const r = remotes.get(pid);
+  if (!r || !r.panner) return false;
+  try {
+    const t = (audioCtx && audioCtx.currentTime) || 0;
+    r.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan || 0)), t, 0.08);
+    if (r.gainNode) r.gainNode.gain.setTargetAtTime(Math.max(0, Math.min(1, gain == null ? 1 : gain)), t, 0.12);
+    return true;
+  } catch (e) { return false; }
+}
+export function spatialInfo() {
+  const out = [];
+  remotes.forEach((r, pid) => out.push({ pid, spatial: !!r.panner, muted: !!r.audio.muted }));
+  return out;
+}
+
 function nameOf(pid) {
   const p = roster.find(x => x.id === pid);
   return p ? p.name : 'لاعب';

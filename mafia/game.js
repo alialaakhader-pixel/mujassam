@@ -4,7 +4,8 @@ import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
 import { THEME, logoMarkup } from './theme.js';
 import { createHandAnimator } from './lib/hand-anim.js';
-import { openOnlineEntry, closeOnlineEntry, setRoomSize } from './lib/online.js';
+import { openOnlineEntry, closeOnlineEntry, setRoomSize, setSpatial } from './lib/online.js';
+window.NET = { setSpatial };   // الجسر اللي spatialTick بينادي عليه
 import { createMafiaAudio } from './lib/mafia-audio.js';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
@@ -2542,11 +2543,62 @@ function resolveNight() {
   // (الانتقال لليوم اتحجز فوق خلاص)
 }
 
+
+/* ============================== HAPTICS + SPATIAL VOICE ============================== */
+// اهتزاز: خفيف للتصويت، متوسط للاتهام، تقيل للخروج من اللعبة
+function haptic(kind) {
+  try {
+    if (!navigator.vibrate) return;
+    const P = { tap: [12], vote: [18, 40, 18], accuse: [26, 50, 26], out: [40, 70, 40, 70, 90], win: [30, 60, 30, 60, 120] };
+    navigator.vibrate(P[kind] || P.tap);
+  } catch (e) {}
+}
+// مكان اللاعب بالنسبة للكاميرا: -١ شمال، ٠ قصادك، ١ يمين — للصوت المكاني
+function seatPan(pid) {
+  try {
+    const o = charObjs.find(c => c && c.pid === pid);
+    if (!o || !o.model) return 0;
+    const w = new THREE.Vector3(); o.model.getWorldPosition(w);
+    const local = w.clone().sub(camera.position);
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);   // يمين الكاميرا
+    const len = local.length() || 1;
+    return Math.max(-1, Math.min(1, (local.dot(right) / len) * 1.8));   // يمين = +١
+  } catch (e) { return 0; }
+}
+// الصوت بيقرب ويبعد حسب المسافة الحقيقية من الكاميرا، منسوبة لأقرب وأبعد لاعب في المشهد
+function seatDist(pid) {
+  try {
+    const o = charObjs.find(c => c && c.pid === pid);
+    if (!o || !o.model) return null;
+    const w = new THREE.Vector3(); o.model.getWorldPosition(w);
+    return w.distanceTo(camera.position);
+  } catch (e) { return null; }
+}
+function seatGain(pid, dmin, dmax) {
+  const d = seatDist(pid);
+  if (d == null) return 1;
+  if (dmin == null || dmax == null || dmax - dmin < 0.01) return 0.8;
+  const k = 1 - (d - dmin) / (dmax - dmin);      // ١ = أقرب واحد
+  return 0.45 + 0.55 * Math.max(0, Math.min(1, k));
+}
+function spatialTick() {
+  try {
+    if (!window.NET || !window.NET.setSpatial) return;
+    const ds = charObjs.filter(o => o && o.model && o.pid != null).map(o => seatDist(o.pid)).filter(v => v != null);
+    const dmin = ds.length ? Math.min(...ds) : null, dmax = ds.length ? Math.max(...ds) : null;
+    charObjs.forEach(o => {
+      if (!o || o.pid == null) return;
+      window.NET.setSpatial(o.pid, seatPan(o.pid), seatGain(o.pid, dmin, dmax));
+    });
+  } catch (e) {}
+}
+
 function killPlayer(id, cb) {
   try { setTimeout(saveGame, 50); } catch (e) {}
   try { SFX.eliminate(); } catch (e) {}
   const p = byId(id);
   if (!p || !p.alive) return cb && cb();
+  try { haptic(p.isHuman ? 'out' : 'tap'); } catch (e) {}
   p.alive = false;
   try { aiApplyReveal(p.id, !!(ROLES[p.role] && ROLES[p.role].team === 'mafia')); } catch (e) {}
   try { refreshVisuals(); aliveChip(); } catch (e) { try { console.error('killPlayer visuals', e && e.message); } catch (_) {} }
@@ -3051,7 +3103,7 @@ function accusePick() {
   askTarget('اتهام', 'اختار مين تشك فيه قدام المجلس.', p => p.id !== S.myId && p.alive, (t) => {
     if (t) {
       say(me(), `أنا شاكك في <b>${t.name}</b>. عايز أسمع دفاعه.`);
-      bumpSuspicion(me(), t.id, 0.25); aiNote(me().id, t.id, 'acc');
+      bumpSuspicion(me(), t.id, 0.25); aiNote(me().id, t.id, 'acc'); try { haptic('accuse'); } catch (e) {}
       justifyPhase(t, () => replyPhase(t, () => voting()));
       return;
     }
@@ -3145,7 +3197,7 @@ function voting(onlyIds) {
   });
   if (me().alive && ROLES[me().role].team !== 'judge' && !(muteBlocksVote && S.mutedToday === S.myId)) {
     askTarget('تصويتك', 'اختار مين تخرجه من المجلس.', p => p.id !== S.myId && p.alive && (!allowed || allowed.has(p.id)), (t) => {
-      if (t) { tally[t.id] = (tally[t.id] || 0) + 1; log(`<b>${me().name}</b> صوّت لـ<b>${t.name}</b>.`); }
+      if (t) { tally[t.id] = (tally[t.id] || 0) + 1; try { haptic('vote'); } catch (e) {} log(`<b>${me().name}</b> صوّت لـ<b>${t.name}</b>.`); }
       finishVote(tally);
     }, { skipLabel: 'ممتنع' });
     return;
@@ -4835,6 +4887,10 @@ window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filt
   mafia: mafiaAlive().length, over: !!S.over, steps: window.__steps, wd: window.__wdErr || null, step: window.__stepErr || null,
   turn: (document.getElementById('turn') || {}).className || '', hint: (document.getElementById('hint') || {}).textContent || '' });
 window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
+window.__screenX = (pid) => { const o = charObjs.find(c => c && c.pid === pid); if (!o || !o.model) return null; const w = new THREE.Vector3(); o.model.getWorldPosition(w); w.project(camera); return Math.round((w.x * 0.5 + 0.5) * innerWidth); };
+window.__pan = (pid) => ({ pan: +seatPan(pid).toFixed(2), gain: +seatGain(pid, null, null).toFixed(2) });
+window.__panAll = () => { const ds = charObjs.filter(o => o && o.model).map(o => seatDist(o.pid)).filter(v => v != null); const mn = Math.min(...ds), mx = Math.max(...ds); return charObjs.filter(o => o && o.model).map(o => ({ pid: o.pid, pan: +seatPan(o.pid).toFixed(2), gain: +seatGain(o.pid, mn, mx).toFixed(2) })); };
+window.__hapticTest = (k) => { const calls = []; const old = navigator.vibrate; navigator.vibrate = (p) => { calls.push(p); return true; }; try { haptic(k || 'out'); } finally { navigator.vibrate = old; } return calls; };
 window.__tut = () => ({ open: document.getElementById('tutScreen').classList.contains('on'), i: TUT_I, done: tutDone(), steps: TUT_STEPS.map(s => s.t) });
 window.__tutOpen = (i) => { tutOpen(i || 0); return window.__tut(); };
 window.__tutReset = () => { try { localStorage.removeItem(TUT_KEY); } catch (e) {} return 'ok'; };
@@ -4996,6 +5052,7 @@ function animate() {
     if (EYE.on) eyeUpdate(); else if (!window.__freezeCam) controls.update();
   }
   const t = performance.now() * 0.001;
+  if (!window.__spAt || t * 1000 - window.__spAt > 250) { window.__spAt = t * 1000; try { spatialTick(); } catch (e) {} }
   if (JUDGE.mixer) { try { JUDGE.mixer.update(1 / 60); } catch (e) {} }
   else if (JUDGE.obj) {
     JUDGE.obj.rotation.y = Math.sin(t * 0.28) * 0.05;
