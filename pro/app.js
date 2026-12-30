@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=189";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=189";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=189";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=189";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=189";
+import { buildMesh, depthMask } from "./mesh-core.js?v=192";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=192";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=192";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=192";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=192";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=189", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=192", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1317,6 +1317,120 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
 // its own edge columns on the sides and its own edge rows on the lid and base.
 // The atlas is filled edge to edge with the photo's own colours, so no face
 // can sample transparent pixels and look cut open.
+// v190: a carton is a mathematical box, not an extracted silhouette.
+// The photo is only a texture: trim the plain background off it (corner colour),
+// take the front face's aspect from that trim, and give the box a real depth.
+// No depth model, no mask, no extrude - the box is right on the first try.
+function regularBoxPhoto(canvas, ratio, hRatio) {
+  const cw = canvas.width; const chh = canvas.height;
+  const mc = document.createElement("canvas");
+  mc.width = cw; mc.height = chh;
+  const mg = mc.getContext("2d", { willReadFrequently: true });
+  mg.drawImage(canvas, 0, 0);
+  let px = null;
+  try { px = mg.getImageData(0, 0, cw, chh).data; } catch (e) { px = null; }
+  let x0 = 0; let y0 = 0; let x1 = cw - 1; let y1 = chh - 1;
+  let trimmed = false;
+  if (px) {
+    const col = (x, y) => { const i = (y * cw + x) * 4; return [px[i], px[i + 1], px[i + 2]]; };
+    const cs = [col(0, 0), col(cw - 1, 0), col(0, chh - 1), col(cw - 1, chh - 1)];
+    const bg = [0, 1, 2].map((k) => { const v = cs.map((c) => c[k]).sort((a, b) => a - b); return (v[1] + v[2]) / 2; });
+    const near = (c) => Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]) < 72;
+    let nx0 = cw; let ny0 = chh; let nx1 = -1; let ny1 = -1;
+    for (let y = 0; y < chh; y += 2) {
+      for (let x = 0; x < cw; x += 2) {
+        const i = (y * cw + x) * 4;
+        if (px[i + 3] < 40) continue;
+        if (near([px[i], px[i + 1], px[i + 2]])) continue;
+        if (x < nx0) nx0 = x; if (x > nx1) nx1 = x;
+        if (y < ny0) ny0 = y; if (y > ny1) ny1 = y;
+      }
+    }
+    // only trust the trim when it leaves a real rectangle and is not the whole frame
+    if (nx1 > nx0 + 16 && ny1 > ny0 + 16 && (nx1 - nx0) < cw - 4) {
+      x0 = nx0; y0 = ny0; x1 = nx1; y1 = ny1; trimmed = true;
+    }
+  }
+  const bw = Math.max(8, x1 - x0 + 1); const bh = Math.max(8, y1 - y0 + 1);
+  const cc = document.createElement("canvas");
+  cc.width = bw; cc.height = bh;
+  const cg = cc.getContext("2d", { willReadFrequently: true });
+  cg.drawImage(mc, x0, y0, bw, bh, 0, 0, bw, bh);
+  const AT = 1024;
+  const at = document.createElement("canvas");
+  at.width = AT; at.height = AT;
+  const ag = at.getContext("2d");
+  let rs = 0; let gs = 0; let bs = 0; let n = 0;
+  try {
+    const d0 = cg.getImageData(0, 0, bw, bh).data;
+    for (let i = 0; i < d0.length; i += 16) {
+      if (d0[i + 3] < 200) continue;
+      rs += d0[i]; gs += d0[i + 1]; bs += d0[i + 2]; n += 1;
+    }
+  } catch (e) { n = 0; }
+  if (!n) { rs = 200; gs = 200; bs = 200; n = 1; }
+  const body = `rgb(${Math.round(rs / n)},${Math.round(gs / n)},${Math.round(bs / n)})`;
+  ag.fillStyle = body;
+  ag.fillRect(0, 0, AT, AT);
+  const PW = 700;
+  const PHt = Math.max(48, Math.min(960, Math.round(PW * (bh / bw))));
+  ag.drawImage(cc, 0, 0, PW, PHt);                                       // front: the carton's own rectangle
+  const colW = 30;
+  // v192: sides and lid are the carton's own body colour, not the photo's
+  // outer 3px (that is background, and it made the box look like painted glass)
+  const rowY = PHt + 6;
+  const rowH = 30;
+  ag.fillStyle = `rgb(${Math.min(255, Math.round(rs / n) + 14)},${Math.min(255, Math.round(gs / n) + 14)},${Math.min(255, Math.round(bs / n) + 14)})`;
+  ag.fillRect(0, rowY, PW, rowH);                                        // lid: a touch lighter
+  ag.fillStyle = `rgb(${Math.round(rs / n)},${Math.round(gs / n)},${Math.round(bs / n)})`;
+  ag.fillRect(PW, 0, colW * 2, PHt);                                     // sides: body colour
+  ag.fillRect(0, rowY + rowH + 4, PW, rowH);                             // base
+  ag.globalAlpha = 0.26; ag.fillStyle = "#0a0d14"; ag.fillRect(PW, 0, colW * 2, PHt);
+  ag.globalAlpha = 0.14; ag.fillRect(0, rowY + rowH + 4, PW, rowH);
+  ag.globalAlpha = 0.05; ag.fillRect(0, rowY, PW, rowH);
+  ag.globalAlpha = 1;
+  const rect = (X, Y, Wp, Hp) => ({ X, Y, Wp, Hp });
+  const photoR = rect(0, 0, PW, PHt);
+  const leftR = rect(PW, 0, colW, PHt);
+  const rightR = rect(PW + colW, 0, colW, PHt);
+  const topR = rect(0, rowY, PW, rowH);
+  const botR = rect(0, rowY + rowH + 4, PW, rowH);
+  const W = 1;
+  // real carton proportions, not the photo's: 1.2 x 0.62 x 0.46 for a box.
+  // The photo is a texture; letting it set the height is what made a slab.
+  const H = Math.max(0.2, Math.min(1.8, hRatio || 0.52));
+  const D = Math.max(0.08, ratio || 0.45);
+  const pos = []; const nor = []; const uv = []; const idx = [];
+  const uvOf = (r, s, t) => [(r.X + s * r.Wp) / AT, 1 - (r.Y + (1 - t) * r.Hp) / AT];
+  const face = (nn, c, t1, t2, a, b, r) => {
+    const base = pos.length / 3;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const s = (sx + 1) / 2; const t = (sy + 1) / 2;
+      pos.push(c[0] + t1[0] * a * sx + t2[0] * b * sy,
+               c[1] + t1[1] * a * sx + t2[1] * b * sy,
+               c[2] + t1[2] * a * sx + t2[2] * b * sy);
+      nor.push(nn[0], nn[1], nn[2]);
+      const u = uvOf(r, s, t);
+      uv.push(u[0], u[1]);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  face([0, 0, 1], [0, 0, D / 2], [1, 0, 0], [0, 1, 0], W / 2, H / 2, photoR);
+  face([0, 0, -1], [0, 0, -D / 2], [-1, 0, 0], [0, 1, 0], W / 2, H / 2, photoR);
+  face([1, 0, 0], [W / 2, 0, 0], [0, 0, -1], [0, 1, 0], D / 2, H / 2, rightR);
+  face([-1, 0, 0], [-W / 2, 0, 0], [0, 0, 1], [0, 1, 0], D / 2, H / 2, leftR);
+  face([0, 1, 0], [0, H / 2, 0], [1, 0, 0], [0, 0, -1], W / 2, D / 2, topR);
+  face([0, -1, 0], [0, -H / 2, 0], [1, 0, 0], [0, 0, 1], W / 2, D / 2, botR);
+  return {
+    mesh: {
+      positions: new Float32Array(pos), normals: new Float32Array(nor),
+      uvs: new Float32Array(uv), indices: new Uint32Array(idx), closed: true, template: "box",
+    },
+    texCanvas: at,
+    dims: { W, H, D, bw, bh, trimmed },
+  };
+}
+
 function boxTemplate2(px0, py0, bw, bh, canvas, ratio) {
   const cc = document.createElement("canvas");
   cc.width = bw; cc.height = bh;
@@ -2448,21 +2562,15 @@ async function run(file, backFile) {
       // six flat faces, but the side faces need an opaque edge atlas and the
       // current one leaves the box looking cut open. The extrude path renders
       // (with a rough bottom edge) until that is solved.
-      if (!mesh && picked === "box") {
-        // v180: a carton is six flat faces with its own opaque edge atlas
+      if (!mesh && (picked === "box" || picked === "book")) {
+        // v190: a carton/book is a mathematical box; the photo is only its texture.
+        // The old path measured the cut mask, and a portrait mask turned a
+        // landscape carton into a tall slab. Geometry no longer depends on the cut.
         try {
-          let bx0 = W; let bx1 = -1; let by0 = H; let by1 = -1;
-          for (let y = 0; y < H; y += 1) {
-            for (let x = 0; x < W; x += 1) {
-              if (!mask[y * W + x]) continue;
-              if (x < bx0) bx0 = x; if (x > bx1) bx1 = x;
-              if (y < by0) by0 = y; if (y > by1) by1 = y;
-            }
-          }
-          const btm = (bx1 > bx0 && by1 > by0) ? boxTemplate2(bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1, img.canvas, TYPE_DEPTH.box) : null;
-          if (btm && btm.mesh.indices.length > 30) {
-            mesh = btm.mesh; texCanvas = btm.texCanvas;
-            window.__m360 = { build: "180", photos: 1, method: "template-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, tris: mesh.indices.length / 3 };
+          const rb = regularBoxPhoto(img.canvas, picked === "book" ? TYPE_DEPTH.book : TYPE_DEPTH.box, picked === "book" ? 1.45 : 0.52);
+          if (rb && rb.mesh.indices.length === 36) {
+            mesh = rb.mesh; texCanvas = rb.texCanvas;
+            window.__m360 = { build: "192", photos: 1, method: "regular-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, dims: rb.dims, tris: mesh.indices.length / 3 };
           }
         } catch (e) { mesh = null; }
       }
