@@ -467,11 +467,11 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       { y: -0.16, rx: w * 0.46, rz: D * 1.06 },                        // waist
       { y: 0.02, rx: w * 0.52, rz: D * 1.10 },
       { y: 0.18, rx: w * 0.56, rz: D * 1.12 },                         // shoulders
-      { y: 0.30, rx: w * 0.46, rz: D * 1.02 },
-      { y: 0.38, rx: w * 0.34, rz: D * 0.84 },                         // neck
-      { y: 0.43, rx: w * 0.30, rz: D * 0.74 },
-      { y: 0.44, rx: w * 0.22, rz: D * 0.56 },
-      { y: yTop, rx: w * 0.05, rz: D * 0.12 },                         // crown, closed to a point
+      { y: 0.27, rx: w * 0.38, rz: D * 0.80 },                         // neck
+      { y: 0.32, rx: w * 0.34, rz: D * 0.72 },                         // neck top
+      { y: 0.38, rx: w * 0.42, rz: D * 0.86 },                         // head
+      { y: 0.44, rx: w * 0.34, rz: D * 0.70 },                         // crown
+      { y: yTop, rx: w * 0.14, rz: D * 0.28 }                          // small top cap, not a point
       // so the loft's top cap is a 2 cm disc instead of a lid that shows through
     ], 30);
     // (no separate lid lip: a two-ring b.loft caps both ends and rendered as a
