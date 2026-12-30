@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1316';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1316';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1316';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1316';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1316';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1316';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1316';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1316';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1330';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1330';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1330';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1330';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1330';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1330';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1330';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1330';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -2584,6 +2584,9 @@ function checkWin() {
 
 function endGame(team) {
   S.winner = team;
+  // شاشة النتيجة: مفيش حكم ولا شريط حكم
+  try { const hud = document.getElementById('judgeHud'); if (hud) hud.style.display = 'none'; } catch (e) {}
+  try { const jb = document.getElementById('judgeBanner'); if (jb) { jb.style.display = 'none'; jb.style.opacity = '0'; } } catch (e) {}
   try { SFX.reveal(); } catch (e) {}
   judgeSay(team === 'mafia' ? 'المافيا كسبت. اللعبة خلصت.' : 'الصالحون كسبوا. اللعبة خلصت.');
   S.over = true;
@@ -2941,6 +2944,7 @@ function judgeHud() {
 }
 function judgeHudSay(text) {
   try {
+    if (S && S.over) return;                 // بعد النتيجة مفيش شريط حكم
     const el = judgeHud();
     const nm = document.getElementById('judgeHudName');
     const ln = document.getElementById('judgeHudLine');
