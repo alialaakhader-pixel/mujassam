@@ -1453,6 +1453,28 @@ function introPhase() {
 }
 
 /* متدخلش الطاولة غير لما كل المجسمات الحقيقية تكون جاهزة */
+/* نحمّل مجسمات الكاست في الخلفية أثناء السبلاش/الإعدادات — عشان البوابة تبقى قصيرة */
+let preloadStarted = false;
+function preloadRoster() {
+  if (preloadStarted) return;
+  preloadStarted = true;
+  const slugs = (typeof ROSTER !== 'undefined' ? ROSTER : []).map(r => r.slug).filter(Boolean);
+  let i = 0;
+  const one = () => {
+    if (i >= slugs.length) return;
+    const path = './assets/chars-opt/' + slugs[i++] + '.glb';
+    if (loaded[path] || charLoading.has(path)) { one(); return; }
+    charLoading.add(path);
+    loader.load(path, (g) => {
+      loaded[path] = g.scene; charLoading.delete(path);
+      try { swapSeatModel(path); } catch (e) {}
+      setTimeout(one, 40);
+    }, undefined, () => { charLoading.delete(path); setTimeout(one, 40); });
+  };
+  one(); one(); one();   // ٣ تحميلات بالتوازي
+}
+setTimeout(() => { try { preloadRoster(); } catch (e) {} }, 800);
+
 function waitForCast(done) {
   const t0 = performance.now();
   let box = document.getElementById('castWait');
