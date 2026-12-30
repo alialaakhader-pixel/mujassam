@@ -511,11 +511,10 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       // the back. A plain 360 wrap leaves the photo's dark edge as a black stripe
       // down the side of the case at some camera angles.
       const t = Math.atan2(P[v3], P[v3 + 2]);
-      const a = Math.abs(t);
-      const m = a <= Math.PI * 0.5
-        ? 0.5 + 0.5 * (a / (Math.PI * 0.5))
-        : 0.5 + 0.5 * (1 - (a - Math.PI * 0.5) / (Math.PI * 0.5));
-      const u = t >= 0 ? m : 1 - m;
+      const a = Math.abs(t), H = Math.PI * 0.5;
+      const u = a <= H
+        ? 0.5 + 0.5 * (t / H)                                  // front: photo left to right
+        : 0.5 + 0.5 * ((Math.PI - a) / H) * Math.sign(t);       // back: mirrored, meets at 0.5
       const v = clamp(P[v3 + 1] + 0.5, 0, 1);
       if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
       else { U[i] = u; U[i + 1] = v; }
