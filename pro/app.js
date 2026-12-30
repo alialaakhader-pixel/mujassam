@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=192";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=192";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=192";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=192";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=192";
+import { buildMesh, depthMask } from "./mesh-core.js?v=189";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=189";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=189";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=189";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=189";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=192", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=189", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -341,7 +341,9 @@ function writeGlb(mesh, pngBytes) {
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0, name: "Lite3D" }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0 }] }],
-    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0.0, roughnessFactor: 0.85 }, doubleSided: true }],
+    materials: [mesh && mesh.glass
+      ? { pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0.0, roughnessFactor: 0.18 }, doubleSided: true, alphaMode: "BLEND" }
+      : { pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0.0, roughnessFactor: 0.85 }, doubleSided: true }],
     textures: [{ sampler: 0, source: 0 }],
     images: [{ bufferView: 4, mimeType: "image/png" }],
     samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
@@ -1221,19 +1223,23 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
   for (let i = 0; i < 3; i += 1) {
     wallBase[i] = Math.max(0, Math.min(255, Math.round(wallBase[i] * nrm)));
   }
+  // v193: the wall reads as glass, not as a bucket. The wall column is cut
+  // out of the opaque base and repainted semi-transparent, with a darker
+  // base and much brighter specular columns so the reflection carries it.
+  ag.clearRect(WX, 0, WW, AT);
   for (let i = 0; i < WW; i += 1) {
     const u = i / (WW - 1);
     // two specular columns, mirrored at the seam so the wall never shows a line
-    const hi = 0.80 * Math.exp(-Math.pow((u - 0.25) / 0.09, 2))
-      + 0.42 * Math.exp(-Math.pow((u - 0.75) / 0.14, 2));
-    const k = 0.58 + hi;
-    ag.fillStyle = `rgb(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k))},${Math.min(255, Math.round(wallBase[2] * k))})`;
+    const hi = 1.30 * Math.exp(-Math.pow((u - 0.25) / 0.075, 2))
+      + 0.62 * Math.exp(-Math.pow((u - 0.75) / 0.12, 2));
+    const k = 0.34 + hi;
+    ag.fillStyle = `rgba(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k))},${Math.min(255, Math.round(wallBase[2] * k))},0.62)`;
     ag.fillRect(WX + i, 0, 1, AT);
   }
   const grad = ag.createLinearGradient(0, 0, 0, AT);
-  grad.addColorStop(0, "rgba(255,255,255,0.12)");
+  grad.addColorStop(0, "rgba(255,255,255,0.22)");
   grad.addColorStop(0.5, "rgba(0,0,0,0)");
-  grad.addColorStop(1, "rgba(0,0,0,0.24)");
+  grad.addColorStop(1, "rgba(0,0,0,0.34)");
   ag.fillStyle = grad;
   ag.fillRect(WX, 0, WW, AT);
   const S = 96;
@@ -1303,7 +1309,7 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
   }
   if (!indices.length) return null;
   return {
-    mesh: { positions, uvs: new Float32Array(uv), indices, normals, closed: true, template: "cup" },
+    mesh: { positions, uvs: new Float32Array(uv), indices, normals, closed: true, template: "cup", glass: true },
     texCanvas: at,
     plan: true,
     hollow: { openingRadius: +(rTop * 0.92).toFixed(3), outerTopRadius: rTop, wall: 0.04, innerFloorY: 0.02 },
@@ -2524,15 +2530,26 @@ async function run(file, backFile) {
                 const pg2 = pc2.getContext("2d", { willReadFrequently: true });
                 pg2.drawImage(img.canvas, 0, 0, W, H);
                 const dd = pg2.getImageData(0, 0, W, H).data;
-                let cr = 0; let cg = 0; let cb = 0; let cn = 0;
-                for (let y = Math.round(H * 0.45); y < Math.round(H * 0.7); y += 1) {
-                  for (let x = Math.round(W * 0.25); x < Math.round(W * 0.75); x += 1) {
+                // v193: take the wood from the warmest pixels inside the mask
+                // (largest R-B), never a fixed band: that band fell on the wall
+                // behind the chair and the wood came out grey-blue.
+                const cand = [];
+                for (let y = 0; y < H; y += 2) {
+                  for (let x = 0; x < W; x += 2) {
                     if (!mask[y * W + x]) continue;
                     const o = (y * W + x) * 4;
-                    cr += dd[o]; cg += dd[o + 1]; cb += dd[o + 2]; cn += 1;
+                    const r0 = dd[o]; const g0 = dd[o + 1]; const b0 = dd[o + 2];
+                    if (r0 + g0 + b0 < 60) continue;          // drop near-black shadow
+                    cand.push([r0, g0, b0, r0 - b0]);
                   }
                 }
-                if (!cn) { cr = 150; cg = 110; cb = 70; cn = 1; }
+                cand.sort((u, v) => v[3] - u[3]);
+                const keep = cand.slice(0, Math.max(24, Math.round(cand.length * 0.22)));
+                let cr = 0; let cg = 0; let cb = 0; let cn = keep.length;
+                for (const c of keep) { cr += c[0]; cg += c[1]; cb += c[2]; }
+                if (!cn) { cr = 168; cg = 112; cb = 62; cn = 1; }
+                // a wood that came out too grey still reads as wood: warm it up
+                if (cr - cb < 34) { const k = (34 - (cr - cb)) / cn; cr += k * cn * 0.8; cb -= k * cn * 0.2; }
                 const wc = [cr / cn, cg / cn, cb / cn];
                 const wood = document.createElement("canvas");
                 wood.width = 32; wood.height = 256;
