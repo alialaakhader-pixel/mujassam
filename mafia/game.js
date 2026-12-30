@@ -1323,6 +1323,7 @@ function makeWoodTexture() {
   tableGroup.add(pedestal);
   const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.08, 64), feltMat);
   tableTop.position.y = topY - 0.04;
+  tableTop.name = '__tableTop';
   tableTop.castShadow = true; tableTop.receiveShadow = true;
   tableGroup.add(tableTop);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(R - 0.01, 0.035, 12, 72), goldMat);
@@ -3388,6 +3389,28 @@ function setNightMood(night) {
 
 /* لافتة اللاعب تختفي لو في حد/حاجة قبله على خط النظر */
 const LBL_RAY = new THREE.Raycaster();
+// مستطيل الطاولة على الشاشة (من حرف الطاولة نفسه) — عشان نخفي أي اسم بيقع على السطح
+let __tbCache = { at: 0, box: null };
+function __tableScreenBox() {
+  const now = performance.now();
+  if (__tbCache.box && now - __tbCache.at < 200) return __tbCache.box;
+  const tm = tableGroup.getObjectByName('__tableTop');
+  if (!tm) return null;
+  const R = (tm.geometry && tm.geometry.parameters && tm.geometry.parameters.radiusTop) || 1;
+  const c = new THREE.Vector3(); tm.getWorldPosition(c);
+  const p = new THREE.Vector3();
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, ok = 0;
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    p.set(c.x + Math.cos(a) * R, c.y + 0.02, c.z + Math.sin(a) * R).project(camera);
+    if (p.z > 1) continue;
+    const sx = (p.x * 0.5 + 0.5) * innerWidth, sy = (0.5 - p.y * 0.5) * innerHeight;
+    x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); ok++;
+  }
+  if (!ok) return null;
+  __tbCache = { at: now, box: { x0: x0 + 6, x1: x1 - 6, y0: y0 + 4, y1: y1 - 4 } };
+  return __tbCache.box;
+}
 function labelOcclusionPass() {
   try {
     const cp = camera.position;
@@ -3423,12 +3446,23 @@ function labelOcclusionPass() {
     charObjs.forEach(o => {
       if (!o || !o.label) return;
       o.label.visible = (S.phase === 'day') && !!(S.players[o.pid] && S.players[o.pid].alive);   // فوق صاحبها، وفي النهار بس
-      o.label.position.set(o.model.position.x, o.model.position.y + 1.25, o.model.position.z);   // فوق الراس بمسافة كفاية
-      // الصف القريب: لافتته بتقع فوق الترابيزة فبنخفيها (مسموح في الدليل)
+      // فوق الراس بالحرف: بنقيس أعلى نقطة في موديل اللاعب نفسه (مش أوفست من مركز الطاولة)
+      const __now = performance.now();
+      if (o.topY == null || !o.__topAt || __now - o.__topAt > 600) {
+        try {
+          const bb = new THREE.Box3().setFromObject(o.model);
+          if (isFinite(bb.max.y)) { o.topY = bb.max.y; o.__topAt = __now; }
+        } catch (e) {}
+      }
+      const __hy = (o.topY != null) ? o.topY : (o.model.position.y + 1.55);
+      o.label.position.set(o.model.position.x, __hy + 0.30, o.model.position.z);
       const __v = o.label.position.clone().project(camera);
       const __sy = (0.5 - __v.y * 0.5) * innerHeight;
-      const __near = o.model.position.length() < camera.position.length() - 0.6;
-      o.label.visible = o.label.visible && !__near && __sy > 90 && __v.x > -1 && __v.x < 1;
+      // أي لافتة بتقع على سطح الطاولة على الشاشة بنخفيها — الاسم يبقى فوق الراس بس، مش جوه الطاولة
+      const __tb = __tableScreenBox();
+      const __sx2 = (__v.x * 0.5 + 0.5) * innerWidth;
+      const __onTable = __tb && __sx2 > __tb.x0 && __sx2 < __tb.x1 && __sy > __tb.y0 && __sy < __tb.y1;
+      o.label.visible = o.label.visible && !__onTable && __sy > 70 && __v.x > -1 && __v.x < 1;
       const __k = __sy < 170 ? 0.6 : 1;
       o.label.scale.set(0.98 * __k, 0.245 * __k, 1);
     });
@@ -4497,6 +4531,9 @@ window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filt
   mafia: mafiaAlive().length, over: !!S.over, steps: window.__steps, wd: window.__wdErr || null, step: window.__stepErr || null,
   turn: (document.getElementById('turn') || {}).className || '', hint: (document.getElementById('hint') || {}).textContent || '' });
 window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
+window.__tbox = () => { try { return __tableScreenBox(); } catch (e) { return 'ERR:' + e.message; } };
+window.__tname = () => { try { const t = tableGroup.getObjectByName('__tableTop'); return t ? {r: t.geometry.parameters.radiusTop, y: t.position.y, inGroup: !!t.parent} : 'missing'; } catch (e) { return 'ERR:' + e.message; } };
+window.__lblPos = () => charObjs.map((c,i)=>{ if(!c.label) return null; const v=c.label.position.clone().project(camera); return {i, pid:c.pid, vis:c.label.visible, x:Math.round((v.x*0.5+0.5)*innerWidth), y:Math.round((0.5-v.y*0.5)*innerHeight)}; }).filter(Boolean);
 window.__aimCam = (o) => { FP.camCfg = Object.assign(FP.camCfg || {}, o || {}); return FP.camCfg; };
 window.__fpSet = (o) => { FP.frame = Object.assign(FP.frame || {}, o || {}); return FP.frame; };
 window.__dbg = () => ({
@@ -4617,6 +4654,17 @@ function animate() {
             _rv.set(1, 0, 0).applyQuaternion(camera.quaternion);
             o.label.position.x -= _rv.x * dx;
             o.label.position.z -= _rv.z * dx;
+          }
+        }
+        // اسم مش فوق راس ظاهر = مانكتبهوش: أي لافتة بتقع على سطح الطاولة على الشاشة بتختفي
+        if (o.label.visible) {
+          const tb = __tableScreenBox();
+          if (tb) {
+            _pv.copy(o.label.position).project(camera);
+            const sx = (_pv.x * 0.5 + 0.5) * innerWidth, sy = (0.5 - _pv.y * 0.5) * innerHeight;
+            if (sx > tb.x0 && sx < tb.x1 && sy > tb.y0 && sy < tb.y1) o.label.visible = false;
+            // لافتة ملزوقة في الحرف ومتقصوصة = مش مقروءة، بنخفيها
+            if (sx < 62 || sx > innerWidth - 62) o.label.visible = false;
           }
         }
       });
