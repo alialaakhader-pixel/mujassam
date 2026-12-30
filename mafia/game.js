@@ -3531,6 +3531,64 @@ function wireAgreement() {
   if ($('btnAgreeReset')) $('btnAgreeReset').onclick = () => { Object.assign(SETTINGS, AGREEMENT_DEFAULTS); saveAgreement(); renderAgreement(); };
 }
 
+
+/* ============================== TUTORIAL (٦ خطوات) ============================== */
+const TUT_KEY = 'el6_tut_done';
+const TUT_STEPS = [
+  { t: 'المجلس', art: 'table',
+    x: 'ده المجلس: طاولة واحدة وكراسي بعدد اللاعبين. كل واحد بياخد شخصية وورقة سرية — محدش يشوف دور التاني. اقعد على كرسي فاضي وابدأ.' },
+  { t: 'الليل', art: 'moon',
+    x: 'بالليل الكل بيغمض عينيه. المافيا بس اللي بتصحى وتختار ضحية. الطبيب بيحمي واحد، والمحقق بيسأل عن واحد، والقناص بيسدد. اللي بيتضرب بيخرج الصبح.' },
+  { t: 'النهار', art: 'sun',
+    x: 'الصبح الكل بيفتح عينيه. الحكم بيعلن مين خرج، والمجلس بيبدأ يتكلم. دورك: اسمع كلام الناس — مين بيدافع عن مين، ومين بيسكت.' },
+  { t: 'الاتهام والدفاع', art: 'speech',
+    x: 'لما يحين دورك تقدر تتهم حد قدام الكل. المتهم بيسمع ويرد. من اللحظة دي الشك في المجلس بيتحرك — والمافيا بتحاول توجّه الاتهام على الصالحين.' },
+  { t: 'التصويت', art: 'vote',
+    x: 'بعد الكلام، الكل بيصوّت. اللي بياخد أكبر عدد أصوات بيخرج من اللعبة. لو الأصوات تعادلت، العمدة بيكسر التعادل وإلا محدش بيخرج.' },
+  { t: 'الفوز', art: 'trophy',
+    x: 'الصالحين بيكسبوا لما كل المافيا تخرج. المافيا بتكسب لما عددها يساوي الباقي. كل جولة بتتسجل في سجلّك، والإنجازات بتتفتح لوحدها.' },
+];
+const TUT_ART = {
+  table: '<svg viewBox="0 0 120 90" width="150" height="112"><ellipse cx="60" cy="60" rx="46" ry="18" fill="#3a1414" stroke="#c8a24a" stroke-width="2"/><ellipse cx="60" cy="55" rx="46" ry="17" fill="#5a1f1f" stroke="#c8a24a" stroke-width="2"/><circle cx="22" cy="34" r="8" fill="#2b2320" stroke="#c8a24a"/><circle cx="60" cy="24" r="8" fill="#2b2320" stroke="#c8a24a"/><circle cx="98" cy="34" r="8" fill="#2b2320" stroke="#c8a24a"/><circle cx="22" cy="76" r="8" fill="#2b2320" stroke="#c8a24a"/><circle cx="60" cy="82" r="8" fill="#2b2320" stroke="#c8a24a"/><circle cx="98" cy="76" r="8" fill="#2b2320" stroke="#c8a24a"/></svg>',
+  moon: '<svg viewBox="0 0 120 90" width="150" height="112"><path d="M74 16a30 30 0 1 0 0 58 34 34 0 0 1 0-58z" fill="#e8dcc0" opacity=".92"/><circle cx="30" cy="26" r="2.4" fill="#c8a24a"/><circle cx="44" cy="14" r="1.6" fill="#c8a24a"/><circle cx="26" cy="46" r="1.6" fill="#c8a24a"/><circle cx="96" cy="34" r="1.8" fill="#c8a24a"/></svg>',
+  sun: '<svg viewBox="0 0 120 90" width="150" height="112"><circle cx="60" cy="45" r="20" fill="#e9c46a"/><g stroke="#e9c46a" stroke-width="3" stroke-linecap="round"><path d="M60 12v9M60 69v9M27 45h9M84 45h9M37 22l6 6M77 62l6 6M83 22l-6 6M43 62l-6 6"/></g></svg>',
+  speech: '<svg viewBox="0 0 120 90" width="150" height="112"><path d="M16 18h58a8 8 0 0 1 8 8v26a8 8 0 0 1-8 8H44l-14 12V60h-14a8 8 0 0 1-8-8V26a8 8 0 0 1 8-8z" fill="#2b2320" stroke="#c8a24a" stroke-width="2"/><path d="M30 34h34M30 44h22" stroke="#e8dcc0" stroke-width="3" stroke-linecap="round"/><path d="M92 46h14a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6h-4v8l-9-8h-1" fill="#3a1414" stroke="#be4646" stroke-width="2"/></svg>',
+  vote: '<svg viewBox="0 0 120 90" width="150" height="112"><rect x="26" y="22" width="68" height="14" rx="4" fill="#2b2320" stroke="#c8a24a" stroke-width="2"/><rect x="26" y="42" width="68" height="14" rx="4" fill="#2b2320" stroke="#c8a24a" stroke-width="2"/><rect x="26" y="62" width="68" height="14" rx="4" fill="#2b2320" stroke="#c8a24a" stroke-width="2"/><path d="M34 29l4 4 6-7" stroke="#9ec27a" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M34 69l4 4 6-7" stroke="#9ec27a" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+  trophy: '<svg viewBox="0 0 120 90" width="150" height="112"><path d="M42 16h36v16a18 18 0 0 1-36 0z" fill="#e9c46a" stroke="#c8a24a" stroke-width="2"/><path d="M42 22H30v6a12 12 0 0 0 12 12M78 22h12v6a12 12 0 0 1-12 12" fill="none" stroke="#c8a24a" stroke-width="2"/><rect x="54" y="50" width="12" height="14" fill="#c8a24a"/><rect x="40" y="64" width="40" height="8" rx="3" fill="#c8a24a"/></svg>',
+};
+let TUT_I = 0;
+function tutDone() { try { return localStorage.getItem(TUT_KEY) === '1'; } catch (e) { return true; } }
+function tutRender() {
+  const st = TUT_STEPS[TUT_I] || TUT_STEPS[0];
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+  const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setT('tutStepNo', 'الخطوة ' + AR(TUT_I + 1) + ' من ' + AR(TUT_STEPS.length));
+  setT('tutTitle', st.t);
+  setT('tutText', st.x);
+  set('tutArt', TUT_ART[st.art] || '');
+  const dots = document.getElementById('tutDots');
+  if (dots) dots.innerHTML = TUT_STEPS.map((_, i) => `<i style="width:7px;height:7px;border-radius:50%;display:inline-block;background:${i === TUT_I ? '#c8a24a' : 'rgba(200,162,74,.28)'}"></i>`).join('');
+  const nx = document.getElementById('tutNext');
+  if (nx) nx.textContent = TUT_I === TUT_STEPS.length - 1 ? 'يلا نلعب' : 'التالي';
+}
+function tutOpen(i) {
+  TUT_I = Math.max(0, Math.min(TUT_STEPS.length - 1, i || 0));
+  tutRender();
+  try { setActions([]); } catch (e) {}
+  showScreen('tutScreen');
+}
+function tutClose() {
+  try { localStorage.setItem(TUT_KEY, '1'); } catch (e) {}
+  showScreen('tutScreen', false);
+  try { if (!S.started) showScreen('startScreen'); } catch (e) {}
+}
+function wireTutorial() {
+  const nx = document.getElementById('tutNext'), sk = document.getElementById('tutSkip'), bt = document.getElementById('btnTut');
+  if (nx) nx.onclick = () => { if (TUT_I >= TUT_STEPS.length - 1) { tutClose(); } else { TUT_I++; tutRender(); } };
+  if (sk) sk.onclick = () => tutClose();
+  if (bt) bt.onclick = () => tutOpen(0);
+}
+
 function showRules() {
   try { $('modalCard').classList.remove('compact'); } catch (e) {}
   // القوانين بتفتح في أي وقت — المؤقت يتوقف ومايتلغيش
@@ -4238,6 +4296,18 @@ function wireUI() {
     row.appendChild(b);
   }
   drawMafiaRow(); drawAiRow(); deckSummary();
+  // أول مرة: الجولة التدريبية بتفتح لوحدها بعد شاشة البداية
+  try {
+    const sp = $('btnSplash');
+    if (sp && !sp.__tutWired) {
+      sp.__tutWired = true;
+      const prev = sp.onclick;
+      sp.onclick = (ev) => {
+        if (prev) prev.call(sp, ev);
+        if (!tutDone()) setTimeout(() => { try { tutOpen(0); } catch (e) {} }, 420);
+      };
+    }
+  } catch (e) {}
   $('btnStart').onclick = () => {
     try { closeOnlineEntry(); } catch (e) {}
     S.N = SETTINGS.n;
@@ -4343,6 +4413,7 @@ function wireUI() {
   } catch (e) { try { console.error('timesPanel', e && e.message); } catch (_) {} }
 
   try { drawStatsPanel(); } catch (e) { try { console.error('statsPanel', e && e.message); } catch (_) {} }
+  try { wireTutorial(); } catch (e) { try { console.error('tutorial', e && e.message); } catch (_) {} }
 
   // لوحة الصوت: مستويات مستقلة للحكم/المؤثرات/الموسيقى + اختبار
   try {
@@ -4764,6 +4835,9 @@ window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filt
   mafia: mafiaAlive().length, over: !!S.over, steps: window.__steps, wd: window.__wdErr || null, step: window.__stepErr || null,
   turn: (document.getElementById('turn') || {}).className || '', hint: (document.getElementById('hint') || {}).textContent || '' });
 window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
+window.__tut = () => ({ open: document.getElementById('tutScreen').classList.contains('on'), i: TUT_I, done: tutDone(), steps: TUT_STEPS.map(s => s.t) });
+window.__tutOpen = (i) => { tutOpen(i || 0); return window.__tut(); };
+window.__tutReset = () => { try { localStorage.removeItem(TUT_KEY); } catch (e) {} return 'ok'; };
 window.__stats = () => loadStats();
 window.__statsReset = () => { try { localStorage.removeItem('el6_stats'); } catch (e) {} drawStatsPanel(); return 'ok'; };
 window.__statsSim = (team) => { try { S.__statDone = false; recordGame(team || 'good', me() || S.players[0]); return loadStats(); } catch (e) { return 'ERR:' + e.message; } };
