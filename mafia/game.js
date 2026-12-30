@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0517';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0517';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0517';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0517';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0517';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0517';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0517';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0517';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0532';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0532';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0532';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0532';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0532';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0532';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0532';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0532';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -170,10 +170,12 @@ function smokeTexture() {
 const smokeTex = smokeTexture();
 const smokeSprites = [];
 for (let i = 0; i < 9; i++) {
-  const m = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0.055, depthWrite: false, blending: THREE.AdditiveBlending });
+  const m = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0.04, depthWrite: false, blending: THREE.AdditiveBlending });
   const sp = new THREE.Sprite(m);
-  sp.scale.set(6 + Math.random() * 6, 4 + Math.random() * 4, 1);
-  sp.position.set((Math.random() - 0.5) * 11, 1.1 + Math.random() * 1.6, (Math.random() - 0.5) * 8);
+  sp.scale.set(3 + Math.random() * 3, 2 + Math.random() * 2, 1);
+  // بعيد عن الطاولة والكاميرا: مفيش دايرة رمادية في نص الشاشة
+  const ang = Math.random() * Math.PI * 2, rad = 4.4 + Math.random() * 3.2;
+  sp.position.set(Math.cos(ang) * rad, 2.1 + Math.random() * 1.4, Math.sin(ang) * rad - 1.2);
   sp.userData = { speed: 0.05 + Math.random() * 0.09, phase: Math.random() * 6.28, baseY: sp.position.y };
   scene.add(sp); smokeSprites.push(sp);
 }
@@ -284,9 +286,10 @@ function makeLabel(text) {
   g.fillText(text, w / 2, h / 2 + 3);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false });
+  // depthTest شغّال: اللافتة بتتغطى بالنجفة/الأثاث بدل ما تطفو فوقهم
+  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: true, depthWrite: false });
   const s = new THREE.Sprite(m);
-  s.scale.set(1.06, 0.265, 1);
+  s.scale.set(0.98, 0.245, 1);
   s.renderOrder = 999;
   return s;
 }
@@ -2068,6 +2071,15 @@ function voting(onlyIds) {
     S.voteMap[p.id] = target.id;
     log(`<b>${p.name}</b> صوّت لـ<b>${target.name}</b>.`);
   });
+  // أصوات اللاعبين الأونلاين — المضيف بيحسبها مع باقي الأصوات
+  Object.entries(NETVOTES).forEach(([from, v]) => {
+    const t = byId(v.id);
+    if (!t || !t.alive) return;
+    if (allowed && !allowed.has(t.id)) return;
+    tally[t.id] = (tally[t.id] || 0) + 1;
+    S.voteMap[from] = t.id;
+    log(`<b>${v.name || 'لاعب أونلاين'}</b> صوّت لـ<b>${t.name}</b>.`);
+  });
   if (me().alive && ROLES[me().role].team !== 'judge' && !(muteBlocksVote && S.mutedToday === S.myId)) {
     askTarget('تصويتك', 'اختار مين تخرجه من المجلس.', p => p.id !== S.myId && p.alive && (!allowed || allowed.has(p.id)), (t) => {
       if (t) { tally[t.id] = (tally[t.id] || 0) + 1; log(`<b>${me().name}</b> صوّت لـ<b>${t.name}</b>.`); }
@@ -2154,6 +2166,7 @@ function showDefense(target) {
   };
 }
 
+const NETVOTES = {};   // أصوات اللاعبين الأونلاين (بتوصل من المضيف)
 let defTimerId = null;
 function clearDefTimer() {
   if (defTimerId) { clearTimeout(defTimerId); defTimerId = null; }
@@ -2197,6 +2210,7 @@ function endDayNoExecution(msg) {
 
 function nextNight() {
   S.discussing = false; S.votingNow = false;   // يوم جديد: نفتح النقاش والتصويت من جديد
+  Object.keys(NETVOTES).forEach(k => delete NETVOTES[k]);
   S.day++; S.night++;
   setActions([]);
   hint('الليل رجع تاني…');
@@ -2234,7 +2248,7 @@ function endGame(team) {
     const star = r.team === team ? ' ★' : '';
     const label = `${p.id + 1}. ${p.name}${p.isHuman ? ' (انت)' : ''}`;
     // الشطب بخط CSS جوّه خلية الاسم بس (مش <s> عشان مايعديش على الشارة)
-    return `<div class="li res"><span class="res-name${p.alive ? '' : ' dead'}">${label}</span><span class="${cls}">${r.name}${star}</span></div>`;
+    return `<div class="li res"><span class="res-name${p.alive ? '' : ' dead'}"><i class="nm-t">${label}</i></span><span class="${cls}">${r.name}${star}</span></div>`;
   }).join('');
   const mafiaCount = S.players.filter(p => ROLES[p.role].team === 'mafia').length;
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
@@ -2892,6 +2906,41 @@ window.__turnDemo = (label, ms) => { try { turnClock(label || 'دورك — دق
 window.__defDemo = () => { try { const t = alivePlayers().find(p => p.alive && !p.isHuman) || alivePlayers()[0]; if (!t) return 'no players'; showDefense(t); return t.name; } catch (e) { return 'ERR ' + e.message; } };
 window.__agreeOpen = () => { try { openAgreement(); return true; } catch (e) { return 'ERR ' + e.message; } };
 window.__agreeState = () => ({ ...SETTINGS });
+// مزامنة الأونلاين: لقطة حالة للمضيف + استقبال أصوات اللاعبين
+window.__netSnapshot = () => {
+  try {
+    if (!S.players || !S.players.length) return null;
+    const bannerEl = document.getElementById('judgeBanner');
+    const logEl = document.getElementById('log');
+    const logLines = logEl ? Array.from(logEl.children || []).slice(-3).map(d => (d.textContent || '').trim()) : [];
+    return {
+      phase: S.phase, day: S.day, night: S.night,
+      alive: alivePlayers().map(p => ({ id: p.id, name: p.name })),
+      out: S.players.filter(p => !p.alive).map(p => ({ id: p.id, name: p.name, role: SETTINGS.revealOnExit && ROLES[p.role] ? ROLES[p.role].name : '' })),
+      banner: bannerEl && bannerEl.style.display !== 'none' ? (bannerEl.textContent || '') : '',
+      log: logLines.filter(Boolean),
+      voting: !!S.votingNow,
+    };
+  } catch (e) { return null; }
+};
+window.__netVote = (from, id, name) => {
+  try { if (id == null || !byId(+id)) return false; NETVOTES[from] = { id: +id, name: name || '' }; return true; } catch (e) { return false; }
+};
+window.__netVotes = () => ({ ...NETVOTES });
+// المضيف بيبدأ المحرك بعد ما الغرفة تبدأ: نفس عدد اللاعبين، ودور المضيف زي ما الغرفة وزّعته
+window.__hostEngineStart = (n, role) => {
+  try {
+    SETTINGS.n = Math.max(5, Math.min(20, +n || 8));
+    buildCast(Math.floor(Math.random() * 8));
+    newGame(0);
+    const p = me();
+    if (p && role && p.role !== role) {
+      const swap = S.players.find(q => q.id !== p.id && q.role === role);
+      if (swap) { swap.role = p.role; p.role = role; }
+    }
+    return { n: SETTINGS.n, myRole: p && p.role };
+  } catch (e) { return 'ERR ' + e.message; }
+};
 window.__judgeSayFull = (t, ms, nightOnly) => { try { judgeSay(t, ms || 2000, nightOnly ? { night: true } : null); return true; } catch (e) { return false; } };
 window.__bannerState = () => {
   const el = document.getElementById('judgeBanner');

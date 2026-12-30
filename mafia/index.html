@@ -98,8 +98,10 @@
   .list .li.res .res-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;line-height:1.5}
   .list .li.res .res-name{position:relative}
   /* خط الشطب جوّه خلية الاسم بالظبط — عمره ما يوصل للشارة */
+  /* الشطب: على النص نفسه (inline) — طوله = طول الاسم بس، مش خلية ولا صف */
+  .list .li.res .res-name .nm-t{font-style:normal;display:inline}
   .list .li.res .res-name.dead{color:#8f8b83}
-  .list .li.res .res-name.dead::after{content:'';position:absolute;right:0;left:0;top:50%;height:1px;background:rgba(255,255,255,.42);pointer-events:none}
+  .list .li.res .res-name.dead .nm-t{text-decoration:line-through;text-decoration-thickness:1px;text-decoration-color:rgba(255,255,255,.42)}
   .list .li.res .res-tag{justify-self:start;white-space:nowrap;max-width:48%}
   .dead{opacity:.45}   /* الشطب بقى على خلية الاسم بس (::after) — مش على الصف كله */
   /* التوست تحت (فوق الأزرار) — كان تحت اللوج بالظبط وبيركب عليه */
@@ -279,8 +281,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-0517","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-0532","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-0517"></script>
+<script type="module" src="./game.js?v=20261230-0532"></script>
 </body>
 </html>

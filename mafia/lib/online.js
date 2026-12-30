@@ -298,6 +298,7 @@ function hostOnData(c, d) {
     if (p) { p.ready = !!d.ready; broadcastRoster(); showLobby(); }
   }
   if (d.t === 'chat') broadcastAll({ t: 'chat', from: d.from, text: String(d.text).slice(0, 200) });
+  if (d.t === 'vote') { try { window.__netVote && window.__netVote(d.from, d.id, d.name); } catch (e) {} }
 }
 
 function broadcastRoster() {
@@ -307,6 +308,64 @@ function broadcastRoster() {
 
 function broadcastAll(msg) {
   conns.forEach(c => { try { c.send(msg); } catch (e) {} });
+}
+
+/* ---------- مزامنة الجولة ---------- */
+let netActive = false, lastState = null, syncTimer = null, myVoteId = null, myVoteName = '';
+function startStateSync() {
+  netActive = true;
+  try { window.__netActive = true; } catch (e) {}
+  clearInterval(syncTimer);
+  syncTimer = setInterval(() => {
+    if (!isHost || !window.__netSnapshot) return;
+    let snap = null;
+    try { snap = window.__netSnapshot(); } catch (e) { return; }
+    if (!snap) return;
+    broadcastAll({ t: 'state', s: snap });
+  }, 900);
+}
+function stopStateSync() {
+  netActive = false; clearInterval(syncTimer); syncTimer = null; lastState = null; myVoteId = null;
+  try { window.__netActive = false; } catch (e) {}
+  const el = document.getElementById('netPanel'); if (el) el.remove();
+}
+function netPanelEl() {
+  let el = document.getElementById('netPanel');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'netPanel';
+    el.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:40;display:flex;flex-direction:column;gap:8px;' +
+      'padding:12px 12px 16px;background:linear-gradient(0deg,rgba(6,6,9,.96),rgba(6,6,9,.72) 70%,transparent);' +
+      'font-family:Cairo,sans-serif;color:#efe7d6;max-height:62vh;overflow:auto';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function showNetPanel() { netPanelEl(); renderNet(); }
+function renderNet() {
+  const el = document.getElementById('netPanel');
+  if (!el || !lastState) return;
+  const s = lastState;
+  const phase = s.phase === 'night' ? `الليل — الليلة ${s.night || 1}` : `النهار — اليوم ${s.day || 1}`;
+  const out = (s.out || []).map(o => o.name + (o.role ? ` (${o.role})` : '')).join(' · ') || '—';
+  const log = (s.log || []).map(l => `<div style="font-size:12px;color:#cbbfa6;line-height:1.5">${l}</div>`).join('');
+  const voteBtns = (s.voting && !myVoteId)
+    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">` + (s.alive || []).map(p =>
+        `<button data-vote="${p.id}" data-name="${p.name}" style="font-family:inherit;font-size:12.5px;font-weight:700;padding:9px 12px;border-radius:10px;` +
+        `border:1px solid rgba(200,162,74,.5);background:rgba(20,18,14,.92);color:#f2e6c6">${p.name}</button>`).join('') + `</div>`
+    : (myVoteId ? `<div style="font-size:12.5px;color:#e3c47b">صوتك: ${myVoteName}</div>` : '');
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:#e3c47b">${phase}</div>` +
+    `<div style="font-size:12px;color:#cbbfa6">حيّ: ${(s.alive || []).length} · خارج: ${out}</div>` +
+    (s.banner ? `<div style="font-size:13px;font-weight:700;color:#f3e6c8">${s.banner}</div>` : '') +
+    log + voteBtns;
+  el.querySelectorAll('[data-vote]').forEach(b => {
+    b.onclick = () => {
+      const id = +b.dataset.vote, name = b.dataset.name;
+      myVoteId = id; myVoteName = name;
+      try { hostConn && hostConn.send({ t: 'vote', from: myId, id, name }); } catch (e) {}
+      renderNet();
+    };
+  });
 }
 
 function startGame(force) {
@@ -322,7 +381,9 @@ function startGame(force) {
   });
   const order = roster.map(p => p.name);
   broadcastAll({ t: 'started', order, count: roster.length });
-  showRoleCard(myRole, true);
+  try { showRoleCard(myRole, true); } catch (e) { console.warn('role card:', e && e.message); }
+  startStateSync();          // المضيف بيشغّل المحرك وبيبعت الحالة للكل
+  try { window.__hostEngineStart && window.__hostEngineStart(roster.length, myRole); } catch (e) {}
 }
 
 /* ---------- guest ---------- */
@@ -352,7 +413,8 @@ async function joinRoom(code, name) {
 function guestOnData(d) {
   if (d.t === 'roster') { roster = d.players; showLobby(); }
   if (d.t === 'role') { myRole = d.role; }
-  if (d.t === 'started') { showRoleCard(myRole, false); }
+  if (d.t === 'started') { try { showRoleCard(myRole, false); } catch (e) {} showNetPanel(); }
+  if (d.t === 'state') { lastState = d.s; renderNet(); }
   if (d.t === 'chat') { appendChat(d.from, d.text); }
 }
 
@@ -362,7 +424,7 @@ export function leaveRoom() {
   try { conns.forEach(c => { try { c.close(); } catch (e) {} }); } catch (e) {}
   conns.clear();
   try { if (peer) peer.destroy(); } catch (e) {}
-  peer = null; hostConn = null; roomCode = null; roster = []; myName = ''; myReady = false; isHost = false; myId = null; myRole = null;
+  peer = null; hostConn = null; roomCode = null; roster = []; try { stopStateSync(); } catch (e) {} myName = ''; myReady = false; isHost = false; myId = null; myRole = null;
   try { if (localStream) localStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} }); } catch (e) {}
   localStream = null; micMuted = false;
   remotes.forEach(r => { try { if (r.audio && r.audio.remove) r.audio.remove(); } catch (e) {} });
@@ -543,7 +605,7 @@ export function openOnlineEntry() { initOnline(); showEntry(); }
 if (new URLSearchParams(location.search).get('testhook') === '1') {
   window.__olMicTest = { toggleMic, micDeniedPanel, state: () => ({ hasStream: !!localStream, muted: micMuted, btn: micBtn && micBtn.textContent, panel: !!(document.getElementById('olMicPanel') && document.getElementById('olMicPanel').style.display !== 'none') }) };
   window.__olRoomTest = {
-    hostRoom, joinRoom, leaveRoom, startGame, makeCode,
+    hostRoom, joinRoom, leaveRoom, startGame, makeCode, startStateSync, renderNet, showNetPanel,
     state: () => ({ roomCode, isHost, roster: roster.map(p => ({ id: p.id, name: p.name, ready: !!p.ready })), peerId: peer && peer.id, peerOpen: !!(peer && peer.open), conns: conns.size, hostConn: !!hostConn, stream: !!localStream, code: roomCode }),
     setRoster: (list) => { roster = list.map((p, i) => ({ id: p.id || ('p' + i), name: p.name, ready: !!p.ready, host: !!p.host })); },
     startEnabled: () => { const b = document.getElementById('olStart'); return b ? { disabled: !!b.disabled, text: b.textContent } : null; },
