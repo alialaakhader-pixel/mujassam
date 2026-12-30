@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=187";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=187";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=187";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=187";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=187";
+import { buildMesh, depthMask } from "./mesh-core.js?v=188";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=188";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=188";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=188";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=188";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=187", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=188", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1362,32 +1362,9 @@ function boxTemplate2(px0, py0, bw, bh, canvas, ratio) {
   const photoR = rect(0, 0, PW, PHt);
   const leftR = rect(PW, 0, colW, PHt);
   const rightR = rect(PW + colW, 0, colW, PHt);
-  // lid: a front photo says nothing about the top, and its top row is usually
-  // the white background, so the lid was a flat white band. Fill it with the
-  // box's own body colour, lighter (light falls on the top), and a soft sheen.
-  let bs2 = [200, 200, 200];
-  try {
-    const d1 = cc.getContext("2d", { willReadFrequently: true })
-      .getImageData(0, Math.round(bh * 0.4), bw, Math.max(1, Math.round(bh * 0.2))).data;
-    let r2 = 0; let g2 = 0; let b2 = 0; let n2 = 0;
-    for (let i = 0; i < d1.length; i += 16) {
-      if (d1[i + 3] < 200) continue;
-      r2 += d1[i]; g2 += d1[i + 1]; b2 += d1[i + 2]; n2 += 1;
-    }
-    if (n2) bs2 = [r2 / n2, g2 / n2, b2 / n2];
-  } catch (e) { /* keep the fallback grey */ }
-  const lidX = PW + colW * 2 + 8; const lidY = 0; const lidW = 250; const lidH = 250;
-  ag.fillStyle = `rgb(${Math.min(255, Math.round(bs2[0] * 1.12))},${Math.min(255, Math.round(bs2[1] * 1.12))},${Math.min(255, Math.round(bs2[2] * 1.12))})`;
-  ag.fillRect(lidX, lidY, lidW, lidH);
-  ag.globalAlpha = 0.10; ag.fillStyle = "#ffffff";
-  ag.fillRect(lidX, lidY, lidW, Math.round(lidH * 0.45));
-  ag.globalAlpha = 1;
-  const topR = rect(lidX, lidY, lidW, lidH);
+  const topR = rect(0, rowY, PW, rowH);
   const botR = rect(0, rowY + rowH + 4, PW, rowH);
-  // depth follows the silhouette: a wide, low box is flat, not a cube
-  const W = 1; const H = bh / bw; const D = Math.max(0.1, Math.min(0.45, H * 0.45));
-  const pos = []; const nor = []; const uv = []; const idx = [];
-  const uvOf = (r, s, t) => [(r.X + s * r.Wp) / AT, 1 - (r.Y + (1 - t) * r.Hp) / AT];
+  const W = 1; const H = bh / bw; const D = Math.max(0.08, ratio || 0.4);
   const face = (n, c, t1, t2, a, b, r) => {
     const base = pos.length / 3;
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
