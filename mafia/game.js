@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1537';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1537';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1537';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1537';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1537';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1537';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1537';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1537';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1549';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1549';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1549';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1549';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1549';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1549';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1549';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1549';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -80,19 +80,20 @@ const S = {
 const canvas = document.getElementById('c');
 const LITE = new URLSearchParams(location.search).has('lite');
 const NOEYES = new URLSearchParams(location.search).has('noeyes');   // مشهد العين من Muse ثقيل — مفتاح للتحقق وللأجهزة الضعيفة
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const WEAK = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+const MOBILE = !!(WEAK || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));   // موبايل = ظلال أقل ودقة أقل
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: 'high-performance' });
 // الموديلات ستاتيك (مفيش عظام) — فبنقصّ الجسم عند مستوى القعدة عشان يبان قاعد على الكرسي
 renderer.localClippingEnabled = true;
 const SEAT_TOP = 0.41;   // القص تحت مستوى القعدة بـ٥ سم — الرجلين مش متقطوعة من فوق الكرسي
 const SEAT_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT_TOP);
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
 const DEVICE_DPR = window.devicePixelRatio || 1;
-const WEAK = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
-const DPR_MAX = DPR_PARAM > 0 ? DPR_PARAM : Math.max(LITE ? 1.5 : 0, Math.min(DEVICE_DPR, WEAK ? 2.5 : 3));
+const DPR_MAX = DPR_PARAM > 0 ? DPR_PARAM : Math.max(LITE ? 1.5 : 0, Math.min(DEVICE_DPR, MOBILE ? 1.75 : 3));
 let QUALITY = DPR_MAX;
 renderer.setPixelRatio(QUALITY);
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = !LITE;
+renderer.shadowMap.enabled = !LITE && !MOBILE;   // الظلال أغلى حاجة على الموبايل
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
@@ -1253,7 +1254,7 @@ function buildTableAndSeats() {
       model.rotation.y = Math.atan2(-outX, -outZ);
       charGroup.add(model);
       const label = makeLabel(c.name);
-      label.position.set(outX, 1.46, outZ);
+      label.position.set(outX, 2.02, outZ);
       label.userData.home = new THREE.Vector3(outX, 0, outZ);
       charGroup.add(label);
       const bb = new THREE.Box3().setFromObject(model);
@@ -1438,7 +1439,10 @@ function speakTrial() {
       const ar = voices.find(v => /^ar/i.test(v.lang)) || voices.find(v => /arab/i.test(v.name));
       if (ar) {
         const u = new SpeechSynthesisUtterance('بدأت المحاكمة');
-        u.voice = ar; u.lang = ar.lang; u.rate = 0.68; u.pitch = 0.28; u.volume = 1; synth.speak(u);
+        const isMale = /male|majed|naayf|hamza|mohamed|ahmed/i.test(ar.name || '');
+        u.voice = ar; u.lang = ar.lang; u.rate = 0.52; u.pitch = 0.05; u.volume = 1;
+        if (!isMale) u.pitch = 0.02;   // مفيش صوت رجالي عربي → نوطّيه أكتر
+        setTimeout(() => { if (!AUDIO.muted) synth.speak(u); }, 650);   // وقفة قبل الجملة
         const w = new SpeechSynthesisUtterance('بدأت المحاكمة');
         w.voice = ar; w.lang = ar.lang; w.rate = 0.5; w.pitch = 1.7; w.volume = 0.32;
         setTimeout(() => { if (!AUDIO.muted) synth.speak(w); }, 900);
@@ -1680,7 +1684,7 @@ function sitAll(done) {
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       o.model.position.lerpVectors(from[i], to[i], e);
       o.baseY = o.model.position.y;
-      o.label.position.set(o.model.position.x, 1.50 - 0.26 * e, o.model.position.z);
+      o.label.position.set(o.model.position.x, 2.06 - 0.18 * e, o.model.position.z);
       if (o.label.userData.home) o.label.userData.home.set(o.model.position.x, 0, o.model.position.z);
     });
     if (!finished) requestAnimationFrame(step);
@@ -3298,9 +3302,14 @@ function wireUI() {
   document.querySelector('.topbar').appendChild(jm);
   $('splashTag').textContent = THEME.tagline;
   $('btnSplash').onclick = () => {
+    // لو اللعبة شغالة أو وضع التصويب مفتوح: ممنوع نفتح اللوبي أو نحرّك الكاميرا
+    if (FP.active || S.phase === 'night' || S.phase === 'day') {
+      try { hint('الجولة شغالة — استنى لما تخلص'); } catch (e) {}
+      return;
+    }
     $('splashScreen').classList.remove('on');
     $('startScreen').classList.add('on');
-    cameraTo([0, 4.6, 10.2], [0, 1.2, 0], 1800);
+    if (!FP.active) cameraTo([0, 4.6, 10.2], [0, 1.2, 0], 1800);
   };
   const row = $('countRow');
   row.innerHTML = '';
@@ -3562,6 +3571,9 @@ window.__charBones = () => {
     y: +o.model.position.y.toFixed(2), top: +bb.max.y.toFixed(2), bottom: +bb.min.y.toFixed(2),
     seat: o.seat ? { x: +o.seat.x.toFixed(2), z: +o.seat.z.toFixed(2) } : null, standY: o.standY };
 };
+window.__perf = () => ({ frame: renderer.info.render.frame, calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
+  geoms: renderer.info.memory.geometries, tex: renderer.info.memory.textures,
+  shadows: renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()).toArray() });
 window.__fpTest = () => { FP.active = true; FP.show = true; FP.confirmT = 0; FP.mode = 'kill';
   window.__picked = null; FP.onPick = (t) => { window.__picked = t ? t.name : null; }; return { active: FP.active, mode: FP.mode }; };
 window.__fpDbg = () => ({ active: !!FP.active, hasPick: !!FP.onPick, mode: FP.mode, myId: S.myId, kill: S.kill, phase: S.phase });
