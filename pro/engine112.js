@@ -455,31 +455,33 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     b.box(0, y0 + bodyH + 0.015, 0, w * 0.78, 0.045, d * 0.72);
     for (const sz of [-1, 1]) b.arc(0, y0 + bodyH, sz * d * 0.28, w * 0.3, 0.022, 22, 8);
   } else if (type === "sarcophagus") {
-    // Egyptian mummy case, standing: plinth, tapered body, collar + face plate, crown.
-    const w = clamp(W, 0.55, 1.25), D = w * 0.66;
+    // Egyptian mummy case, standing. Real proportions: 1.9 m tall, 0.72 wide, 0.42 deep,
+    // so the case is w = 0.38 of its own height, with a real mummy-case silhouette:
+    // narrow feet, waist, wide shoulders, then a head that tapers into a crown.
+    const w = 0.40, D = 0.26;
     const yBase = -0.48, yTop = 0.47;
-    b.box(0, yBase + 0.03, 0, w * 0.96, 0.06, D * 1.06);          // plinth
-    const secs = [
-      { y: yBase + 0.06, rx: w * 0.27, rz: D * 0.32 },
-      { y: yBase + 0.14, rx: w * 0.33, rz: D * 0.37 },
-      { y: -0.10, rx: w * 0.40, rz: D * 0.43 },
-      { y: 0.10, rx: w * 0.46, rz: D * 0.46 },
-      { y: 0.22, rx: w * 0.49, rz: D * 0.47 },                      // shoulders
-      { y: 0.34, rx: w * 0.42, rz: D * 0.43 },
-      { y: 0.42, rx: w * 0.34, rz: D * 0.37 },
-      { y: yTop, rx: w * 0.26, rz: D * 0.30 },                      // crown
-    ];
-    b.loft(secs, 26);
-    // lid lip around the widest ring
+    b.box(0, yBase + 0.025, 0, w * 1.10, 0.05, D * 2.30);              // plinth
     b.loft([
-      { y: 0.20, rx: w * 0.51, rz: D * 0.49 },
-      { y: 0.235, rx: w * 0.51, rz: D * 0.49 },
-    ], 26);
-    // raised collar and face plate on the front
-    b.box(0, 0.155, D * 0.455, w * 0.60, 0.075, 0.028);
-    b.box(0, 0.305, D * 0.43, w * 0.26, 0.17, 0.03);
-    // feet block
-    b.box(0, yBase + 0.14, D * 0.30, w * 0.42, 0.12, 0.026);
+      { y: yBase + 0.05, rx: w * 0.36, rz: D * 0.86 },                 // feet
+      { y: -0.34, rx: w * 0.42, rz: D * 0.98 },
+      { y: -0.16, rx: w * 0.46, rz: D * 1.06 },                        // waist
+      { y: 0.02, rx: w * 0.52, rz: D * 1.10 },
+      { y: 0.18, rx: w * 0.56, rz: D * 1.12 },                         // shoulders
+      { y: 0.30, rx: w * 0.46, rz: D * 1.02 },
+      { y: 0.38, rx: w * 0.34, rz: D * 0.84 },                         // neck
+      { y: 0.43, rx: w * 0.30, rz: D * 0.74 },
+      { y: yTop, rx: w * 0.24, rz: D * 0.60 },                         // crown
+    ], 30);
+    // lid lip, a hair proud of the widest ring
+    b.loft([
+      { y: 0.16, rx: w * 0.585, rz: D * 1.17 },
+      { y: 0.20, rx: w * 0.585, rz: D * 1.17 },
+    ], 30);
+    // face mask on the front of the head, and the broad collar below it
+    b.box(0, 0.395, D * 0.80, w * 0.30, 0.16, 0.022);
+    b.box(0, 0.245, D * 1.06, w * 0.86, 0.075, 0.020);
+    // foot block, so the case does not end in a point
+    b.box(0, yBase + 0.13, D * 0.86, w * 0.66, 0.13, 0.020);
   } else if (type === "shoe") {
     // side profile lofted along x: heel high at back, toe low at front
     const len = clamp(W, 0.9, 2.0), hgt = 0.42;
