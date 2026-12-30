@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1512';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1512';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1512';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1512';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1512';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1512';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1512';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1512';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1513';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1513';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1513';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1513';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1513';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1513';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1513';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1513';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -1375,7 +1375,7 @@ function trialCutscene() {
   } catch (e) {}
   try { phaseBanner('بدأت المحاكمة', 3200); } catch (e) {}   // مباشرة مش من الطابور — عشان تظهر في لحظتها
   try { cameraTo([-2.4, 5.0, 8.2], [0, 0.9, 0], 2600); } catch (e) {}
-  setTimeout(() => { try { cameraTo([1.6, 3.4, 7.0], [0, 1.05, 0], 1900); } catch (e) {} }, 2300);
+  // حركة واحدة بس: تخلص قبل بداية الليل بفترة كافية عشان ما تتعاركش مع كاميرا اللعب
   setTimeout(() => { try { speakTrial(); } catch (e) {} }, 900);
 }
 
@@ -3339,8 +3339,8 @@ function wireUI() {
     setTimeout(() => trialCutscene(), 2900);   // بعد ما الكل يقعد (١.٧ث + تدرّج) */
 
     if (JUDGE.on) {
-      setTimeout(() => { judgeCamera(); judgeRender(); }, 7000);
-      setTimeout(() => startNight(), 7600);
+      setTimeout(() => { judgeCamera(); judgeRender(); }, 6300);
+      setTimeout(() => startNight(), 6900);
       setInterval(() => { if (JUDGE.on) judgeRender(); }, 2500);
       return;
     }
