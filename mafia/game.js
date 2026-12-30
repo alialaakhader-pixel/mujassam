@@ -1740,6 +1740,13 @@ function newGame(myId) {
   const roles = (NET_SEATS && NET_SEATS.length === S.N)
     ? NET_SEATS.map(s => (s.role && ROLES[s.role]) ? s.role : 'citizen')
     : shuffle(rolePlan(S.N, SETTINGS.mafia));
+  // أمان: لو أدوار الغرفة جت من غير ولا مافيا (غرفة ناقصة/رسالة ضايعة) اللعبة كانت بتخلص في ثانية
+  if (NET_SEATS && !roles.some(r => ROLES[r] && ROLES[r].team === 'mafia')) {
+    const fix = shuffle(rolePlan(S.N, SETTINGS.mafia));
+    for (let i = 0; i < roles.length; i++) if (!roles[i] || !ROLES[roles[i]] || roles[i] === 'citizen') roles[i] = fix[i];
+    if (!roles.some(r => ROLES[r] && ROLES[r].team === 'mafia')) roles[0] = 'leader';
+    try { console.warn('room roles had no mafia — fixed locally'); } catch (e) {}
+  }
   if (JUDGE.on && !NET_SEATS) {
     // الحكم بياخد كرسي اللاعب البشري، وماينقصش عدد المافيا (كان بياكل دور مافيا ويسيبها ١)
     const wantMafia = roles.filter(r => ROLES[r].team === 'mafia').length;
@@ -2997,7 +3004,7 @@ function endGame(team) {
   const mafiaCount = S.players.filter(p => ROLES[p.role].team === 'mafia').length;
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
     <p>${iWin ? 'ومبروك عليك، انت في الفريق الكسبان.' : 'الفريق التاني خد الجولة دي.'}</p>
-    <p class="muted">${AR(S.day)} يوم · ${AR(mafiaCount)} مافيا من ${AR(S.players.length)} · ★ = الفريق الكسبان</p>
+    <p class="muted">اليوم ${AR(S.day)} — المافيا ${AR(mafiaCount)} من ${AR(S.players.length)} — ★ الفريق الكسبان</p>
     <div class="list res-list">${rows}</div>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="endRules">القوانين</button>
@@ -3703,7 +3710,7 @@ function wireUI() {
   const subEl = document.querySelector('#startScreen .muted');
   const setTitle = () => {
     if (titleEl) titleEl.textContent = 'مافيا المجلس';
-    if (subEl) subEl.textContent = `غرفة المجلس — ${SETTINGS.n} لاعب — ليل ونهار — حلفان وتصويت`;
+    if (subEl) subEl.textContent = `غرفة المجلس — ${AR(SETTINGS.n)} لاعب — ليل ونهار — حلفان وتصويت`;
   };
   SETTINGS.titleHook = setTitle;
   setTitle();
@@ -3884,6 +3891,7 @@ addEventListener('resize', () => { syncSize(); layoutLog(); });
 addEventListener('orientationchange', () => setTimeout(syncSize, 300));
 if (window.visualViewport) visualViewport.addEventListener('resize', () => { syncSize(); layoutLog(); });
 
+window.__fastPhases = (div) => { try { SETTINGS.times = SETTINGS.times || {}; Object.keys(PHASE_TIMES).forEach(k => { SETTINGS.times[k] = Math.max(1, Math.round(PHASE_TIMES[k] / (div || 5))); }); return SETTINGS.times; } catch (e) { return 'ERR ' + e.message; } };
 window.__endGame = (t) => endGame(t || 'mafia');
 window.__mood = (night) => { try { setNightMood(!!night); return true; } catch (e) { return false; } };
 window.__setPhase = (night) => {
