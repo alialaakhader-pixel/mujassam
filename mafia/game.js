@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1642';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1642';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1642';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1642';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1642';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1642';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1642';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1642';
+import { GLTFLoader } from './lib/GLTFLoader.js';
+import { OrbitControls } from './lib/OrbitControls.js';
+import { RoomEnvironment } from './lib/RoomEnvironment.js';
+import { THEME, logoMarkup } from './theme.js';
+import { createHandAnimator } from './lib/hand-anim.js';
+import { openOnlineEntry, setRoomSize } from './lib/online.js';
+import { createMafiaAudio } from './lib/mafia-audio.js';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -930,7 +930,7 @@ function tick() {
 const charLoading = new Set();
 function ensureCharLoaded(slug, idx) {
   // قبل بدء الجولة بنحمّل أول ٦ بس (اللي بيبانوا في الكادر) — الباقي وقت اللعب
-  if (!S.started && typeof idx === 'number' && idx >= 6) return;
+  // بنحمّل كل مجسمات الكاست قبل بداية الجولة — مفيش موديل افتراضي بيبان على الطاولة
   const path = './assets/chars-opt/' + slug + '.glb';
   if (loaded[path] || charLoading.has(path)) return;
   charLoading.add(path);
@@ -1231,13 +1231,17 @@ function buildTableAndSeats() {
       var __chairRef = chair;
     }
     ensureCharLoaded(c.slug, i);   // بينزل في الخلفية وبيتبدّل في الكرسي أول ما يوصل
-    const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb') || fallbackCharModel(i);
+    const __real = cloneModel('./assets/chars-opt/' + c.slug + '.glb');
+    const model = __real || new THREE.Object3D();   // مؤقت خفي — ممنوع يبان موديل افتراضي
     if (model) {
-      const info = fitHeight(model, 1.74);
-      // تنويع بسيط لكل كرسي: طول وعرض وميل — اللي قاعد جنب التاني يبان مختلف
-      const hv = 0.94 + ((i * 7) % 5) * 0.028;         // ٠.٩٤ – ١.٠٥ طول
-      const wv = 0.96 + ((i * 3) % 4) * 0.03;          // عرض
-      model.scale.set(model.scale.x * wv, model.scale.y * hv, model.scale.z * wv);
+      // المؤقت الخفي مالوش هندسة — لو حسبنا له fitHeight هنقسم على صفر وتطلع NaN
+      const info = __real ? fitHeight(model, 1.74) : { top: 1.74, bottom: 0.87 };
+      if (__real) {
+        // تنويع بسيط لكل كرسي: طول وعرض وميل — اللي قاعد جنب التاني يبان مختلف
+        const hv = 0.94 + ((i * 7) % 5) * 0.028;         // ٠.٩٤ – ١.٠٥ طول
+        const wv = 0.96 + ((i * 3) % 4) * 0.03;          // عرض
+        model.scale.set(model.scale.x * wv, model.scale.y * hv, model.scale.z * wv);
+      }
       const outX = seat.x, outZ = seat.z;   // نفس مكان الكرسي بالظبط
       // بيبدأوا واقفين ورا الكرسي وبعدين يقعدوا (انيميشن الجلوس)
       const rOut = Math.hypot(outX, outZ) || 1;
@@ -1259,8 +1263,9 @@ function buildTableAndSeats() {
       label.userData.home = new THREE.Vector3(outX, 0, outZ);
       charGroup.add(label);
       const bb = new THREE.Box3().setFromObject(model);
-      charObjs.push({ model, label, seat, pid: i, headY: bb.max.y, footY: bb.min.y, standY: -info.bottom, chair: __chairRef,
-        baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, -info.bottom, outZ) });
+      const footY = __real ? -info.bottom : 0.87;
+      charObjs.push({ model, label, seat, pid: i, headY: __real ? bb.max.y : 1.9, footY, standY: footY, swapped: !!__real, chair: __chairRef,
+        baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, footY, outZ) });
     }
   });
 
@@ -1445,6 +1450,31 @@ function introPhase() {
   turnClock('عرّف نفسك' + (meP ? ' — ' + meP.name : ''), Math.max(2, pt('intro')) * 1000, () => {
     setActions([]); startNight();
   });
+}
+
+/* متدخلش الطاولة غير لما كل المجسمات الحقيقية تكون جاهزة */
+function waitForCast(done) {
+  const t0 = performance.now();
+  let box = document.getElementById('castWait');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'castWait';
+    box.style.cssText = 'position:fixed;inset:0;z-index:10070;display:flex;align-items:center;justify-content:center;' +
+      'background:rgba(8,7,6,.95);color:#f2e7cf;font-family:Cairo,sans-serif;font-size:16px;flex-direction:column;gap:12px';
+    box.innerHTML = '<div>بيتجهّز المجلس…</div>' +
+      '<div style="width:190px;height:4px;background:rgba(200,162,74,.25);border-radius:99px;overflow:hidden">' +
+      '<i id="castWaitFill" style="display:block;height:100%;width:0%;background:linear-gradient(90deg,#c9a24a,#f0d79a)"></i></div>';
+    document.body.appendChild(box);
+  }
+  const tick = () => {
+    const total = charObjs.length || 1;
+    const ready = charObjs.filter(o => o && o.swapped).length;
+    const fill = document.getElementById('castWaitFill');
+    if (fill) fill.style.width = Math.round((ready / total) * 100) + '%';
+    if (ready >= total || performance.now() - t0 > 45000) { try { box.remove(); } catch (e) {} done(); return; }
+    setTimeout(tick, 200);
+  };
+  tick();
 }
 
 function speakTrial() {
@@ -1703,7 +1733,7 @@ function sitAll(done) {
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       o.model.position.lerpVectors(from[i], to[i], e);
       o.baseY = o.model.position.y;
-      o.label.position.set(o.model.position.x, 2.06 - 0.18 * e, o.model.position.z);
+      o.label.position.set(o.model.position.x, 1.55 - 0.47 * e, o.model.position.z);   // تنزل مع القعدة لحد ١.٠٨ فوق الراس
       if (o.label.userData.home) o.label.userData.home.set(o.model.position.x, 0, o.model.position.z);
     });
     if (!finished) requestAnimationFrame(step);
@@ -2981,20 +3011,21 @@ function labelOcclusionPass() {
   try {
     const cp = camera.position;
     charObjs.forEach(o => {
-      if (!o || !o.label || !o.model || !o.label.visible) return;
-      const head = new THREE.Vector3(); o.model.getWorldPosition(head); head.y += 1.25;
+      if (!o || !o.label || !o.model) return;
+      o.label.userData.occluded = false;          // نعيد الحساب من الأول كل مرة — كان بيقفل مخفي للأبد
+      const head = new THREE.Vector3(); o.model.getWorldPosition(head); head.y += 1.0;
       const dir = head.clone().sub(cp);
       const dist = dir.length(); dir.normalize();
-      LBL_RAY.set(cp, dir); LBL_RAY.far = dist - 0.25;
+      LBL_RAY.set(cp, dir); LBL_RAY.far = dist * 0.3;   // بس اللي بيعترضه قريب جدًا من الكاميرا
       const list = [];
       charObjs.forEach(c => { if (c && c.model && c.model !== o.model && c.model.visible) list.push(c.model); });
-      if (list.length) {
-        const hits = LBL_RAY.intersectObjects(list, true);
-        if (hits.length) { o.label.userData.occluded = true; return; }
-      }
-      o.label.userData.occluded = false;
+      if (list.length && LBL_RAY.intersectObjects(list, true).length) o.label.userData.occluded = true;
     });
-    charObjs.forEach(o => { if (o && o.label) o.label.visible = !o.label.userData.occluded && !!(S.players[o.pid] && S.players[o.pid].alive); });
+    charObjs.forEach(o => {
+      if (!o || !o.label) return;
+      o.label.visible = !!(S.players[o.pid] && S.players[o.pid].alive);   // اللافتة فوق صاحبها دايمًا — مفيش اخفاء بالتعارض
+      o.label.position.set(o.model.position.x, o.model.position.y + 0.62, o.model.position.z);   // ملزوقة فوق الراس
+    });
   } catch (e) { try { console.error('labelOcclusion', e && e.message); } catch (_) {} }
 }
 function charTick() {
@@ -3027,6 +3058,7 @@ function charTick() {
     const dead = !!(p && !p.alive);
     o._deadK = Math.max(0, Math.min(1, (o._deadK || 0) + (dead ? 0.02 : -0.04)));
     const by = (o.baseY != null) ? o.baseY : o._base.y;   // مستوى القاعدة — بيتغيّر لما الشخصية تقعد
+    if (o.label) o.label.position.set(m.position.x, by + 0.62, m.position.z);   // اللافتة فوق راس صاحبها بالظبط
     if (o._deadK > 0) {
       rx += o._deadK * 0.85;
       m.position.y = by - o._deadK * 0.28;
@@ -3672,8 +3704,7 @@ function wireUI() {
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
-    sitAll();
-    setTimeout(() => trialCutscene(), 2900);   // بعد ما الكل يقعد (١.٧ث + تدرّج) */
+    waitForCast(() => { sitAll(); setTimeout(() => trialCutscene(), 2900); });   // بعد ما الكل يقعد (١.٧ث + تدرّج)
 
     if (JUDGE.on) {
       setTimeout(() => { judgeCamera(); judgeRender(); }, 6300);
@@ -3860,6 +3891,16 @@ window.__perf = () => ({ frame: renderer.info.render.frame, calls: renderer.info
 window.__fpTest = () => { FP.active = true; FP.show = true; FP.confirmT = 0; FP.mode = 'kill';
   window.__picked = null; FP.onPick = (t) => { window.__picked = t ? t.name : null; }; return { active: FP.active, mode: FP.mode }; };
 window.__fpDbg = () => ({ active: !!FP.active, hasPick: !!FP.onPick, mode: FP.mode, myId: S.myId, kill: S.kill, phase: S.phase });
+window.__lbl2 = () => ({ group: charGroup.position.toArray().map(n=>+n.toFixed(2)),
+  list: charObjs.slice(0,3).map(o => ({ pid: o.pid, baseY: o.baseY, _baseY: o._base ? o._base.y : null,
+    modelLocalY: +o.model.position.y.toFixed(2), labelLocalY: +o.label.position.y.toFixed(2), vis: o.label.visible,
+    alive: !!(S.players[o.pid] && S.players[o.pid].alive) })) });
+window.__lblDbg = () => charObjs.slice(0,5).map(o => {
+  const mp = new THREE.Vector3(); if (o.model) o.model.getWorldPosition(mp);
+  const lp = new THREE.Vector3(); if (o.label) o.label.getWorldPosition(lp);
+  return { pid: o.pid, model: mp.toArray().map(n => +n.toFixed(2)), label: lp.toArray().map(n => +n.toFixed(2)),
+    labelScale: o.label ? o.label.scale.toArray().map(n => +n.toFixed(2)) : null, vis: o.label ? o.label.visible : null };
+});
 window.__projChars = () => {
   const cv = renderer.domElement, r = cv.getBoundingClientRect(), out = [];
   charObjs.forEach(o => {
