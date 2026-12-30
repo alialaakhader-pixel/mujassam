@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1513';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1513';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1513';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1513';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1513';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1513';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1513';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1513';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1537';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1537';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1537';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1537';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1537';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1537';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1537';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1537';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -815,6 +815,56 @@ function fpFallbackListHide() {
   const el = document.getElementById('fpFallback');
   if (el) el.style.display = 'none';
 }
+/* كليك حقيقي بالماوس/اللمس على لاعب في وضع الـ3D — raycast من الكاميرا نفسها */
+const FP_RAY = new THREE.Raycaster();
+const FP_NDC = new THREE.Vector2();
+function fpCanvasPick(ev) {
+  try {
+    window.__fpClicks = (window.__fpClicks || 0) + 1;
+    window.__fpLast = { stage: 'start', active: !!FP.active, hasPick: !!FP.onPick, confirmT: FP.confirmT };
+    if (!FP.active || !FP.onPick) { window.__fpLast.stage = 'guard'; return; }
+    const cv = renderer.domElement;
+    const r = cv.getBoundingClientRect();
+    FP_NDC.x = ((ev.clientX - r.left) / r.width) * 2 - 1;
+    FP_NDC.y = -((ev.clientY - r.top) / r.height) * 2 + 1;
+    FP_RAY.setFromCamera(FP_NDC, camera);
+    const list = [];
+    charObjs.forEach(o => { if (o && o.model && o.model.visible) list.push(o.model); });
+    const hits = FP_RAY.intersectObjects(list, true);
+    let o = null;
+    if (hits.length) {
+      let root = hits[0].object;
+      while (root && list.indexOf(root) < 0) root = root.parent;
+      if (root) o = charObjs.find(c => c.model === root) || null;
+    }
+    if (!o) {   // مساحة سماح: أقرب لاعب على الشاشة في نطاق ٧٠ بكسل
+      let best = 70 * 70;
+      charObjs.forEach(c => {
+        if (!c || !c.model || !c.model.visible) return;
+        const v = new THREE.Vector3(); c.model.getWorldPosition(v); v.y += 0.5; v.project(camera);
+        if (v.z > 1) return;
+        const sx = r.left + (v.x * 0.5 + 0.5) * r.width, sy = r.top + (-v.y * 0.5 + 0.5) * r.height;
+        const d = (sx - ev.clientX) * (sx - ev.clientX) + (sy - ev.clientY) * (sy - ev.clientY);
+        if (d < best) { best = d; o = c; }
+      });
+      window.__fpLast.near = Math.round(Math.sqrt(best));
+      window.__fpLast.nChars = charObjs.length;
+    }
+    if (!o) { window.__fpLast.stage = 'nomatch'; return; }
+    window.__fpLast.stage = 'hit'; window.__fpLast.pid = o.pid;
+    const pl = S.players[o.pid];
+    if (!pl || !pl.alive) { window.__fpLast.stage = 'dead'; return; }
+    if (FP.mode === 'kill') {
+      const shooter = S.players[S.myId];
+      const team = shooter ? ROLES[shooter.role].team : 'good';
+      if (ROLES[pl.role].team === team) { window.__fpLast.stage = 'teammate'; return; }
+    }
+    window.__fpLast.stage = 'pick';
+    fpPickPlayer(o);
+  } catch (e) { try { console.error('fpCanvasPick', e && e.message); } catch (_) {} }
+}
+try { renderer.domElement.addEventListener('pointerdown', fpCanvasPick); } catch (e) {}
+
 function fpPickPlayer(o) {
   if (!FP.active || FP.confirmT) return;
   fpFallbackListHide(); try { fpPickBtn(false); } catch (e) {}
@@ -3511,6 +3561,21 @@ window.__charBones = () => {
   return { skinned, bones: bones.slice(0, 60), nBones: bones.length,
     y: +o.model.position.y.toFixed(2), top: +bb.max.y.toFixed(2), bottom: +bb.min.y.toFixed(2),
     seat: o.seat ? { x: +o.seat.x.toFixed(2), z: +o.seat.z.toFixed(2) } : null, standY: o.standY };
+};
+window.__fpTest = () => { FP.active = true; FP.show = true; FP.confirmT = 0; FP.mode = 'kill';
+  window.__picked = null; FP.onPick = (t) => { window.__picked = t ? t.name : null; }; return { active: FP.active, mode: FP.mode }; };
+window.__fpDbg = () => ({ active: !!FP.active, hasPick: !!FP.onPick, mode: FP.mode, myId: S.myId, kill: S.kill, phase: S.phase });
+window.__projChars = () => {
+  const cv = renderer.domElement, r = cv.getBoundingClientRect(), out = [];
+  charObjs.forEach(o => {
+    if (!o || !o.model || !o.model.visible) return;
+    const v = new THREE.Vector3(); o.model.getWorldPosition(v); v.y += 0.6; v.project(camera);
+    if (v.z > 1) return;
+    const pl = S.players[o.pid];
+    out.push({ pid: o.pid, alive: !!(pl && pl.alive), team: pl ? ROLES[pl.role].team : null,
+      x: Math.round(r.left + (v.x * 0.5 + 0.5) * r.width), y: Math.round(r.top + (-v.y * 0.5 + 0.5) * r.height) });
+  });
+  return out;
 };
 window.__clipInfo = (idx) => {
   const o = charObjs[idx || 0];
