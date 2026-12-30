@@ -4480,6 +4480,8 @@ window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
 };
+window.__sfxState = () => { try { return { ctx: SFX && SFX.ctx ? SFX.ctx.state : 'none', muted: !!(SFX && SFX.muted), vol: (SFX && SFX.vol) || null, music: !!(SFX && SFX.musicOn) }; } catch (e) { return { err: e.message }; } };
+window.__sfxTry = () => { const out = []; ['startNight','startDay','morning','eliminate','banner','win','lose','roleTone','reveal','stopMusic'].forEach(n => { try { if (typeof SFX[n] === 'function') { SFX[n](); out.push(n + ':ok'); } else out.push(n + ':missing'); } catch (e) { out.push(n + ':ERR'); } }); return out; };
 window.__saveNow = () => { try { saveGame(); return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
 window.__saveInfo = () => ({ day: S.day, night: S.night, phase: S.phase, over: !!S.over, started: !!S.started, myId: S.myId, players: S.players.map(p => ({ n: p.name, r: p.role, a: !!p.alive })) });
 window.__killNow = (id) => { try { killPlayer(id, () => {}); return { alive: S.players.filter(p => p.alive).length }; } catch (e) { return 'ERR ' + e.message; } };
