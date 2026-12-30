@@ -428,7 +428,9 @@ function meshBuilder() {
           }
         }
       });
-      capB.concat(capT).forEach((vi) => { uv[vi * 2] = 0.5; uv[vi * 2 + 1] = 0.5; });
+      const cb = uvOf(0, 0.5, s0.y), ct = uvOf(0, 0.5, s1.y);
+      capB.forEach((vi) => { uv[vi * 2] = cb[0]; uv[vi * 2 + 1] = cb[1]; });
+      capT.forEach((vi) => { uv[vi * 2] = ct[0]; uv[vi * 2 + 1] = ct[1]; });
     }
   };
   const build = () => {
@@ -511,7 +513,7 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       { y: -0.430, hw: 0.126, hd: 0.126 },
       { y: -0.430, hw: 0.078, hd: 0.078 },  // foot of the shaft
       { y: 0.340, hw: 0.056, hd: 0.056 },   // top of the shaft
-    ], (face, side, y) => (y <= -0.429 ? stoneUV() : faceUV(face, side, y)));
+    ], (face, side, y) => (y <= -0.429 ? stoneUV(face, side, y) : faceUV(face, side, y)));
     b.prism4([                              // pyramidion
       { y: 0.340, hw: 0.056, hd: 0.056 },
       { y: 0.460, hw: 0.004, hd: 0.004 },
