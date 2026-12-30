@@ -460,7 +460,7 @@ function eyeUpdate() {
   camera.position.copy(EYE.pos);
   camera.rotation.order = 'YXZ';
   camera.rotation.set(EYE.pitch, EYE.baseYaw + EYE.yaw, 0);
-  if (FP.scene && !FP.show) FP.show = true;   // الإيد تفضل ظاهرة طول اللعب
+  if (FP.scene && FP.active && !FP.show) FP.show = true;   // الإيد في وضع التصويب بس — كانت بتظهر كدراع عايمة
   // الجسم يلف مع الراس
   const own = charObjs[S.myId];
   if (own && own.model) own.model.rotation.y = own.baseRot + EYE.yaw * 0.5;
@@ -1135,8 +1135,9 @@ function buildTableAndSeats() {
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x14121a, roughness: 0.62, metalness: 0.25 });
   // سطح الطاولة: قماش أسود مطفي — انعكاس الإضاءة عليه هو اللي كان بيخليه يقرأ بني
   const feltMat = new THREE.MeshPhysicalMaterial({
-    color: 0x050508, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.0,
-    specularIntensity: 0.06, sheen: 0.0,
+    color: 0x1a1a22, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.06,
+    specularIntensity: 0.35, sheen: 0.6, sheenRoughness: 0.7, sheenColor: 0x3a3a48,
+    emissive: 0x0a0a10, emissiveIntensity: 0.55,
   });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.32, metalness: 0.9 });
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.62, topY - 0.06, 28), baseMat);
@@ -4117,7 +4118,7 @@ function animate() {
   redRim.intensity = 8 + Math.sin(t * 0.9) * 1.6;
   renderer.render(scene, camera);
   if (!FP.active) fpClearHitBoxes();
-  if (FP.scene && FP.show) {
+  if (FP.scene && FP.show && FP.active) {
     renderer.autoClear = false;
     if (new URLSearchParams(location.search).get('magenta') === '1') {
       const oc = renderer.getClearColor(new THREE.Color()); const oa = renderer.getClearAlpha();
