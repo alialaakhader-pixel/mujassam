@@ -477,12 +477,8 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       { y: 0.16, rx: w * 0.585, rz: D * 1.17 },
       { y: 0.20, rx: w * 0.585, rz: D * 1.17 },
     ], 30);
-    // the collar and the face are carried by the photo itself; a raised band
-    // around the shoulders keeps the silhouette from reading as a plain cone
-    b.loft([
-      { y: 0.225, rx: w * 0.60, rz: D * 1.16 },
-      { y: 0.265, rx: w * 0.585, rz: D * 1.14 },
-    ], 30);
+    // the collar and the face are carried by the photo itself. A separate band
+    // here rendered as open white ribbons (loft caps), so the case is one clean loft.
   } else if (type === "shoe") {
     // side profile lofted along x: heel high at back, toe low at front
     const len = clamp(W, 0.9, 2.0), hgt = 0.42;
