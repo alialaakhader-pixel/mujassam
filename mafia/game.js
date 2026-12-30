@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1633';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1633';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1633';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1633';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1633';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1633';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1633';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1633';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1635';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1635';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1635';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1635';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1635';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1635';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1635';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1635';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -1438,7 +1438,7 @@ function introPhase() {
   if (introDone) return;
   introDone = true;
   const meP = me();
-  try { judgeSay('استعدوا… كل واحد يعرّف نفسه.', 2000); } catch (e) {}
+  try { judgeSay(jline('intro'), 2000); } catch (e) {}
   setActions([
     { label: 'خلّصت التقديم', cls: 'ghost', onClick: () => { setActions([]); turnClockEnd(); startNight(); } },
   ]);
@@ -1792,7 +1792,7 @@ function startNight() {
   S.mutedToday = null;
   setNightMood(true);
   log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', 'ليل');
-  judgeSay('على الجميع إغماض أعينهم… بدأ الليل.', 2600);
+  judgeSay(jline('nightStart'), 2600);
   if (!JUDGE.on) eyesClose();
   const steps = [];
   if (mafiaAlive().length) steps.push(mafiaStep);
@@ -1813,7 +1813,7 @@ function runSteps(steps, done) {
     clearTimeout(hardT);
     try { turnClockEnd(); } catch (e) {}
     const gap = Math.max(1, pt('nightGap')) * 1000;
-    try { judgeSay('شكراً… أغمضوا أعينكم.', Math.min(1800, gap)); } catch (e) {}
+    try { judgeSay(jline('thanks'), Math.min(1800, gap)); } catch (e) {}
     setTimeout(() => runSteps(steps, done), gap + 250);
   };
   // لو اللاعب ما اختارش قبل الوقت: تخطي (مش اختيار عشوائي)
@@ -1939,7 +1939,7 @@ function pickAITarget(actor, candidates, teammates = []) {
 }
 
 function doctorStep(next) {
-  judgeSay('ليستيقظ الطبيب… اختر الشخص الذي تريد حمايته.', 2400, { night: true });
+  judgeSay(jline('doctorWake'), 2400, { night: true });
   const doc = alivePlayers().find(p => p.role === 'doctor');
   if (!doc) return next();
   if (doc.isHuman) {
@@ -1970,7 +1970,7 @@ function doctorStep(next) {
 }
 
 function silencerStep(next) {
-  judgeSay('لتستيقظ مافيا التسكيت… اختاروا اللاعب الذي لن يستطيع الكلام غداً.', 2600, { night: true });
+  judgeSay(jline('silencerWake'), 2600, { night: true });
   const s = alivePlayers().find(p => p.role === 'silencer');
   if (!s) return next();
   if (s.isHuman) {
@@ -1999,7 +1999,7 @@ function silencerStep(next) {
 }
 
 function detectiveStep(next) {
-  judgeSay('ليستيقظ المحقق… اختر الشخص الذي تريد فحصه.', 2400, { night: true });
+  judgeSay(jline('detectiveWake'), 2400, { night: true });
   const d = alivePlayers().find(p => p.role === 'detective');
   if (!d) return next();
   if (d.isHuman) {
@@ -2048,7 +2048,7 @@ function sniperStep(next) {
   if (s.isHuman) {
     Promise.resolve(eyesWakeFor(s)).then(() => setTimeout(() => enterFP(s, (t) => {
       if (!t) { log('الحكم: القناص ما اختارش — الطلقة ما اتخصمتش.', 'طلقة'); return next(); }   // التخطي مش بيخصم
-      try { judgeSay('أكد اختيارك.', 1400, { night: true }); } catch (e) {}
+      try { judgeSay(jline('sniperConfirm'), 1400, { night: true }); } catch (e) {}
       setActions([
         { label: 'أكد الطلقة على ' + t.name, cls: 'primary', onClick: () => {
           setActions([]); turnClockEnd();
@@ -2080,7 +2080,7 @@ function sniperStep(next) {
 }
 
 function resolveNight() {
-  judgeSay('صباح الخير… لكن يبدو أن الليل لم يمر بسلام.', 2400);
+  judgeSay(jline('morning'), 2400);
   const deaths = [];
   if (S.kill != null && S.kill !== S.protect) deaths.push({ id: S.kill, cause: 'مافيا' });
   if (S.shot != null && S.shot !== S.protect && !deaths.some(d => d.id === S.shot)) deaths.push({ id: S.shot, cause: 'قناص' });
@@ -2189,7 +2189,7 @@ function startDayInner() {
   S.discussing = false; S.votingNow = false; S.publicAccused = null; S.revoted = false;
   bannerFlush();                       // مفيش بانر ليل بيتسرّب للنهار
   try { judgeHud(); } catch (e) {}
-  judgeSay('انتهى الليل… على الجميع فتح أعينهم.', 2400);
+  judgeSay(jline('nightEnd'), 2400);
   if (!JUDGE.on) phaseBannerQueued('النهار — اليوم ' + S.day, 1800);
   try { logToggle(false); } catch (e) {}      // النهار: السجل مطوي افتراضيًا
   S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
@@ -2330,6 +2330,39 @@ function pt(name) {
   const v = o[name];
   return (typeof v === 'number' && v > 0) ? v : (PHASE_TIMES[name] || 10);
 }
+/* نصوص الحكم — قابلة للتعديل من الإعدادات وتتحفظ في الجهاز */
+const JLINES = {
+  nightStart: 'على الجميع إغماض أعينهم… بدأ الليل.',
+  mafiaWake: 'لتستيقظ المافيا وشيخ المافيا.',
+  mafiaPick: 'اختاروا ضحية الليلة.',
+  thanks: 'شكراً… أغمضوا أعينكم.',
+  doctorWake: 'ليستيقظ الطبيب… اختر الشخص الذي تريد حمايته.',
+  silencerWake: 'لتستيقظ مافيا التسكيت… اختاروا اللاعب الذي لن يستطيع الكلام غداً.',
+  detectiveWake: 'ليستيقظ المحقق… اختر الشخص الذي تريد فحصه.',
+  sniperWake: 'ليستيقظ القناص… هل تريد استخدام طلقة؟ اختر هدفك الآن.',
+  sniperConfirm: 'أكد اختيارك.',
+  nightEnd: 'انتهى الليل… على الجميع فتح أعينهم.',
+  morning: 'صباح الخير… لكن يبدو أن الليل لم يمر بسلام.',
+  vote: 'حان وقت التصويت… اختاروا الآن.',
+  tie: 'هناك تعادل. سيحصل كل مرشح على فرصة أخيرة للدفاع.',
+  winMafia: 'انتصرت المافيا.',
+  winGood: 'انتصر الصالحون.',
+  intro: 'استعدوا… كل واحد يعرّف نفسه.',
+};
+function jline(k) {
+  try {
+    const o = JSON.parse(localStorage.getItem('el6jl') || '{}');
+    if (o && o[k]) return o[k];
+  } catch (e) {}
+  return JLINES[k] || '';
+}
+function setJline(k, v) {
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem('el6jl') || '{}') || {}; } catch (e) { o = {}; }
+  if (v && v.trim()) o[k] = v.trim(); else delete o[k];
+  try { localStorage.setItem('el6jl', JSON.stringify(o)); } catch (e) {}
+}
+
 const STEP_TIME = { mafiaStep: 'mafia', doctorStep: 'doctor', detectiveStep: 'detective',
   sniperStep: 'sniper', silencerStep: 'silencer', avengerStep: 'avenger' };
 let turnId = null, turnTickId = null;
@@ -2496,7 +2529,7 @@ function voting(onlyIds) {
   S.votingNow = true;
   turnClockEnd();
   const allowed = onlyIds && onlyIds.length ? new Set(onlyIds) : null;   // إعادة تصويت: المتعادلين بس
-  judgeSay('حان وقت التصويت… اختاروا الآن.', 2000);
+  judgeSay(jline('vote'), 2000);
   try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
   const tally = {};
@@ -2790,7 +2823,7 @@ function endGame(team) {
   try { const hud = document.getElementById('judgeHud'); if (hud) hud.style.display = 'none'; } catch (e) {}
   try { const jb = document.getElementById('judgeBanner'); if (jb) { jb.style.display = 'none'; jb.style.opacity = '0'; } } catch (e) {}
   try { SFX.reveal(); } catch (e) {}
-  judgeSay(team === 'mafia' ? 'انتصرت المافيا.' : 'انتصر الصالحون.', 2200);
+  judgeSay(team === 'mafia' ? jline('winMafia') : jline('winGood'), 2200);
   try { team === 'mafia' ? SFX.winMafia() : SFX.winGood(); } catch (e) {}
   S.over = true;
   setActions([]);
@@ -3579,6 +3612,38 @@ function wireUI() {
       box.appendChild(row); host.appendChild(box);
     }
   } catch (e) { try { console.error('volPanel', e && e.message); } catch (_) {} }
+
+  // لوحة نصوص الحكم — كل جملة في خانة، وتتحفظ في الجهاز
+  try {
+    const host = document.getElementById('startScreen');
+    if (host && !document.getElementById('judgeLinesPanel')) {
+      const box = document.createElement('div');
+      box.id = 'judgeLinesPanel'; box.className = 'card';
+      box.style.marginTop = '10px'; box.style.padding = '10px 12px';
+      const ttl = document.createElement('div');
+      ttl.className = 'muted'; ttl.style.marginBottom = '6px'; ttl.textContent = 'نصوص الحكم (تعدّلها وتتحفظ)';
+      box.appendChild(ttl);
+      const names = { nightStart: 'بداية الليل', mafiaWake: 'نداء المافيا', mafiaPick: 'اختيار الضحية',
+        thanks: 'بعد كل نداء', doctorWake: 'الطبيب', silencerWake: 'التسكيت', detectiveWake: 'المحقق',
+        sniperWake: 'القناص', sniperConfirm: 'تأكيد الطلقة', nightEnd: 'نهاية الليل', morning: 'الصباح',
+        vote: 'التصويت', tie: 'التعادل', winMafia: 'فوز المافيا', winGood: 'فوز الصالحين', intro: 'التقديم' };
+      Object.keys(JLINES).forEach((k) => {
+        const row = document.createElement('label');
+        row.style.display = 'flex'; row.style.alignItems = 'center'; row.style.gap = '8px';
+        row.style.margin = '4px 0'; row.style.fontSize = '12px';
+        const nm = document.createElement('span');
+        nm.className = 'muted'; nm.style.minWidth = '92px'; nm.textContent = names[k] || k;
+        const inp = document.createElement('input');
+        inp.type = 'text'; inp.value = jline(k);
+        inp.style.flex = '1'; inp.style.padding = '5px 8px'; inp.style.fontSize = '12px';
+        inp.style.background = 'rgba(10,9,7,.85)'; inp.style.border = '1px solid rgba(200,162,74,.45)';
+        inp.style.borderRadius = '8px'; inp.style.color = '#f2e7cf';
+        inp.onchange = () => setJline(k, inp.value);
+        row.appendChild(nm); row.appendChild(inp); box.appendChild(row);
+      });
+      host.appendChild(box);
+    }
+  } catch (e) { try { console.error('judgeLinesPanel', e && e.message); } catch (_) {} }
 
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
