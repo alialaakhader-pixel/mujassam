@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0343';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0343';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0343';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0343';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0343';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0343';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0343';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0343';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0345';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0345';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0345';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0345';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0345';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0345';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0345';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0345';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -628,7 +628,7 @@ function fpHitLayer() {
   if (!FP.hits) {
     const el = document.createElement('div');
     el.id = 'fpHits';
-    el.style.cssText = 'position:fixed;inset:0;z-index:36;pointer-events:none';
+    el.style.cssText = 'position:fixed;inset:0;z-index:60;pointer-events:none';
     document.body.appendChild(el);
     FP.hits = el;
   }
@@ -643,11 +643,11 @@ function fpHitBoxes() {
     if (!b) {
       b = document.createElement('div');
       b.className = 'fp-hit';
-      b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);pointer-events:auto;' +
-        'border:1px solid rgba(200,162,74,.5);border-radius:10px;background:rgba(10,9,8,.74);' +
-        'display:flex;align-items:center;justify-content:center;padding:0 8px;' +
-        'font-family:Cairo,sans-serif;font-size:11.5px;font-weight:700;color:#f2e6c6;text-align:center;white-space:nowrap;' +
-        'height:32px;box-sizing:border-box';
+      b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation;' +
+        'border:1px solid rgba(200,162,74,.5);border-radius:12px;background:rgba(10,9,8,.82);' +
+        'display:flex;align-items:center;justify-content:center;padding:0 12px;' +
+        'font-family:Cairo,sans-serif;font-size:12.5px;font-weight:800;color:#f2e6c6;text-align:center;white-space:nowrap;' +
+        'height:44px;min-width:44px;box-sizing:border-box;z-index:61;cursor:pointer';
       const sp = document.createElement('span');
       sp.style.cssText = 'white-space:nowrap';
       const tri = document.createElement('i');
@@ -667,8 +667,8 @@ function fpHitBoxes() {
     const hy = (-head.y * 0.5 + 0.5) * H;
     const p = S.players[o.pid];
     const nm = p ? p.name : '';
-    const ww = Math.max(64, nm.length * 7.2 + 20);
-    const hh = 32;
+    const ww = Math.max(72, nm.length * 7.6 + 26);   // مساحة لمس مريحة للأصابع
+    const hh = 44;
     const cx = (head.x * 0.5 + 0.5) * W;
     const clampX = v2 => Math.max(v2 / 2 + 2, Math.min(W - v2 / 2 - 2, cx));
     const sel = !!(FP.target && p && FP.target.p && FP.target.p.id === p.id);
@@ -681,7 +681,13 @@ function fpHitBoxes() {
     b.style.background = sel ? 'rgba(200,162,74,.35)' : 'rgba(10,9,8,.72)';
     b.style.boxShadow = sel ? '0 0 16px rgba(200,162,74,.6)' : 'none';
     if (b._name) b._name.textContent = nm; else b.textContent = nm;
-    b.onclick = (ev) => { ev.stopPropagation(); fpPickPlayer(o); };
+    // لمس أسرع وأضمن من click (ومايتأثرش بالسحب)
+    b.onpointerdown = (ev) => {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      fpPickPlayer(o);
+    };
+    b.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); fpPickPlayer(o); };
     b.dataset.pid = String(o.pid);
   });
   for (let k = list.length; k < layer.children.length; k++) layer.children[k].style.display = 'none';
@@ -1992,8 +1998,8 @@ function endGame(team) {
     const cls = 'res-tag ' + (r.team === 'mafia' ? 'tag mafia' : (r.team === 'judge' ? 'tag' : 'tag good'));
     const star = r.team === team ? ' ★' : '';
     const label = `${p.id + 1}. ${p.name}${p.isHuman ? ' (انت)' : ''}`;
-    const nameHtml = p.alive ? label : `<s>${label}</s>`;      // الشطب على الاسم بس، مش على الشارة
-    return `<div class="li res"><span class="res-name">${nameHtml}</span><span class="${cls}">${r.name}${star}</span></div>`;
+    // الشطب بخط CSS جوّه خلية الاسم بس (مش <s> عشان مايعديش على الشارة)
+    return `<div class="li res"><span class="res-name${p.alive ? '' : ' dead'}">${label}</span><span class="${cls}">${r.name}${star}</span></div>`;
   }).join('');
   const mafiaCount = S.players.filter(p => ROLES[p.role].team === 'mafia').length;
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
