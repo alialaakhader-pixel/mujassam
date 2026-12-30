@@ -515,12 +515,18 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       // Front 180 degrees carries the photo exactly once, left to right. The back
       // has no photo of its own, so it takes the photo's own edge column: a plain
       // painted back instead of a mirrored copy of the face.
-      const u = a <= H
-        ? 0.5 + 0.5 * (t / H)                                  // front: photo left to right
-        : (t > 0 ? 0.995 : 0.005);                              // back: photo's edge column
       const v = clamp(P[v3 + 1] + 0.5, 0, 1);
-      if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
-      else { U[i] = u; U[i + 1] = v; }
+      if (a > H) {
+        // Back: no photo of its own. Sample the photo's own border (outside the
+        // object crop) so the back is plain dark stone, not a bright copy of the
+        // crop's edge or a mirrored second face.
+        U[i] = 0.015;
+        U[i + 1] = clamp(0.02 + 0.96 * v, 0.01, 0.99);
+      } else {
+        const u = 0.5 + 0.5 * (t / H);                          // front: photo left to right
+        if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
+        else { U[i] = u; U[i + 1] = v; }
+      }
     }
   }
   mesh.template = type;
