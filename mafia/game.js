@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1628';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1628';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1628';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1628';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1628';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1628';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1628';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1628';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1633';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1633';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1633';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1633';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1633';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1633';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1633';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1633';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -861,6 +861,7 @@ function fpCanvasPick(ev) {
       if (ROLES[pl.role].team === team) { window.__fpLast.stage = 'teammate'; return; }
     }
     window.__fpLast.stage = 'pick';
+    try { SFX.confirmClick(); } catch (e) {}
     fpPickPlayer(o);
   } catch (e) { try { console.error('fpCanvasPick', e && e.message); } catch (_) {} }
 }
@@ -1412,6 +1413,7 @@ let trialSceneDone = false;
 function trialCutscene() {
   if (trialSceneDone) return;
   trialSceneDone = true;
+  try { SFX.startHit(); } catch (e) {}
   try { SFX.scare(); } catch (e) {}
   try {
     if (!document.getElementById('cineFix')) {          // تنسيق الكت سين (طبقة الربط بس)
@@ -1428,6 +1430,21 @@ function trialCutscene() {
   try { cameraTo([-2.4, 5.0, 8.2], [0, 0.9, 0], 2600); } catch (e) {}
   // حركة واحدة بس: تخلص قبل بداية الليل بفترة كافية عشان ما تتعاركش مع كاميرا اللعب
   setTimeout(() => { try { speakTrial(); } catch (e) {} }, 900);
+}
+
+/* مرحلة التقديم: كل لاعب يعرّف نفسه — ١٥ ثانية (دليل التشغيل) */
+let introDone = false;
+function introPhase() {
+  if (introDone) return;
+  introDone = true;
+  const meP = me();
+  try { judgeSay('استعدوا… كل واحد يعرّف نفسه.', 2000); } catch (e) {}
+  setActions([
+    { label: 'خلّصت التقديم', cls: 'ghost', onClick: () => { setActions([]); turnClockEnd(); startNight(); } },
+  ]);
+  turnClock('عرّف نفسك' + (meP ? ' — ' + meP.name : ''), Math.max(2, pt('intro')) * 1000, () => {
+    setActions([]); startNight();
+  });
 }
 
 function speakTrial() {
@@ -1451,7 +1468,9 @@ function speakTrial() {
     }
   } catch (e) { spoken = false; }
   thunder();
+  try { SFX.cardShuffle(); } catch (e) {}
   try { judgeDealCards(8); } catch (e) {}      // الحكم بيوزّع الكروت
+  setTimeout(() => { try { SFX.cardFlip(); } catch (e) {} }, 900);
   if (!trialSceneDone) trialBanner(spoken ? 2200 : 3200);   // الكت سين بيعرضها بنفسه
   return spoken;
 }
@@ -2028,8 +2047,23 @@ function sniperStep(next) {
   if (!s) return next();
   if (s.isHuman) {
     Promise.resolve(eyesWakeFor(s)).then(() => setTimeout(() => enterFP(s, (t) => {
-      if (t) { S.shot = t.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', 'طلقة'); }
-      next();
+      if (!t) { log('الحكم: القناص ما اختارش — الطلقة ما اتخصمتش.', 'طلقة'); return next(); }   // التخطي مش بيخصم
+      try { judgeSay('أكد اختيارك.', 1400, { night: true }); } catch (e) {}
+      setActions([
+        { label: 'أكد الطلقة على ' + t.name, cls: 'primary', onClick: () => {
+          setActions([]); turnClockEnd();
+          S.shot = t.id; S.sniperUsed = true;
+          log('الحكم: طلقة واحدة كسرت سكون الليل.', 'طلقة');
+          next();
+        } },
+        { label: 'إلغاء', cls: 'ghost', onClick: () => { setActions([]); turnClockEnd(); log('الحكم: القناص ألغى الطلقة.', 'طلقة'); next(); } },
+      ]);
+      turnClock('تأكيد الطلقة', Math.max(2, pt('sniperConfirm')) * 1000, (how) => {
+        if (how !== 'timeout') return;
+        setActions([]);
+        log('الحكم: مافيش تأكيد — الطلقة ما اتخصمتش.', 'طلقة');
+        next();
+      });
     }, 'kill'), 260));
     return;
   }
@@ -2110,10 +2144,19 @@ function killPlayer(id, cb) {
   }
   if (p.role === 'avenger') {
     if (p.isHuman) {
-      askTarget('الانتقام', 'انت الولد الصالح المنتقم — اختار لاعب يخرج معاك.', q => q.alive, (t) => {
+      let avDone = false;
+      const avEnd = (t) => {
+        if (avDone) return; avDone = true;
+        turnClockEnd();
         if (t) { log(`الحكم: <b>${p.name}</b> خرج ومعه <b>${t.name}</b>.`, 'انتقام'); killPlayer(t.id, () => { checkWin(); cb && cb(); }); }
         else { checkWin(); cb && cb(); }
+      };
+      turnClock('الانتقام — اختار', Math.max(2, pt('avenger')) * 1000, () => {
+        log('الحكم: المنتقم ما اختارش — مفيش انتقام.', 'انتقام');
+        try { showScreen('modal', false); } catch (e) {}
+        avEnd(null);
       });
+      askTarget('الانتقام', 'انت الولد الصالح المنتقم — اختار لاعب يخرج معاك.', q => q.alive, avEnd);
       return;                       // ممنوع نكمّل: كان cb بيتنادى مرتين (الجولة كانت بتتقدم مرتين)
     } else {
       const t = pickAITarget(p, alivePlayers().filter(q => q.id !== p.id));
@@ -2138,6 +2181,7 @@ function startDay() {
 }
 
 function startDayInner() {
+  try { SFX.morning(); } catch (e) {}
   try { SFX.startDay(); } catch (e) {}
   eyesDay();
   S.phase = 'day';
@@ -2588,7 +2632,7 @@ function showDefense(target) {
   card.innerHTML = `<h2>دفاع أخير: ${target.name}</h2>
     <p id="defLine" class="muted">…</p>
     <div class="defbar"><span id="defBar"></span></div>
-    <p id="defClock" class="muted defclock">متبقي ${Math.round(pt('vote'))} ثانية للتصويت</p>
+    <p id="defClock" class="muted defclock">متبقي ${pt('defend')} ثانية للدفاع</p>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="defKeep">خلّص الدفاع — للتصويت النهائي</button>
     </div>`;
@@ -2690,7 +2734,7 @@ function startDefTimer(card) {
   const bar = card.querySelector('#defBar');
   const clock = card.querySelector('#defClock');
   const keep = card.querySelector('#defKeep');
-  const total = Math.max(1, Math.round(pt('vote')));
+  const total = Math.max(1, pt('defend')) * 1000;   // ms — كان بيعد بالملي ثانية فكان بيخلص فورًا
   const stepMs = FAST_TIMERS ? 1 : 200;
   const deadline = Date.now() + total;
   let left = total, done = false;
@@ -2698,7 +2742,7 @@ function startDefTimer(card) {
     left = Math.max(0, deadline - Date.now());
     if (bar) bar.style.width = Math.max(0, Math.min(100, (left / total) * 100)).toFixed(1) + '%';
     if (clock) {
-      clock.textContent = left > 0 ? `متبقي ${Math.ceil(left / 1000)} ثانية للتصويت` : 'خلص الوقت';
+      clock.textContent = left > 0 ? `متبقي ${Math.ceil(left / 1000)} ثانية للدفاع` : 'خلص وقت الدفاع';
       clock.classList.toggle('warn', left <= 10000);
     }
   };
@@ -2747,6 +2791,7 @@ function endGame(team) {
   try { const jb = document.getElementById('judgeBanner'); if (jb) { jb.style.display = 'none'; jb.style.opacity = '0'; } } catch (e) {}
   try { SFX.reveal(); } catch (e) {}
   judgeSay(team === 'mafia' ? 'انتصرت المافيا.' : 'انتصر الصالحون.', 2200);
+  try { team === 'mafia' ? SFX.winMafia() : SFX.winGood(); } catch (e) {}
   S.over = true;
   setActions([]);
   // شاشة النتيجة لازم تبان فوق مشهد العين — ننضّف الـoverlay الأول
@@ -3161,6 +3206,7 @@ function pickArVoice() {
   } catch (e) { return null; }
 }
 function judgeSay(text, ms, opts) {
+  try { SFX.duck && SFX.duck(true); setTimeout(() => { try { SFX.duck && SFX.duck(false); } catch (e) {} }, (ms || 2000) + 300); } catch (e) {}
   bannerQueue(() => {
     // بانر خاص بالليل لو اتأخر للنهار يتلغى — مفيش «يصحى» في النهار
     if (opts && opts.night && S.phase !== 'night') return;
@@ -3460,6 +3506,7 @@ function wireUI() {
     const r = ROLES[p.role];
     $('roleFor').textContent = `${p.name} — دورك`;
     $('roleName').textContent = r.name;
+    try { SFX.roleTone(r.team); } catch (e) {}
     $('roleTeam').textContent = r.team === 'mafia' ? 'فريق المافيا' : (r.team === 'judge' ? 'الحكم — مش بيلعب ومش بيتصوّت عليه' : 'فريق الصالحين');
     $('roleTeam').className = 'team ' + (r.team === 'mafia' ? 'tag mafia' : 'tag good');
     $('roleDesc').textContent = r.desc;
@@ -3498,6 +3545,41 @@ function wireUI() {
     }
   } catch (e) { try { console.error('timesPanel', e && e.message); } catch (_) {} }
 
+  // لوحة الصوت: مستويات مستقلة للحكم/المؤثرات/الموسيقى + اختبار
+  try {
+    const host = document.getElementById('startScreen');
+    if (host && !document.getElementById('volPanel')) {
+      const box = document.createElement('div');
+      box.id = 'volPanel'; box.className = 'card'; box.style.marginTop = '10px'; box.style.padding = '10px 12px';
+      const t = document.createElement('div');
+      t.className = 'muted'; t.style.marginBottom = '6px'; t.textContent = 'الصوت';
+      box.appendChild(t);
+      const mk = (kind, label) => {
+        const w = document.createElement('label');
+        w.className = 'muted'; w.style.fontSize = '12px'; w.style.display = 'inline-flex';
+        w.style.alignItems = 'center'; w.style.gap = '6px'; w.style.marginRight = '10px';
+        w.textContent = label;
+        const r = document.createElement('input');
+        r.type = 'range'; r.min = '0'; r.max = '1'; r.step = '0.05';
+        let saved = 0.8;
+        try { const v = localStorage.getItem('el6vol_' + kind); if (v != null) saved = +v; } catch (e) {}
+        r.value = saved;
+        r.oninput = () => { try { SFX.setVolume(kind, +r.value); } catch (e) {} };
+        w.appendChild(r); return w;
+      };
+      const row = document.createElement('div');
+      row.className = 'row'; row.style.flexWrap = 'wrap'; row.style.alignItems = 'center';
+      row.appendChild(mk('judge', 'الحكم'));
+      row.appendChild(mk('sfx', 'المؤثرات'));
+      row.appendChild(mk('music', 'الموسيقى'));
+      const test = document.createElement('button');
+      test.className = 'ghost'; test.textContent = 'اختبر الصوت';
+      test.onclick = () => { try { SFX.banner(); setTimeout(() => SFX.confirmClick(), 220); } catch (e) {} };
+      row.appendChild(test);
+      box.appendChild(row); host.appendChild(box);
+    }
+  } catch (e) { try { console.error('volPanel', e && e.message); } catch (_) {} }
+
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
@@ -3506,12 +3588,12 @@ function wireUI() {
 
     if (JUDGE.on) {
       setTimeout(() => { judgeCamera(); judgeRender(); }, 6300);
-      setTimeout(() => startNight(), 6900);
+      setTimeout(() => introPhase(), 6900);
       setInterval(() => { if (JUDGE.on) judgeRender(); }, 2500);
       return;
     }
     setTimeout(() => { if (!NOEYES && !eyeEnter()) console.warn('eye: no seat'); }, 7000);
-    setTimeout(() => startNight(), 7600);
+    setTimeout(() => introPhase(), 7600);
   };
 }
 

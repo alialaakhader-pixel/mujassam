@@ -39,6 +39,21 @@ export function createMafiaAudio(opts = {}) {
     sfxGain = ctx.createGain(); sfxGain.gain.value = 0.9; sfxGain.connect(master);
     return ctx;
   }
+  // ---------- مستويات صوت مستقلة + خفض الموسيقى وقت كلام الحكم ----------
+  function setVolume(kind, v) {
+    if (!ensureCtx()) return;
+    const k = Math.max(0, Math.min(1, +v || 0));
+    try {
+      if (kind === 'music') musicGain.gain.value = 0.3 * k;
+      else if (kind === 'sfx') sfxGain.gain.value = 1.2 * k;
+      else master.gain.value = muted ? 0 : k;
+      localStorage.setItem('el6vol_' + kind, String(k));
+    } catch (e) {}
+  }
+  function duck(on) {
+    if (!ensureCtx() || !musicGain) return;
+    try { musicGain.gain.setTargetAtTime(on ? 0.03 : 0.16, ctx.currentTime, 0.15); } catch (e) {}
+  }
   // تفعيل عند أول تفاعل (شرط المتصفحات)
   const unlock = () => { ensureCtx(); };
   window.addEventListener('pointerdown', unlock, { once: true });
@@ -148,6 +163,40 @@ export function createMafiaAudio(opts = {}) {
       tone({ freq: 320, freqEnd: 70, type: 'sawtooth', dur: 0.35, vol: 0.3 });
       tone({ freq: 62, type: 'sine', at: 0.06, dur: 0.5, vol: 0.35 });
     },
+    startHit() { // ضربة سينمائية للبداية + لمعة معدنية للشعار
+      tone({ freq: 48, freqEnd: 26, type: 'sine', dur: 2.2, vol: 0.6 });
+      noise({ dur: 1.4, vol: 0.28, filterFreq: 1800, filterEnd: 120, type: 'lowpass', q: 0.8 });
+      [1568, 2093, 2637].forEach((f, i) => tone({ freq: f, type: 'sine', at: 0.35 + i * 0.05, dur: 0.9, vol: 0.07 }));
+    },
+    air() { // انتقال الشاشة: هواء قصير منخفض
+      noise({ dur: 0.6, vol: 0.16, filterFreq: 300, filterEnd: 1400, type: 'bandpass', q: 0.6 });
+    },
+    cardShuffle() { // خلط ورق
+      for (let i = 0; i < 5; i++) noise({ at: i * 0.06, dur: 0.07, vol: 0.13, filterFreq: 3400, filterEnd: 1400, type: 'bandpass', q: 1.4 });
+    },
+    cardFlip() { // قلب بطاقة
+      noise({ dur: 0.09, vol: 0.16, filterFreq: 2600, filterEnd: 900, type: 'bandpass', q: 1.2 });
+      tone({ freq: 1200, type: 'sine', at: 0.02, dur: 0.12, vol: 0.05 });
+    },
+    roleTone(team) { // نغمة تعريفية لكل فريق (بدون كشف)
+      const base = team === 'mafia' ? 138 : (team === 'judge' ? 174 : 220);
+      tone({ freq: base, type: 'triangle', dur: 0.5, vol: 0.14 });
+      tone({ freq: base * 1.5, type: 'sine', at: 0.09, dur: 0.45, vol: 0.08 });
+    },
+    confirmClick() { // نقرة تأكيد هادئة
+      tone({ freq: 880, freqEnd: 620, type: 'sine', dur: 0.09, vol: 0.14 });
+    },
+    morning() { // نغمة صعود للصباح
+      [262, 330, 392, 523].forEach((f, i) => tone({ freq: f, type: 'sine', at: i * 0.12, dur: 0.7, vol: 0.1 }));
+      noise({ dur: 1.2, vol: 0.05, filterFreq: 3000, filterEnd: 6000, type: 'highpass' });
+    },
+    winGood() { // انتصار الصالحين: نغمة ذهبية مشرقة
+      [523, 659, 784, 1046].forEach((f, i) => tone({ freq: f, type: 'triangle', at: i * 0.14, dur: 1.1, vol: 0.12 }));
+    },
+    winMafia() { // انتصار المافيا: نغمة داكنة عميقة
+      tone({ freq: 55, freqEnd: 41, type: 'sine', dur: 2.4, vol: 0.4 });
+      [138, 164, 196].forEach((f, i) => tone({ freq: f, type: 'sawtooth', at: i * 0.18, dur: 1.3, vol: 0.08 }));
+    },
     scare() { // كت سين «بدأت المحاكمة»: دقّة عميقة + رعدة + نَفَس صاعد + جرس بعيد
       tone({ freq: 55, freqEnd: 30, type: 'sine', dur: 1.7, vol: 0.55 });
       tone({ freq: 110, freqEnd: 68, type: 'triangle', at: 0.02, dur: 1.2, vol: 0.22 });
@@ -219,6 +268,7 @@ export function createMafiaAudio(opts = {}) {
   }
 
   return {
+    setVolume, duck,
     // موسيقى + مؤثر البداية معًا
     startNight() { ensureCtx(); sfx.nightStart(); startMusic('night'); },
     startDay() { ensureCtx(); sfx.dayStart(); startMusic('day'); },

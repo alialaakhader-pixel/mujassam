@@ -187,7 +187,12 @@
   .sw i{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:#8a8272;transition:transform .18s,background .18s}
   .sw.on{background:rgba(143,31,31,.35);border-color:rgba(200,162,74,.8)}
   .sw.on i{transform:translateX(-22px);background:var(--gold-soft)}
-</style>
+#turn.warn2{box-shadow:0 0 0 2px rgba(220,60,60,.9) inset,0 0 20px rgba(220,60,60,.55)}
+  #turn.warn2 #turnT{color:#ff8a8a}
+  input[type=range]{accent-color:#c9a24a;height:18px}
+  #volPanel input[type=range]{width:120px}
+  #timesPanel input[type=number]{background:rgba(10,9,7,.85);border:1px solid rgba(200,162,74,.45);border-radius:8px;color:#f2e7cf;padding:4px 6px}
+  </style>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -287,8 +292,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-1628","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-1633","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-1628"></script>
+<script type="module" src="./game.js?v=20261230-1633"></script>
 </body>
 </html>
