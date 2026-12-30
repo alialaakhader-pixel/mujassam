@@ -25,7 +25,12 @@
   .ic svg{display:block}
   .phase-night{border-color:rgba(120,150,220,.45)}
   .phase-day{border-color:rgba(200,162,74,.6)}
-  .log{position:fixed;top:58px;left:10px;width:min(310px,46vw);max-height:44vh;overflow:auto;pointer-events:auto;
+  .log-head{position:fixed;left:10px;top:58px;z-index:10061;display:flex;align-items:center;gap:8px;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:5px 8px;pointer-events:auto;
+    font-family:'Cairo',sans-serif;font-size:11.5px;font-weight:700;color:#d8cfbc;backdrop-filter:blur(6px)}
+  .log-head .tg{font-size:10.5px;padding:3px 9px;border-radius:8px;border:1px solid rgba(200,162,74,.5);
+    background:rgba(20,19,16,.9);color:#e8dcc2;font-family:inherit;font-weight:700;cursor:pointer}
+  .log{position:fixed;top:92px;left:10px;width:min(300px,42vw);max-height:30vh;overflow:auto;pointer-events:auto;
     background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px;font-size:12.5px;line-height:1.55;
     backdrop-filter:blur(6px);display:none}
   .log.on{display:block}
@@ -100,13 +105,14 @@
   .toast{position:fixed;left:50%;bottom:118px;top:auto;transform:translateX(-50%);background:rgba(20,18,14,.95);
     border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;z-index:10060;opacity:0;transition:.3s;pointer-events:none}
   .toast.on{opacity:1}
-  @media(max-width:520px){ .log{width:min(236px,60vw);max-height:34vh;font-size:11px;padding:7px 9px} .card{padding:16px 14px}
+  @media(max-width:520px){ .log{width:min(214px,56vw);max-height:26vh;font-size:11px;padding:7px 9px} .card{padding:16px 14px}
     /* الشيبس كانت بتركب على بعضها على 390px */
     .topbar{flex-wrap:wrap;column-gap:18px;row-gap:10px;padding:8px 10px;justify-content:flex-start}
     .chip{font-size:11px;padding:5px 9px;gap:6px;white-space:nowrap}
     .chip b{font-size:11px}
     .mute-chip{font-size:13px;padding:4px 7px}
-    .log{top:104px} }
+    .log{top:104px}
+    .log-head{font-size:11px;padding:4px 7px;max-width:min(214px,56vw)} }
   /* شاشة النتيجة: صفوف مضغوطة على الموبايل عشان كل اللاعبين يبانوا مرة واحدة */
   .list.res-list{max-height:58vh;overflow:auto}
   @media(max-width:520px){
@@ -231,8 +237,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-0424","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-0444","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-0424"></script>
+<script type="module" src="./game.js?v=20261230-0444"></script>
 </body>
 </html>

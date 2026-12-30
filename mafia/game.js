@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0424';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0424';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0424';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0424';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0424';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0424';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0424';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0424';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0444';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0444';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0444';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0444';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0444';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0444';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0444';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0444';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -551,6 +551,7 @@ function enterFP(player, onPick, mode) {
     aimAtTableCentre(player);
   }
   if (FP.anim) FP.anim.point();
+  try { fpPickBtn(true); } catch (e) {}
   hint(mode === 'avenger' ? 'بص على اللي هتاخده معاك ودوس' : 'بص على ضحيتك ودوس عليه');
 }
 function aimAtTableCentre(self) {
@@ -613,6 +614,7 @@ function fpAimTarget() {
 }
 function fpConfirm() {
   if (!FP.active || FP.confirmT) return;
+  try { fpPickBtn(false); fpFallbackListHide(); } catch (e) {}
   const hit = FP.target;
   FP.confirmT = performance.now();
   if (FP.anim) FP.anim.fist();
@@ -680,7 +682,7 @@ function fpHitBoxes() {
     const head = new THREE.Vector3(o.model.position.x, hy0, o.model.position.z).project(camera);
     const feet = new THREE.Vector3(o.model.position.x, Math.max(o.footY, o.model.position.y + 0.15), o.model.position.z).project(camera);
     const on = Number.isFinite(head.x) && Number.isFinite(head.y) && head.z < 1 &&
-      Math.abs(head.x) < 1.25 && Math.abs(head.y) < 1.3;
+      Math.abs(head.x) < 1.7 && Math.abs(head.y) < 1.7;
     if (!on) { b.style.display = 'none'; return; }
     const hy = (-head.y * 0.5 + 0.5) * H;
     const p = S.players[o.pid];
@@ -758,6 +760,23 @@ function fpAimNearest() {
 }
 
 // خطة إنقاذ أخيرة: قائمة أسماء — اللاعب عمره ما يتزنق من غير طريقة يقتل
+function fpPickBtn(show) {
+  let el = document.getElementById('fpPickBtn');
+  if (!show) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('button');
+    el.id = 'fpPickBtn';
+    el.type = 'button';
+    el.textContent = 'اختيار من الأسماء';
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:92px;z-index:42;' +
+      'background:rgba(16,14,12,.94);border:1px solid rgba(200,162,74,.6);border-radius:12px;color:#f2e6c6;' +
+      'font-family:Cairo,sans-serif;font-weight:800;font-size:13px;padding:11px 16px;min-height:44px;cursor:pointer';
+    el.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); fpFallbackList(); };
+    document.body.appendChild(el);
+  }
+  el.style.display = 'block';
+}
+
 function fpFallbackList() {
   if (!FP.active || FP.confirmT) return;
   let el = document.getElementById('fpFallback');
@@ -800,7 +819,7 @@ function fpFallbackListHide() {
 }
 function fpPickPlayer(o) {
   if (!FP.active || FP.confirmT) return;
-  fpFallbackListHide();
+  fpFallbackListHide(); try { fpPickBtn(false); } catch (e) {}
   const p = S.players[o.pid];
   if (!p) return;
   FP.target = { p, head: new THREE.Vector3(o.model.position.x, o.model.position.y + 1.5, o.model.position.z) };
@@ -1276,6 +1295,36 @@ function speakTrial() {
 /* ============================== UI HELPERS ============================== */
 const $ = (id) => document.getElementById(id);
 const logEl = $('log');
+/* هيدر السجل: عنوان واضح + زرار طي — البانل مايغطّيش الترابيزة */
+let logHeadEl = null;
+function logHead() {
+  if (logHeadEl) return logHeadEl;
+  logHeadEl = document.createElement('div');
+  logHeadEl.id = 'logHead';
+  logHeadEl.className = 'log-head';
+  logHeadEl.innerHTML = '<span class="t">سجل الحكم</span><button class="tg" type="button">طي</button>';
+  logHeadEl.querySelector('.tg').onclick = () => logToggle();
+  document.body.appendChild(logHeadEl);
+  return logHeadEl;
+}
+function logToggle(force) {
+  const el = $('log');
+  const open = force === undefined ? !el.classList.contains('on') : !!force;
+  el.classList.toggle('on', open);
+  logHead();
+  logHeadEl.classList.toggle('open', open);
+  logHeadEl.querySelector('.tg').textContent = open ? 'طي' : 'فتح';
+  layoutLog();
+}
+function layoutLogHead() {
+  logHead();
+  try {
+    const tb = document.querySelector('.topbar');
+    const top = tb ? Math.round(tb.getBoundingClientRect().bottom + 6) : 62;
+    logHeadEl.style.top = top + 'px';
+    logEl.style.top = (top + 34) + 'px';
+  } catch (e) {}
+}
 function log(html, kind = '') {
   const d = document.createElement('div');
   d.innerHTML = kind ? `<span class="k">${kind}</span> ${html}` : html;
@@ -1314,10 +1363,7 @@ function showScreen(id, on = true) {
 }
 // اللوج لازم يتحرك تحت الشيبس — الشيبس بتلتف على الموبايل فطولها بيتغير
 function layoutLog() {
-  try {
-    const tb = document.querySelector('.topbar');
-    if (tb && logEl) logEl.style.top = Math.round(tb.getBoundingClientRect().bottom + 4) + 'px';
-  } catch (e) {}
+  try { layoutLogHead(); } catch (e) {}
 }
 function phaseChip() {
   const el = $('phaseChip');
@@ -1392,6 +1438,7 @@ function newGame(myId) {
     if (tb) logEl.style.top = Math.round(tb.getBoundingClientRect().bottom + 4) + 'px';
   } catch (e) {}
   logEl.classList.add('on');
+  try { layoutLogHead(); logToggle(true); } catch (e) {}
   log('الحكم: المجلس اتقفل. ٢٠ كرسي، عشرين دور، ومحدش عارف مين مين.', 'الحكم:');
 }
 
@@ -1506,6 +1553,7 @@ function startNight() {
   S.phase = 'night';
   phaseChip();
   if (!JUDGE.on) phaseBannerQueued('الليل بدأ — الليلة ' + (S.night || 1), 1800);   // تأكيد بصري مع صوت الحكم
+  try { logToggle(true); } catch (e) {}
   S.kill = null; S.protect = null; S.mute = null; S.check = null; S.shot = null;
   S.mutedToday = null;
   setNightMood(true);
@@ -1741,6 +1789,7 @@ function startDay() {
   S.discussing = false; S.votingNow = false; S.publicAccused = null;
   judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
   if (!JUDGE.on) phaseBannerQueued('النهار — اليوم ' + S.day, 1800);
+  try { logToggle(false); } catch (e) {}      // النهار: السجل مطوي افتراضيًا
   S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
   const alive = alivePlayers();
   const humanMuted = S.mutedToday === S.myId && me().alive;
