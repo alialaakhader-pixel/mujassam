@@ -517,7 +517,10 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     const P = mesh.positions, U = mesh.uvs, S = Math.PI / 2;
     for (let i = 0, v3 = 0; v3 < P.length; v3 += 3, i += 2) {
       const t = Math.atan2(P[v3], P[v3 + 2]);          // -PI..PI, 0 at +z
-      const u = (((t % S) + S) % S) / S;               // 0..1 across each face
+      // The four corners sit at 45/135 degrees, so a per-face 0..1 map collapses
+      // to a single texture column (the shaft rendered black). A cosine across the
+      // angle gives every face the middle ~64% of the photo instead.
+      const u = 0.5 + 0.45 * Math.cos(t);
       const v = clamp(P[v3 + 1] + 0.5, 0, 1);
       if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
       else { U[i] = u; U[i + 1] = v; }
