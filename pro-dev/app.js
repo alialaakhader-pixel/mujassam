@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=191";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=191";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=191";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=191";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=191";
+import { buildMesh, depthMask } from "./mesh-core.js?v=192";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=192";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=192";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=192";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=192";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=191", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=192", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1376,12 +1376,15 @@ function regularBoxPhoto(canvas, ratio, hRatio) {
   const PHt = Math.max(48, Math.min(960, Math.round(PW * (bh / bw))));
   ag.drawImage(cc, 0, 0, PW, PHt);                                       // front: the carton's own rectangle
   const colW = 30;
-  ag.drawImage(cc, 0, 0, 3, bh, PW, 0, colW, PHt);                       // left edge
-  ag.drawImage(cc, Math.max(0, bw - 3), 0, 3, bh, PW + colW, 0, colW, PHt); // right edge
+  // v192: sides and lid are the carton's own body colour, not the photo's
+  // outer 3px (that is background, and it made the box look like painted glass)
   const rowY = PHt + 6;
   const rowH = 30;
-  ag.drawImage(cc, 0, 0, bw, 3, 0, rowY, PW, rowH);                      // lid
-  ag.drawImage(cc, 0, Math.max(0, bh - 3), bw, 3, 0, rowY + rowH + 4, PW, rowH); // base
+  ag.fillStyle = `rgb(${Math.min(255, Math.round(rs / n) + 14)},${Math.min(255, Math.round(gs / n) + 14)},${Math.min(255, Math.round(bs / n) + 14)})`;
+  ag.fillRect(0, rowY, PW, rowH);                                        // lid: a touch lighter
+  ag.fillStyle = `rgb(${Math.round(rs / n)},${Math.round(gs / n)},${Math.round(bs / n)})`;
+  ag.fillRect(PW, 0, colW * 2, PHt);                                     // sides: body colour
+  ag.fillRect(0, rowY + rowH + 4, PW, rowH);                             // base
   ag.globalAlpha = 0.26; ag.fillStyle = "#0a0d14"; ag.fillRect(PW, 0, colW * 2, PHt);
   ag.globalAlpha = 0.14; ag.fillRect(0, rowY + rowH + 4, PW, rowH);
   ag.globalAlpha = 0.05; ag.fillRect(0, rowY, PW, rowH);
@@ -2567,7 +2570,7 @@ async function run(file, backFile) {
           const rb = regularBoxPhoto(img.canvas, picked === "book" ? TYPE_DEPTH.book : TYPE_DEPTH.box, picked === "book" ? 1.45 : 0.52);
           if (rb && rb.mesh.indices.length === 36) {
             mesh = rb.mesh; texCanvas = rb.texCanvas;
-            window.__m360 = { build: "190", photos: 1, method: "regular-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, dims: rb.dims, tris: mesh.indices.length / 3 };
+            window.__m360 = { build: "192", photos: 1, method: "regular-box", picked, detected: window.__detected, maskEdits: maskEditInfo, figure, dims: rb.dims, tris: mesh.indices.length / 3 };
           }
         } catch (e) { mesh = null; }
       }
