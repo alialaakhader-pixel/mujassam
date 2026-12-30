@@ -299,7 +299,7 @@ function buildRoom() {
 /* ============================== TABLE / CHAIRS ============================== */
 const tableGroup = new THREE.Group();
 scene.add(tableGroup);
-let TABLE = { len: 6, wid: 1.75, h: 0.78 };
+let TABLE = { len: 6, wid: 1.75, h: 0.72 };
 
 function seatPositions(n, R) {
   // seats spaced evenly around the circle, each one facing the centre of the table
@@ -604,11 +604,8 @@ function fpNameEl() {
 }
 function enterFP(player, onPick, mode) {
   FP.lookMode = false;
-  if (!FP.scene && !HIDE_HAND) {
-    // لو الإيد لسه ماحمّلتش، منختارش لوحدنا — نعرض قائمة
-    askTarget('اختيار', 'اختار من القائمة.', p => p.id !== S.myId && p.alive && (FP.mode !== 'kill' || ROLES[p.role].team !== shooterTeam()), (t) => onPick(t));
-    return;
-  }
+  // لو الإيد ماحمّلتش مندخلش القائمة على طول — التصويب بالكاميرا لازم يشتغل في كل الأحوال،
+  // والقائمة موجودة كزر جوه وضع التصويب (اختيار من الأسماء).
   // مهم: نخرج من وضع «منظور العين» الأول، وإلا كاميرا العين بترجّع الكاميرا لمستوى الكرسي كل فريم
   try { if (EYE.on) eyeExit(); } catch (e) {}
   FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0; FP.shooter = player; FP.noChips = true;
@@ -638,12 +635,17 @@ function enterFP(player, onPick, mode) {
     const sx = seatO ? seatO.seat.x : (pos.x / 0.95);
     const sz = seatO ? seatO.seat.z : (pos.z / 0.95);
     const len = Math.hypot(sx, sz) || 1;
-    const outX = sx + (sx / len) * 0.30;      // ٠.٣ م بعيد عن الطاولة
-    const outZ = sz + (sz / len) * 0.30;
-    camera.position.set(outX, 1.78, outZ);
-    FP.aimTarget = new THREE.Vector3(0, (typeof TABLE !== 'undefined' && TABLE.h) ? TABLE.h : 0.78, 0);
+    // الكاميرا قدّام الكرسي (ناحية الطاولة) مش وراه — ورا الكرسي كان بيحجب نص الشاشة
+    const C = FP.camCfg || {};
+    const back = C.back != null ? C.back : 0.10;     // قد إيه ناحية الطاولة
+    const camY = C.y != null ? C.y : 1.58;
+    const camFov = C.fov != null ? C.fov : 80;
+    const inX = sx - (sx / len) * back;
+    const inZ = sz - (sz / len) * back;
+    camera.position.set(inX, camY, inZ);
+    FP.aimTarget = new THREE.Vector3(0, (typeof TABLE !== 'undefined' && TABLE.h) ? TABLE.h : 0.72, 0);
     FP.lookMode = true;
-    camera.fov = 70; camera.updateProjectionMatrix();
+    camera.fov = camFov; camera.updateProjectionMatrix();
     camera.lookAt(FP.aimTarget);
     camera.updateMatrixWorld();
     FP.yaw = camera.rotation.y; FP.pitch = camera.rotation.x;
@@ -1192,23 +1194,52 @@ function buildTableAndSeats() {
   charGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); if (o.isSprite && o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } });
   while (tableGroup.children.length) tableGroup.remove(tableGroup.children[0]);
   charGroup.children.slice().forEach(c => charGroup.remove(c));
+
+// خامة خشب حقيقية بعروق — اللون السادة كان بيخلي الطاولة تبان حيطة
+function makeWoodTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 1024;
+  const g = c.getContext('2d');
+  g.fillStyle = '#6b4326'; g.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 300; i++) {
+    const y = Math.random() * 1024;
+    const amp = 5 + Math.random() * 24;
+    const ph = Math.random() * Math.PI * 2;
+    const dark = Math.random() < 0.5;
+    g.strokeStyle = dark
+      ? 'rgba(' + (34 + Math.random() * 26) + ',' + (20 + Math.random() * 16) + ',10,' + (0.14 + Math.random() * 0.4) + ')'
+      : 'rgba(' + (190 + Math.random() * 50) + ',' + (140 + Math.random() * 40) + ',95,' + (0.05 + Math.random() * 0.12) + ')';
+    g.lineWidth = 0.8 + Math.random() * 3.2;
+    g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= 1024; x += 48) g.lineTo(x, y + Math.sin(ph + (x / 1024) * Math.PI * 2.4) * amp);
+    g.stroke();
+  }
+  const grd = g.createLinearGradient(0, 0, 1024, 1024);
+  grd.addColorStop(0, 'rgba(255,225,180,0.10)');
+  grd.addColorStop(0.45, 'rgba(0,0,0,0.16)');
+  grd.addColorStop(1, 'rgba(255,225,180,0.07)');
+  g.fillStyle = grd; g.fillRect(0, 0, 1024, 1024);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  return t;
+}
+
   charObjs.length = 0;
   builtN = S.N;
 
   const n = S.N;
-  const R = Math.min(1.85, Math.max(1.35, 1.0 + n * 0.045));
+  const R = Math.min(1.85, Math.max(1.35, 1.0 + n * 0.045)) * 0.85;   // قطر أصغر ١٥٪ — الطاولة كانت بتاكل الفرام
   const len = R * 2, wid = R * 2;
-  TABLE = { len, wid, h: 0.78, R };
+  TABLE = { len, wid, h: 0.72, R };
 
   // table
   // round table: pedestal + felt top + thin gold rim
-  const topY = 0.78;
+  const topY = 0.72;
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x14121a, roughness: 0.62, metalness: 0.25 });
   // سطح الطاولة: قماش أسود مطفي — انعكاس الإضاءة عليه هو اللي كان بيخليه يقرأ بني
+  const woodTex = makeWoodTexture();
   const feltMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1a1a22, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.06,
-    specularIntensity: 0.35, sheen: 0.6, sheenRoughness: 0.7, sheenColor: 0x3a3a48,
-    emissive: 0x0a0a10, emissiveIntensity: 0.55,
+    map: woodTex, color: 0x6a4830, roughness: 0.42, metalness: 0.0,
+    clearcoat: 0.35, clearcoatRoughness: 0.55, envMapIntensity: 0.22,
   });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.32, metalness: 0.9 });
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.62, topY - 0.06, 28), baseMat);
@@ -1222,6 +1253,26 @@ function buildTableAndSeats() {
   const rim = new THREE.Mesh(new THREE.TorusGeometry(R - 0.01, 0.035, 12, 72), goldMat);
   rim.rotation.x = Math.PI / 2; rim.position.y = topY;
   tableGroup.add(rim);
+
+  // كروت وكبايات على السطح — بتكسر الفراغ وبتخلي الطاولة تقرا كطاولة
+  const cardMat = new THREE.MeshStandardMaterial({ color: 0xbfb6a2, roughness: 0.85 });
+  const cardGeo = new THREE.BoxGeometry(0.15, 0.006, 0.10);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.4;
+    const rr = R * (0.26 + 0.30 * ((i % 3) / 2));
+    const card = new THREE.Mesh(cardGeo, cardMat);
+    card.position.set(Math.cos(a) * rr, topY + 0.005, Math.sin(a) * rr);
+    card.rotation.y = a + 0.5;
+    tableGroup.add(card);
+  }
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xdfe8ef, roughness: 0.12, metalness: 0.0, transparent: true, opacity: 0.32 });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 1.1;
+    const rr = R * 0.60;
+    const gl = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.032, 0.095, 14), glassMat);
+    gl.position.set(Math.cos(a) * rr, topY + 0.048, Math.sin(a) * rr);
+    tableGroup.add(gl);
+  }
   TABLE.h = topY;
 
   // الحكم: مجسم متحرك (هيكل بعظام) بلبس الحكم على راس الطاولة
@@ -1953,9 +2004,11 @@ function runSteps(steps, done) {
   if (!steps.length) return done();
   const step = steps.shift();
   const nm = step.name || '';
+  try { (window.__steps = window.__steps || []).push('>' + nm + '@d' + S.day + S.phase); if (window.__steps.length > 80) window.__steps.shift(); } catch (e) {}
   let moved = false;
   const next = () => {
     if (moved) return; moved = true;
+    try { (window.__steps = window.__steps || []).push('<' + nm); } catch (e) {}
     clearTimeout(hardT);
     try { turnClockEnd(); } catch (e) {}
     const gap = Math.max(1, pt('nightGap')) * 1000;
@@ -1986,7 +2039,18 @@ function flowWatchdog() {
     const modalOpen = !!(modal && getComputedStyle(modal).display !== 'none' && modal.getBoundingClientRect().height > 4);
     const turnEl = document.getElementById('turn');
     const turnOn = !!(turnEl && turnEl.classList.contains('on'));
-    if (modalOpen || turnOn || FP.active || FP.show || EYE.on || JUDGE.on) { STALL.n = 0; return; }
+    // مؤقت الدور ممكن يفضل متوقف للأبد: الصفحة بتاخد blur (كيبورد/إعلان/تبديل تطبيق) من غير focus
+    // وبعدها الجولة كلها تقف. بنرجّعه أول ما الصفحة تبان، أو بعد دقيقتين لو لسه مش باين.
+    if (turnOn && TURN.paused && window.__autoPaused) {
+      const pms = Date.now() - (TURN.pausedAt || 0);
+      if (!document.hidden && (document.hasFocus() || pms > 20000)) {
+        window.__autoPaused = false;
+        try { turnResume(); } catch (e) {}
+      }
+    }
+    // مؤقت واقف مش بيتحرك ومفيش مودال مفتوح = عطل، مش انتظار (مش بنستنى المستخدم يقرا قوانين)
+    const frozen = turnOn && !modalOpen && !document.hidden && TURN.lastPaint && (Date.now() - TURN.lastPaint > 45000);
+    if ((modalOpen || turnOn || FP.active || FP.show || EYE.on || JUDGE.on) && !frozen) { STALL.n = 0; return; }
     STALL.n++;
     if (STALL.n < 14) return;              // ~14 ثانية سكون = عالق
     STALL.n = 0;
@@ -2531,6 +2595,7 @@ function turnClock(label, ms, onDone, opts) {
   TURN.total = total; TURN.deadline = Date.now() + total; TURN.onDone = onDone || null;
   TURN.paused = false; TURN.label = label || '';
   const paint = () => {
+    TURN.lastPaint = Date.now();
     const left = Math.max(0, TURN.deadline - Date.now());
     if (tt) tt.textContent = AR(Math.ceil(left / 1000)) + ' ث';
     if (bar) bar.style.width = Math.max(0, Math.min(100, (left / TURN.total) * 100)).toFixed(1) + '%';
@@ -2557,7 +2622,7 @@ function turnClock(label, ms, onDone, opts) {
 }
 function turnPause() {
   if (TURN.paused || !turnTickId) return false;
-  TURN.paused = true; TURN.leftAtPause = Math.max(0, TURN.deadline - Date.now());
+  TURN.paused = true; TURN.pausedAt = Date.now(); TURN.leftAtPause = Math.max(0, TURN.deadline - Date.now());
   try { hint('الجولة متوقفة مؤقتًا'); } catch (e) {}
   return true;
 }
@@ -3478,6 +3543,7 @@ function pickArVoice() {
   } catch (e) { return null; }
 }
 function judgeSay(text, ms, opts) {
+  if (FAST_TIMERS) ms = Math.min(ms || 0, 60);   // وضع الاختبار السريع بس
   try { SFX.duck && SFX.duck(true); setTimeout(() => { try { SFX.duck && SFX.duck(false); } catch (e) {} }, (ms || 2000) + 300); } catch (e) {}
   bannerQueue(() => {
     // بانر خاص بالليل لو اتأخر للنهار يتلغى — مفيش «يصحى» في النهار
@@ -4232,6 +4298,7 @@ window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
 };
+window.__aimCam = (o) => { FP.camCfg = Object.assign(FP.camCfg || {}, o || {}); return FP.camCfg; };
 window.__fpSet = (o) => { FP.frame = Object.assign(FP.frame || {}, o || {}); return FP.frame; };
 window.__dbg = () => ({
   over: !!S.over,
@@ -4371,7 +4438,7 @@ function animate() {
     sp.material.opacity = 0.045 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.25 + i));
   });
   redRim.intensity = 8 + Math.sin(t * 0.9) * 1.6;
-  renderer.render(scene, camera);
+  if (!window.__noRender) renderer.render(scene, camera);
   if (!FP.active) fpClearHitBoxes();
   if (FP.scene && FP.show && FP.active) {
     renderer.autoClear = false;
