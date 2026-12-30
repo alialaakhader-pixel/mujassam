@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0221';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0221';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0221';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0221';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0221';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0221';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0221';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0221';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0238';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0238';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0238';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0238';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0238';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0238';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0238';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0238';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -60,6 +60,7 @@ const S = {
 /* ============================== THREE SETUP ============================== */
 const canvas = document.getElementById('c');
 const LITE = new URLSearchParams(location.search).has('lite');
+const NOEYES = new URLSearchParams(location.search).has('noeyes');   // مشهد العين من Muse ثقيل — مفتاح للتحقق وللأجهزة الضعيفة
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
 const DEVICE_DPR = window.devicePixelRatio || 1;
@@ -1230,7 +1231,15 @@ function newGame(myId) {
   S.kill = null; S.protect = null; S.protectPrev = null; S.mute = null; S.check = null; S.shot = null;
   S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = [];
   const roles = shuffle(rolePlan(S.N, SETTINGS.mafia));
-  if (JUDGE.on) roles[0] = 'judge';
+  if (JUDGE.on) {
+    // الحكم بياخد كرسي اللاعب البشري، وماينقصش عدد المافيا (كان بياكل دور مافيا ويسيبها ١)
+    const wantMafia = roles.filter(r => ROLES[r].team === 'mafia').length;
+    roles[myId] = 'judge';
+    let have = roles.filter(r => ROLES[r].team === 'mafia').length;
+    for (let i = 0; i < roles.length && have < wantMafia; i++) {
+      if (i !== myId && ROLES[roles[i]].team === 'good' && !['doctor', 'detective', 'mayor'].includes(roles[i])) { roles[i] = 'mafia'; have++; }
+    }
+  }
   S.players = S.cast.map((c, i) => ({
     id: i, name: c.name, slug: c.slug, role: roles[i], alive: true, isHuman: i === myId,
     said: 0, suspicion: {},
@@ -1341,11 +1350,13 @@ function eyes() {
   return EYES;
 }
 function eyesClose() {
+  if (NOEYES) return;
   try { eyes().close({ mode: 'other', night: S.night || 1, holdMs: 0 }); }
   catch (e) { console.warn('eyes close:', e.message); }
 }
 // بيتنادى بس لما الدور اللي بيصحى فيه اللاعب البشري نفسه
 function eyesWakeFor(human) {
+  if (NOEYES) return Promise.resolve();
   try {
     const h = S.players[S.myId];
     if (!h || !h.alive || !human || !human.isHuman) return Promise.resolve();
@@ -1355,7 +1366,7 @@ function eyesWakeFor(human) {
   } catch (e) { console.warn('eyes wake:', e.message); return Promise.resolve(); }
 }
 function eyesDay() {
-  if (JUDGE.on) return;                      // الحكم بيدير الليل والنهار ومش بيغمض عينه
+  if (JUDGE.on || NOEYES) return;                      // الحكم بيدير الليل والنهار ومش بيغمض عينه
   try { eyes().openDay(); } catch (e) { console.warn('eyes day:', e.message); }
 }
 
@@ -1566,6 +1577,7 @@ function killPlayer(id, cb) {
         if (t) { log(`الحكم: <b>${p.name}</b> خرج ومعه <b>${t.name}</b>.`, '🩸'); killPlayer(t.id, () => { checkWin(); cb && cb(); }); }
         else { checkWin(); cb && cb(); }
       });
+      return;                       // ممنوع نكمّل: كان cb بيتنادى مرتين (الجولة كانت بتتقدم مرتين)
     } else {
       const t = pickAITarget(p, alivePlayers().filter(q => q.id !== p.id));
       if (t) { log(`الحكم: <b>${p.name}</b> كان المنتقم — خرج ومعه <b>${t.name}</b>.`, '🩸'); killPlayer(t.id, () => {}); }
@@ -1676,6 +1688,7 @@ function voting() {
     const cands = alive.filter(q => q.id !== p.id);
     const scored = cands.map(c => ({ c, s: (p.suspicion[c.id] ?? 0.3) + Math.random() * 0.25 }));
     scored.sort((a, b) => b.s - a.s);
+    if (!scored.length) return;                       // مفيش حد يتصوّت عليه (كان بيكسر لما يفضل لاعب واحد)
     target = scored[0].c;
     tally[target.id] = (tally[target.id] || 0) + 1;
     log(`<b>${p.name}</b> صوّت لـ<b>${target.name}</b>.`);
@@ -2105,15 +2118,24 @@ function wireUI() {
   $('btnRules').onclick = showRules;
   if ($('btnOnline')) $('btnOnline').onclick = () => { try { setRoomSize(SETTINGS.n); } catch (e) {} openOnlineEntry(); };
   $('btnPickRandom').onclick = () => {
-    const i = Math.floor(Math.random() * S.cast.length);
     const grid = $('pickGrid');
-    grid.querySelectorAll('.pick').forEach((x, k) => x.classList.toggle('sel', k === i));
-    grid.dataset.sel = i;
+    const avail = Array.from(grid.querySelectorAll('.pick'));
+    if (!avail.length) return;
+    const d = avail[Math.floor(Math.random() * avail.length)];
+    d.click();                                        // الضغط بيحدّد slug فعلاً (كان بينضرب class بس والزرار ماكانش بيشتغل)
+    try { d.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
   };
   $('btnPickGo').onclick = () => {
     const grid = $('pickGrid');
-    const slug = grid.dataset.slug;
-    if (!slug) { hint('اختار شخصية الأول'); return; }
+    let slug = grid.dataset.slug;
+    if (!slug) {                                      // مفيش اختيار؟ نختار عشوائي بدل ما الزرار يعلّق
+      const avail = Array.from(grid.querySelectorAll('.pick'));
+      if (!avail.length) { hint('مفيش شخصيات فاضية'); return; }
+      const d = avail[Math.floor(Math.random() * avail.length)];
+      d.click();
+      slug = grid.dataset.slug;
+      if (!slug) { hint('اختار شخصية الأول'); return; }
+    }
     let i = ROSTER.findIndex(r => r.slug === slug);
     if (i < 0) i = +(grid.dataset.sel || 0);
     TAKEN.push(slug);
@@ -2141,7 +2163,7 @@ function wireUI() {
       setInterval(() => { if (JUDGE.on) judgeRender(); }, 2500);
       return;
     }
-    setTimeout(() => { if (!eyeEnter()) console.warn('eye: no seat'); }, 2200);
+    setTimeout(() => { if (!NOEYES && !eyeEnter()) console.warn('eye: no seat'); }, 2200);
     setTimeout(() => startNight(), 2600);
   };
 }
@@ -2426,3 +2448,37 @@ function animate() {
     setTimeout(() => { try { ensureSeats(); } catch (e) {} }, 14000);
   }, 900);
 })();
+
+/* ==================== TEST HOOK — للتحقق المحلي فقط (?testhook=1) ==================== */
+if (new URLSearchParams(location.search).get('testhook') === '1') {
+  window.__mt = {
+    state() {
+      return {
+        phase: S.phase, day: S.day, night: S.night, over: !!S.over,
+        alive: S.players.filter(p => p.alive).map(p => ({ id: p.id, name: p.name, role: p.role })),
+        myId: S.myId, myRole: S.players[S.myId] && S.players[S.myId].role,
+        n: S.players.length, fp: !!FP.active, fpTarget: FP.target ? FP.target.p.id : null,
+      };
+    },
+    setMyRole(r) {
+      const p = S.players[S.myId];
+      if (!p) return null;
+      p.role = r; applyRoleFlag();
+      return p.role;
+    },
+    fpPick(id) {
+      const p = S.players[id];
+      const o = p && objOf(p);
+      if (!o || !FP.active) return false;
+      fpPickPlayer(o);
+      return true;
+    },
+    fpPickAny() {
+      if (!FP.active) return false;
+      const cands = S.players.filter(p => p.alive && p.id !== S.myId);
+      for (const p of cands) { const o = objOf(p); if (o) { fpPickPlayer(o); return true; } }
+      return false;
+    },
+    modalOpen() { const e = $('modal'); return !!(e && e.classList.contains('on')); },
+  };
+}
