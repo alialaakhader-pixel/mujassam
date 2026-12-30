@@ -607,6 +607,8 @@ function enterFP(player, onPick, mode) {
     askTarget('اختيار', 'اختار من القائمة.', p => p.id !== S.myId && p.alive && (FP.mode !== 'kill' || ROLES[p.role].team !== shooterTeam()), (t) => onPick(t));
     return;
   }
+  // مهم: نخرج من وضع «منظور العين» الأول، وإلا كاميرا العين بترجّع الكاميرا لمستوى الكرسي كل فريم
+  try { if (EYE.on) eyeExit(); } catch (e) {}
   FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0; FP.shooter = player; FP.noChips = true;
   try { judgeHud(); } catch (e) {}
   // الحكم بيقف في الناحية المقابلة للاعب عشان يبان في الكادر
@@ -622,9 +624,9 @@ function enterFP(player, onPick, mode) {
   camera.fov = mode === 'kill' || mode === 'avenger' ? 92 : 70; camera.updateProjectionMatrix();
   FP.startedAt = performance.now();
   FP.aimTried = false;
-  if (mode === 'kill' || mode === 'avenger') {
-    // أعلى وأقرب للمركز: الترابيزة كلها تبان
-    camera.position.set(pos.x * 1.04, 3.15, pos.z * 1.04);
+  // كل أوضاع التصويب (مافيا/قناص/منتقم): كاميرا مرفوعة فوق الكرسي بتشوف الترابيزة واللاعبين
+  {
+    camera.position.set(pos.x * 1.38, 2.55, pos.z * 1.38);
     aimAtTableCentre(player);
   }
   if (FP.anim) FP.anim.point();
@@ -663,7 +665,7 @@ function aimAtTableCentre(self) {
   }
   const d = aim.clone().sub(camera.position);
   FP.yaw = Math.atan2(-d.x, -d.z);
-  FP.pitch = Math.max(-0.88, Math.min(-0.16, Math.atan2(d.y, Math.hypot(d.x, d.z)) - 0.19));
+  FP.pitch = Math.max(-0.60, Math.min(-0.10, Math.atan2(d.y, Math.hypot(d.x, d.z)) - 0.10));
   camera.rotation.set(FP.pitch, FP.yaw, 0);
   camera.updateMatrixWorld();
   // لو نص اللاعبين مش في الكادر، نوسّع الزاوية

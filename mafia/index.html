@@ -125,6 +125,9 @@
     border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;z-index:10060;opacity:0;transition:.3s;pointer-events:none}
   .toast.on{opacity:1}
   @media(max-width:520px){ .log{width:min(214px,56vw);max-height:22vh;font-size:11px;padding:7px 9px} .card{padding:16px 14px}
+    /* على الموبايل المودال ياخد الشاشة كلها — مش عايم في نصها بفراغ أسود تحته */
+    #modal .card{min-height:calc(100dvh - 16px);width:100%;display:flex;flex-direction:column}
+    #modal .card .list{flex:1 1 auto;max-height:none}
     /* الشيبس كانت بتركب على بعضها على 390px */
     .topbar{flex-wrap:wrap;column-gap:18px;row-gap:10px;padding:8px 10px;justify-content:flex-start}
     .chip{font-size:11px;padding:5px 9px;gap:6px;white-space:nowrap}
@@ -307,8 +310,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-2341","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-2347","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-2341"></script>
+<script type="module" src="./game.js?v=20261230-2347"></script>
 </body>
 </html>
