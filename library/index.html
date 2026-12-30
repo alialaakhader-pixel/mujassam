@@ -88,7 +88,7 @@ footer a{color:#9DB4FF}
 
 /* ---- قسم فراعنة: هيدر بخلفية حيطة محفورة + صف «من صنعنا» ---- */
 .hero{position:relative;border-radius:20px;overflow:hidden;border:1px solid rgba(233,196,106,.22);margin:6px 0 16px}
-.hero .wall{position:absolute;inset:0;background:url(assets/hiero-wall.jpg?v=2) center/cover no-repeat;opacity:.62;filter:saturate(.85) contrast(1.02)}
+.hero .wall{position:absolute;inset:0;background:url(assets/hiero-wall.jpg?v=3) repeat;background-size:660px auto;opacity:.62;filter:saturate(.85) contrast(1.02)}
 .hero .veil{position:absolute;inset:0;background:linear-gradient(to left,rgba(7,8,13,.96) 0%,rgba(7,8,13,.84) 44%,rgba(7,8,13,.44) 100%)}
 .hero .in{position:relative;padding:24px 22px 22px}
 .eyebrow{display:inline-block;font-size:11px;font-weight:800;letter-spacing:1.5px;color:#E7D08A;background:rgba(233,196,106,.14);border:1px solid rgba(233,196,106,.32);border-radius:999px;padding:4px 11px;margin-bottom:10px}
@@ -103,7 +103,15 @@ footer a{color:#9DB4FF}
 .ours-head .dot{width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg,#E9C46A,#8B5CF6);box-shadow:0 0 10px rgba(233,196,106,.55)}
 .ours-head h3{font-size:15px;margin:0;font-weight:800}
 .ours-head small{color:var(--mut);font-size:11.5px;font-weight:600}
-.ours-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:12px}
+.feat{display:grid;grid-template-columns:212px 1fr;border:1px solid rgba(233,196,106,.34);border-radius:18px;overflow:hidden;background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card));text-decoration:none;color:inherit}
+.feat-img{display:block;background:#0c1020}
+.feat-img img{display:block;width:100%;height:100%;object-fit:cover;min-height:196px}
+.feat-body{padding:16px 18px;display:flex;flex-direction:column;gap:7px}
+.feat-body h4{font-size:18px;margin:0;font-weight:800}
+.feat-body p{font-size:13px;color:var(--mut);line-height:1.8;margin:0;max-width:60ch}
+.feat-top{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--mut);font-weight:700}
+.feat-cta{margin-top:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:6px}
+.feat-cta .dlbtn{min-width:0;padding:9px 16px;font-size:12.5px;text-decoration:none;display:inline-block}
 .card.mine{border-color:rgba(233,196,106,.34);background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card))}
 .card.mine .thumb{background-image:linear-gradient(140deg,rgba(233,196,106,.20),rgba(139,92,246,.22))}
 .badge.mine{background:rgba(233,196,106,.18);color:#F3D98B}
@@ -112,7 +120,10 @@ footer a{color:#9DB4FF}
  .hero .in{padding:18px 15px 16px}
  .hero p{font-size:12.5px;line-height:1.75}
  .hero .stat{font-size:11px;padding:6px 9px}
- .ours-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .feat{grid-template-columns:1fr}
+ .feat-img img{min-height:150px;max-height:170px}
+ .feat-body{padding:13px 14px}
+ .feat-body h4{font-size:16px}
 }
 html,body{max-width:100%;overflow-x:hidden}
 </style>
@@ -238,16 +249,15 @@ function renderOurs() {
   if (!list.length) { row.replaceChildren(); return; }
   row.replaceChildren(...list.map((it) => {
     const el = document.createElement('div');
-    el.className = 'card mine';
-    el.innerHTML = `<a class="hit" href="${it.href}">
-        <span class="thumb has-img"><img decoding="async" alt="${it.n}" src="${it.t}" /></span>
-        <div class="body">
-          <div class="name">${it.n}</div>
-          <div class="row"><span class="badge mine">من صنعنا</span><span>${it.f.toLocaleString('ar-EG')} مثلث</span></div>
-          <div class="row" style="white-space:normal;line-height:1.6">${it.note}</div>
-        </div>
-      </a>
-      <div class="foot"><span class="fmt">GLB · مجاني</span><a class="dlbtn" href="${it.href}">${it.cta}</a></div>`;
+    el.innerHTML = `<a class="feat" href="${it.href}">
+        <span class="feat-img"><img decoding="async" alt="${it.n}" src="${it.t}" /></span>
+        <span class="feat-body">
+          <span class="feat-top"><span class="badge mine">من صنعنا</span><span>${it.f.toLocaleString('ar-EG')} مثلث</span><span>·</span><span>GLB · مجاني</span></span>
+          <h4>${it.n}</h4>
+          <p>${it.note}</p>
+          <span class="feat-cta"><span class="dlbtn">${it.cta}</span><span class="fmt">يفتح على القالب جاهز</span></span>
+        </span>
+      </a>`;
     return el;
   }));
 }
