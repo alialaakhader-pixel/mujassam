@@ -289,7 +289,17 @@ async function hostRoom(name) {
     conns.set(c.peer, c);
     c.on('data', (d) => hostOnData(c, d));
     if (localStream) { try { bindCall(peer.call(c.peer, localStream)); } catch (e) {} }
-    c.on('close', () => { conns.delete(c.peer); roster = roster.filter(p => p.id !== c.peer); broadcastRoster(); showLobby(); });
+    c.on('close', () => {
+      conns.delete(c.peer);
+      roster = roster.filter(p => p.id !== c.peer);
+      broadcastRoster(); showLobby();
+      // أي سؤال مستني رده من اللاعب ده يتلغى فورًا (مايستناش الـ٣٠ ثانية)
+      for (const [k, v] of Array.from(pendingAsks.entries())) {
+        if (v && v.peer === c.peer) { pendingAsks.delete(k); try { v.resolve(null); } catch (e) {} }
+      }
+      // ونبلّغ المحرك إن الكرسي خرج
+      try { window.__netPeerLeft && window.__netPeerLeft(c.peer); } catch (e) {}
+    });
   });
 }
 
@@ -305,7 +315,7 @@ function hostOnData(c, d) {
   }
   if (d.t === 'chat') broadcastAll({ t: 'chat', from: d.from, text: String(d.text).slice(0, 200) });
   if (d.t === 'vote') { try { window.__netVote && window.__netVote(d.from, d.id, d.name); } catch (e) {} }
-  if (d.t === 'answer') { const r = pendingAsks.get(d.id); if (r) { pendingAsks.delete(d.id); r(d.v); } }
+  if (d.t === 'answer') { const r = pendingAsks.get(d.id); if (r) { pendingAsks.delete(d.id); try { r.resolve(d.v); } catch (e) {} } }
 }
 
 function broadcastRoster() {
@@ -350,6 +360,43 @@ function netPanelEl() {
   }
   return el;
 }
+// بانر المرحلة عند الضيف — نفس شكل بانر المضيف
+function guestBanner(text) {
+  let el = document.getElementById('gBanner');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'gBanner';
+    el.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;box-sizing:border-box;padding:104px 18px 152px;' +
+      'text-align:center;pointer-events:none;z-index:390;font-family:Cairo,system-ui,sans-serif;font-weight:800;' +
+      'font-size:clamp(22px,7vw,52px);color:#f3e6c8;text-shadow:0 0 26px rgba(180,30,30,.85),0 0 70px rgba(120,10,10,.7),0 3px 0 #2a0505;' +
+      'opacity:0;transition:opacity .7s ease;background:radial-gradient(60% 50% at 50% 50%,rgba(90,8,8,.28),transparent 70%)';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.opacity = '0'; }, 2200);
+}
+// كارت النتيجة عند الضيف — نفس كارت المضيف
+function guestResult(s) {
+  // كارت الدور مايفضلش فوق كارت النتيجة
+  try { screen('olRole', false); } catch (e) {}
+  let el = document.getElementById('gResult');
+  const win = s && s.winner === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا';
+  const rows = ((s && s.out) || []).map(p =>
+    `<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 8px;border-bottom:1px solid rgba(200,162,74,.15)">` +
+    `<span style="text-decoration:line-through;opacity:.75">${p.name}</span><span style="color:#c8a24a">${p.role || '—'}</span></div>`).join('');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'gResult';
+    el.style.cssText = 'position:fixed;left:10px;right:10px;top:50%;transform:translateY(-50%);z-index:400;' +
+      'background:rgba(14,13,11,.97);border:1px solid rgba(200,162,74,.5);border-radius:18px;padding:16px;' +
+      'color:#f6ecd4;font-family:Cairo,system-ui,sans-serif;max-height:80vh;overflow:auto';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div style="font-size:22px;font-weight:800;text-align:center;margin-bottom:10px">${win}</div>` +
+    `<div style="font-size:12px;opacity:.7;text-align:center;margin-bottom:8px">اللي خرجوا من الجولة</div>${rows}`;
+  el.style.display = 'block';
+}
+
 function showNetPanel() { netPanelEl(); renderNet(); }
 function renderNet() {
   const el = document.getElementById('netPanel');
@@ -399,7 +446,7 @@ function netAsk(peerId, payload) {
     const conn = conns.get(peerId);
     if (!conn) return resolve(null);
     const id = 'ask' + (++askSeq);
-    pendingAsks.set(id, resolve);
+    pendingAsks.set(id, { resolve, peer: peerId });
     try { conn.send({ t: 'ask', id, ...payload }); } catch (e) { pendingAsks.delete(id); return resolve(null); }
     setTimeout(() => { if (pendingAsks.has(id)) { pendingAsks.delete(id); resolve(null); } }, 30000);
   });
@@ -472,7 +519,18 @@ function guestOnData(d) {
   if (d.t === 'roster') { roster = d.players; showLobby(); }
   if (d.t === 'role') { myRole = d.role; }
   if (d.t === 'started') { try { showRoleCard(myRole, false); } catch (e) {} showNetPanel(); }
-  if (d.t === 'state') { lastState = d.s; renderNet(); }
+  if (d.t === 'state') {
+    const prev = lastState || {};
+    lastState = d.s; renderNet();
+    // الضيف يشوف نفس البانر ونفس كارت النتيجة اللي المضيف شايفهم
+    try {
+      if (d.s && d.s.over && !prev.over) { (window.__guestResult || guestResult)(d.s); }
+      else if (d.s && (d.s.phase !== prev.phase || d.s.day !== prev.day || d.s.night !== prev.night)) {
+        const txt = d.s.phase === 'night' ? ('الليل — الليلة ' + (d.s.night || 1)) : ('النهار — اليوم ' + (d.s.day || 1));
+        (window.__guestBanner || guestBanner)(txt);
+      }
+    } catch (e) {}
+  }
   if (d.t === 'ask') { pendingAsk = d; netNote = ''; showNetPanel(); }
   if (d.t === 'tell') { netNote = d.text; renderNet(); }
   if (d.t === 'chat') { appendChat(d.from, d.text); }

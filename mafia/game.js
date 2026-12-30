@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1301';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1301';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1301';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1301';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1301';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1301';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1301';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1301';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1316';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1316';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1316';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1316';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1316';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1316';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1316';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1316';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -2583,6 +2583,7 @@ function checkWin() {
 }
 
 function endGame(team) {
+  S.winner = team;
   try { SFX.reveal(); } catch (e) {}
   judgeSay(team === 'mafia' ? 'المافيا كسبت. اللعبة خلصت.' : 'الصالحون كسبوا. اللعبة خلصت.');
   S.over = true;
@@ -3329,8 +3330,41 @@ window.__netSnapshot = () => {
       banner: bannerEl && bannerEl.style.display !== 'none' ? (bannerEl.textContent || '') : '',
       log: logLines.filter(Boolean),
       voting: !!S.votingNow,
+      over: !!S.over, winner: S.winner || '',
     };
   } catch (e) { return null; }
+};
+// ضيف خرج من الغرفة وسط اللعبة: كرسيه يفضى واختياره يتلغى
+window.__netPeerLeft = (peerId) => {
+  try {
+    const p = S.players.find(q => q.peerId === peerId);
+    if (!p) return false;
+    p.peerId = null;
+    if (p.alive) {
+      p.alive = false; p.left = true;
+      const o = charObjs.find(c => c.pid === p.id);
+      if (o) { try { if (o.model) o.model.visible = false; } catch (e) {} if (o.label) o.label.visible = false; }
+      try { aliveChip(); } catch (e) {}
+      try { log(`الحكم: <b>${p.name}</b> خرج من الغرفة — كرسيه فضى واختياره اتلغى.`, 'خروج'); } catch (e) {}
+      try { checkWin(); } catch (e) {}
+    }
+    return true;
+  } catch (e) { return false; }
+};
+// بانرات وكارت النتيجة عند الضيف — نفس اللي عند المضيف
+window.__guestBanner = (text) => { try { phaseBanner(String(text || ''), 2200); return true; } catch (e) { return false; } };
+window.__guestResult = (s) => {
+  try {
+    const card = $('modalCard');
+    const win = s && s.winner === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا';
+    const rows = ((s && s.out) || []).map(p => `<div class="li res"><span class="res-name dead"><i class="nm-t">${p.name}</i></span><span class="res-tag tag">${p.role || '—'}</span></div>`).join('');
+    card.innerHTML = `<h2>${win}</h2><p class="muted">الجولة خلصت.</p><div class="list res-list">${rows}</div>
+      <div class="row" style="justify-content:flex-end"><button class="ghost" id="guestResOk">تمام</button></div>`;
+    const ok = card.querySelector('#guestResOk');
+    if (ok) ok.onclick = () => showScreen('modal', false);
+    showScreen('modal');
+    return true;
+  } catch (e) { return false; }
 };
 window.__netVote = (from, id, name) => {
   try { if (id == null || !byId(+id)) return false; NETVOTES[from] = { id: +id, name: name || '' }; return true; } catch (e) { return false; }
