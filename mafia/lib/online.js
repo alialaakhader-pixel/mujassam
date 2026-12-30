@@ -84,6 +84,7 @@ let roster = [];            // [{id,name,host}]
 let myRole = null;
 let myReady = false;
 let audioCtx = null;
+let hostRetries = 0;            // محاولات توليد كود غرفة جديد لما الكود يبقى محجوز
 let roomSize = 8;              // العدد اللي صاحب الغرفة اختاره
 
 const $ = (id) => document.getElementById(id);
@@ -129,14 +130,59 @@ function micUI() {
     'font-size:11.5px;color:#e8dfcc;display:flex;flex-direction:column;gap:4px;pointer-events:none';
   document.body.appendChild(speakBox);
 }
+// رسالة واضحة بالعربي لما المايك يترفض + زرار «جرّب تاني»
+function micDeniedPanel(reason) {
+  let el = document.getElementById('olMicPanel');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'olMicPanel';
+    el.style.cssText = 'position:fixed;left:10px;right:10px;bottom:96px;z-index:71;background:rgba(16,14,12,.97);' +
+      'border:1px solid rgba(190,70,70,.7);border-radius:14px;padding:12px 14px;color:#f3e8d6;' +
+      'font-family:Cairo,sans-serif;font-size:13px;line-height:1.6;box-shadow:0 12px 30px rgba(0,0,0,.55)';
+    document.body.appendChild(el);
+  }
+  const msg = reason === 'nosupport'
+    ? 'المايك مش شغال في المتصفح ده (لازم HTTPS). تقدر تكمل اللعبة عادي وتتكلموا بالكتابة.'
+    : reason === 'nodevice'
+      ? 'مفيش ميكروفون متاح على الجهاز. اللعبة شغالة عادي — الكلام بالكتابة.'
+      : 'إذن الميكروفون مرفوض. عادي، اللعبة مكمّلة — تقدر تتكلم بالكتابة، أو تدوس «جرّب تاني» لو غيّرت رأيك.';
+  el.innerHTML = '';
+  const p = document.createElement('div');
+  p.textContent = msg;
+  el.appendChild(p);
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
+  const retry = document.createElement('button');
+  retry.textContent = 'جرّب تاني';
+  retry.style.cssText = 'background:linear-gradient(180deg,#d8b45e,#b58c33);color:#20170a;border:0;border-radius:10px;' +
+    'padding:9px 14px;font-family:inherit;font-weight:800;font-size:13px';
+  retry.onclick = () => { el.style.display = 'none'; toggleMic(); };
+  const close = document.createElement('button');
+  close.textContent = 'تمام، كمّلوا بالكتابة';
+  close.style.cssText = 'background:rgba(20,19,16,.9);color:#f0e6d2;border:1px solid rgba(200,162,74,.5);' +
+    'border-radius:10px;padding:9px 14px;font-family:inherit;font-weight:700;font-size:13px';
+  close.onclick = () => { el.style.display = 'none'; };
+  row.appendChild(close); row.appendChild(retry);
+  el.appendChild(row);
+  el.style.display = 'block';
+}
+
 async function toggleMic() {
   micUI();
   if (!localStream) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      micBtn.textContent = '🎤 المايك مش متاح';
+      micBtn.style.borderColor = '#a52a2a';
+      micDeniedPanel('nosupport');
+      return;
+    }
     try {
       localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
     } catch (e) {
-      micBtn.textContent = '🎤 الإذن مرفوض — تكملوا بالكتابة';
+      const name = (e && e.name) || '';
+      micBtn.textContent = '🎤 المايك مقفول — جرّب تاني';
       micBtn.style.borderColor = '#a52a2a';
+      micDeniedPanel(name === 'NotFoundError' || name === 'DevicesNotFoundError' ? 'nodevice' : 'denied');
       return;                                  // اللعبة تكمل عادي من غير صوت
     }
     micMuted = false;
@@ -219,7 +265,18 @@ async function hostRoom(name) {
   roster = [{ id: 'host', name, host: true, ready: true }];
   peer = new window.Peer('el6-mafia-' + roomCode, { debug: 1 });
   peer.on('open', () => { logEvent('host-open', { roomCode }); wireVoice(); showLobby(); });
-  peer.on('error', (e) => { logEvent('host-error', { type: e.type }); if (e.type === 'unavailable-id') { roomCode = makeCode(); hostRoom(name); } else olError('مشكلة في الاتصال: ' + e.type); });
+  peer.on('error', (e) => {
+    logEvent('host-error', { type: e.type });
+    if (e.type === 'unavailable-id') {
+      // الكود محجوز: نفضّي البير القديم الأول (كان بيسيب اتصال معلّق) ونجرب كود تاني
+      hostRetries = (hostRetries || 0) + 1;
+      try { peer.destroy(); } catch (err) {}
+      peer = null; conns.clear();
+      if (hostRetries > 6) { hostRetries = 0; olError('مش لاقي كود فاضي، جرّب تاني بعد شوية'); return; }
+      roomCode = makeCode();
+      hostRoom(name);
+    } else olError('مشكلة في الاتصال: ' + e.type);
+  });
   peer.on('connection', (c) => {
     conns.set(c.peer, c);
     c.on('data', (d) => hostOnData(c, d));
@@ -298,6 +355,27 @@ function guestOnData(d) {
 }
 
 /* ---------- ui ---------- */
+// خروج نظيف: يقفل الاتصالات، يوقف المايك، ينضّف الحالة والواجهة
+export function leaveRoom() {
+  try { conns.forEach(c => { try { c.close(); } catch (e) {} }); } catch (e) {}
+  conns.clear();
+  try { if (peer) peer.destroy(); } catch (e) {}
+  peer = null; hostConn = null; roomCode = null; roster = []; myName = ''; myReady = false; isHost = false; myId = null; myRole = null;
+  try { if (localStream) localStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} }); } catch (e) {}
+  localStream = null; micMuted = false;
+  remotes.forEach(r => { try { if (r.audio && r.audio.remove) r.audio.remove(); } catch (e) {} });
+  remotes.clear();
+  try { clearInterval(levelTimer); } catch (e) {}
+  try { const p = document.getElementById('olMicPanel'); if (p) p.remove(); } catch (e) {}
+  try { if (micBtn && micBtn.remove) micBtn.remove(); } catch (e) {}
+  try { if (speakBox && speakBox.remove) speakBox.remove(); } catch (e) {}
+  micBtn = null; speakBox = null;
+  try { screen('olEntry', true); screen('olLobby', false); screen('olRole', false); } catch (e) {}
+  try { const c = document.getElementById('olCode'); if (c) c.textContent = '----'; } catch (e) {}
+  try { const l = document.getElementById('olPlayers'); if (l) l.innerHTML = ''; } catch (e) {}
+  logEvent('leave-room', {});
+}
+
 function makeCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let s = '';
@@ -408,6 +486,7 @@ export function initOnline() {
         <button class="ol-btn p" id="olStart">ابدأ وتوزيع الأدوار</button>
         <button class="ol-btn p" id="olReady">أنا جاهز</button>
         <div class="ol-warn" id="olWait" style="display:none">مستنيين المضيف يبدأ</div>
+        <button class="ol-btn g" id="olLeave">خروج من الغرفة</button>
       </div>
     </div>
   </div>
@@ -448,7 +527,8 @@ export function initOnline() {
     hostConn.send({ t: 'ready', ready: myReady });
     $('olReady').textContent = myReady ? 'جاهز ✓ (دوس للإلغاء)' : 'أنا جاهز';
   };
-  $('olBack').onclick = () => screen('olEntry', false);
+  $('olBack').onclick = () => { leaveRoom(); screen('olEntry', false); };
+  const lv = $('olLeave'); if (lv) lv.onclick = () => { leaveRoom(); };
   try {
     const saved = JSON.parse(localStorage.getItem('el6room') || 'null');
     if (saved && saved.code) { $('olCodeIn').value = saved.code; $('olName').value = saved.name || ''; }
@@ -457,3 +537,14 @@ export function initOnline() {
 }
 
 export function openOnlineEntry() { initOnline(); showEntry(); }
+
+if (new URLSearchParams(location.search).get('testhook') === '1') {
+  window.__olMicTest = { toggleMic, micDeniedPanel, state: () => ({ hasStream: !!localStream, muted: micMuted, btn: micBtn && micBtn.textContent, panel: !!(document.getElementById('olMicPanel') && document.getElementById('olMicPanel').style.display !== 'none') }) };
+  window.__olRoomTest = {
+    hostRoom, joinRoom, leaveRoom, startGame, makeCode,
+    state: () => ({ roomCode, isHost, roster: roster.map(p => ({ id: p.id, name: p.name, ready: !!p.ready })), peerId: peer && peer.id, peerOpen: !!(peer && peer.open), conns: conns.size, hostConn: !!hostConn, stream: !!localStream, code: roomCode }),
+    setRoster: (list) => { roster = list.map((p, i) => ({ id: p.id || ('p' + i), name: p.name, ready: !!p.ready, host: !!p.host })); },
+    startEnabled: () => { const b = document.getElementById('olStart'); return b ? { disabled: !!b.disabled, text: b.textContent } : null; },
+    refresh: () => { try { showLobby(); } catch (e) {} },
+  };
+}

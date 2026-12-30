@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0336';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0336';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0336';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0336';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0336';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0336';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0336';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0336';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0343';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0343';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0343';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0343';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0343';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0343';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0343';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0343';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1026,6 +1026,7 @@ function buildTableAndSeats() {
     });
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
+    JUDGE.base = { x: JUDGE.x, y: -ji.bottom, z: JUDGE.z, ry: 0 };
     (JUDGE.statics = JUDGE.statics || []).push(judgeModel);
     if (JUDGE.rigReady) judgeModel.visible = false;   // فيه ريج شغال: الستاتيك يتخفي خالص
     (function judgeDiag() {
@@ -1242,6 +1243,7 @@ function speakTrial() {
     }
   } catch (e) { spoken = false; }
   thunder();
+  try { judgeDealCards(8); } catch (e) {}      // الحكم بيوزّع الكروت
   trialBanner(spoken ? 2200 : 3200);
   return spoken;
 }
@@ -1930,6 +1932,7 @@ function finishVote(tally) {
   card.querySelector('#defOut').onclick = () => {
     showScreen('modal', false);
     log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, '⚖️');
+    judgeSay(`المجلس قرر يخرّج ${target.name}.`);
     // طلع مافيا؟ اللي ما صوّتش عليه بقت مشكوك فيها
     if (ROLES[target.role] && ROLES[target.role].team === 'mafia') {
       Object.entries(S.voteMap || {}).forEach(([voter, tgt]) => {
@@ -1946,7 +1949,7 @@ function finishVote(tally) {
 }
 
 function endDayNoExecution(msg) {
-  if (msg) log('الحكم: ' + msg, '⚖️');
+  if (msg) { log('الحكم: ' + msg, '⚖️'); judgeSay(msg.replace(/<[^>]+>/g, '')); }
   if (checkWin()) return;
   nextNight();
 }
@@ -2043,6 +2046,102 @@ function setNightMood(night) {
   step();
 }
 
+/* ============================== حركة الحكم (إجرائية، مش ريج) ============================== */
+const JA = { mode: 'idle', t0: 0, until: 0, cards: [], cardGroup: null };
+
+function judgeAnim(mode, ms) {
+  JA.mode = mode;
+  JA.t0 = performance.now();
+  JA.until = performance.now() + (ms || 1500);
+}
+
+function judgeCardMesh() {
+  const geo = new THREE.PlaneGeometry(0.15, 0.21);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xf3e6c8, side: THREE.DoubleSide, transparent: true, opacity: 0.96 });
+  const m = new THREE.Mesh(geo, mat);
+  const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.23),
+    new THREE.MeshBasicMaterial({ color: 0xc8a24a, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+  edge.position.z = -0.002;
+  m.add(edge);
+  m.userData.edge = edge;
+  return m;
+}
+
+// توزيع الكروت: كروت صغيرة تطير من إيد الحكم على الكراسي
+function judgeDealCards(count = 6) {
+  if (!JUDGE.obj || !JUDGE.base) return;
+  judgeAnim('deal', 1400);
+  if (!JA.cardGroup) { JA.cardGroup = new THREE.Group(); charGroup.add(JA.cardGroup); }
+  const from = new THREE.Vector3(JUDGE.base.x + 0.22, 1.15, JUDGE.base.z + 0.28);
+  const seats = (typeof seatPositions === 'function' && S.players.length)
+    ? seatPositions(S.players.length, (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : 1.9)
+    : [];
+  const n = Math.max(3, Math.min(count, seats.length || count));
+  for (let i = 0; i < n; i++) {
+    const m = judgeCardMesh();
+    const s = seats[i] || { x: 0, z: 0 };
+    m.position.copy(from);
+    m.scale.setScalar(0.01);
+    JA.cardGroup.add(m);
+    JA.cards.push({
+      m, t0: performance.now() + i * 90, dur: 780,
+      from: from.clone(),
+      to: new THREE.Vector3(s.x, 0.95, s.z),
+    });
+  }
+}
+
+// إعلان الحكم: يرفع إيده ويتكلم
+function judgeAnnounceAnim(ms) { judgeAnim('announce', ms || 2200); }
+
+function judgeTick() {
+  const o = JUDGE.obj;
+  if (!o || !JUDGE.base || JUDGE.rigReady) return;   // الريج عنده حركته الخاصة
+  const now = performance.now();
+  const t = now / 1000;
+  const b = JUDGE.base;
+  // تنفّس/تمايل خفيف دايمًا
+  let y = b.y + Math.sin(t * 0.9) * 0.012;
+  let x = b.x + Math.sin(t * 0.6) * 0.008;
+  let z = b.z;
+  let ry = b.ry + Math.sin(t * 0.45) * 0.03;
+  let rz = Math.sin(t * 0.8) * 0.012;
+  let rx = 0;
+  if (JA.mode === 'deal') {
+    const k = Math.min(1, (now - JA.t0) / 900);
+    const lean = Math.sin(k * Math.PI);              // يميل ويرجع
+    z += lean * 0.16;
+    rx = -lean * 0.10;
+    ry += lean * 0.12;
+  } else if (JA.mode === 'announce') {
+    const k = Math.min(1, (now - JA.t0) / 700);
+    const up = Math.sin(k * Math.PI * 0.9);
+    y += up * 0.05;
+    rx = -up * 0.04;
+    rz += up * 0.03;
+  }
+  if (now > JA.until && JA.mode !== 'idle') JA.mode = 'idle';
+  o.position.set(x, y, z);
+  o.rotation.set(rx, ry, rz);
+  // الكروت
+  for (let i = JA.cards.length - 1; i >= 0; i--) {
+    const c = JA.cards[i];
+    const k = (now - c.t0) / c.dur;
+    if (k < 0) { c.m.visible = false; continue; }
+    c.m.visible = true;
+    if (k >= 1) { JA.cardGroup.remove(c.m); JA.cards.splice(i, 1); continue; }
+    const e = k * k * (3 - 2 * k);
+    const pos = c.from.clone().lerp(c.to, e);
+    pos.y += Math.sin(e * Math.PI) * 0.45;           // قوس في الهوا
+    c.m.position.copy(pos);
+    c.m.rotation.set(e * 2.2, e * 1.6, e * 0.8);
+    c.m.scale.setScalar(0.35 + e * 0.65);
+    const op = k < 0.8 ? 1 : (1 - (k - 0.8) / 0.2);
+    if (c.m.material) c.m.material.opacity = op;
+    if (c.m.userData.edge && c.m.userData.edge.material) c.m.userData.edge.material.opacity = op * 0.9;
+  }
+}
+
 /* ============================== الحكم ============================== */
 function loadJudgeRig() {
   const L2 = new GLTFLoader();
@@ -2088,10 +2187,11 @@ function judgeBannerEl() {
   if (!el) {
     el = document.createElement('div');
     el.id = 'judgeBanner';
-    el.style.cssText = 'position:fixed;top:96px;left:50%;transform:translateX(-50%);z-index:39;max-width:88vw;' +
-      'background:linear-gradient(180deg,rgba(20,16,12,.96),rgba(10,9,8,.96));border:1px solid rgba(200,162,74,.55);' +
-      'border-radius:14px;padding:10px 16px;color:#f4e9cf;font-family:Cairo,sans-serif;font-weight:700;font-size:14px;' +
-      'text-align:center;opacity:0;transition:opacity .3s;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    el.style.cssText = 'position:fixed;top:36%;left:50%;transform:translate(-50%,-50%);z-index:39;max-width:90vw;' +
+      'background:linear-gradient(180deg,rgba(20,16,12,.96),rgba(10,9,8,.97));border:1px solid rgba(200,162,74,.6);' +
+      'border-radius:16px;padding:14px 22px;color:#f6ecd4;font-family:Cairo,sans-serif;font-weight:800;' +
+      'font-size:clamp(15px,4.4vw,21px);line-height:1.5;text-align:center;min-width:min(320px,78vw);opacity:0;transition:opacity .3s,transform .3s;' +
+      'pointer-events:none;box-shadow:0 16px 44px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.4) inset';
     document.body.appendChild(el);
   }
   return el;
@@ -2103,6 +2203,7 @@ function pickArVoice() {
   } catch (e) { return null; }
 }
 function judgeSay(text) {
+  judgeAnnounceAnim(2400);
   const el = judgeBannerEl();
   el.textContent = text;
   el.style.opacity = '1';
@@ -2444,6 +2545,7 @@ function qualityTick(dt) {
 }
 
 function animate() {
+  try { judgeTick(); } catch (e) {}
   requestAnimationFrame(animate);
   qualityTick(1 / 60);
   if (FP.active) {
