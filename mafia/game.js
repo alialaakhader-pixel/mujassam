@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1144';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1144';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1144';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1144';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1144';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1144';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1144';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1144';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1148';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1148';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1148';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1148';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1148';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1148';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1148';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1148';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -538,7 +538,9 @@ function enterFP(player, onPick, mode) {
     askTarget('اختيار', 'اختار من القائمة.', p => p.id !== S.myId && p.alive && (FP.mode !== 'kill' || ROLES[p.role].team !== shooterTeam()), (t) => onPick(t));
     return;
   }
-  FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0; FP.shooter = player;
+  FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0; FP.shooter = player; FP.noChips = true;
+  // الحكم بيقف في الناحية المقابلة للاعب عشان يبان في الكادر
+  try { placeJudgeFacing(player); } catch (e) {}
   FP.show = true;
   controls.enabled = false;
   const pos = fpHeadPos(player);
@@ -559,21 +561,39 @@ function enterFP(player, onPick, mode) {
   try { fpPickBtn(true); } catch (e) {}
   hint(mode === 'avenger' ? 'بص على اللي هتاخده معاك ودوس' : 'بص على ضحيتك ودوس عليه');
 }
+// الحكم في مواجهة اللاعب اللي بيصوّب (كان بيقعد وراه فيختفي)
+function placeJudgeFacing(player) {
+  if (!JUDGE || !JUDGE.obj) return;
+  const seat = charObjs.find(o => o.pid === player.id) || null;
+  const sx = seat ? seat.model.position.x : 0;
+  const sz = seat ? seat.model.position.z : 0;
+  const len = Math.hypot(sx, sz) || 1;
+  const R = (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : 3.2;
+  JUDGE.x = -(sx / len) * (R + 1.9);   // بين الكراسي والحيطة
+  JUDGE.z = -(sz / len) * (R + 1.9);
+  JUDGE.obj.position.x = JUDGE.x;
+  JUDGE.obj.position.z = JUDGE.z;
+  JUDGE.obj.position.y = (JUDGE.baseY || JUDGE.obj.position.y) + 0.55;   // يبان فوق صف الكراسي
+  JUDGE.obj.rotation.y = Math.atan2(JUDGE.x, JUDGE.z);   // يبص على الطاولة
+  if (JUDGE.tag) JUDGE.tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.18, JUDGE.z);
+  if (JUDGE.glow) JUDGE.glow.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.5, JUDGE.z + 0.3);
+}
+
 function aimAtTableCentre(self) {
   const list = fpSelectable();
   if (!list.length) return;
   const c = new THREE.Vector3();
-  list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 0.58, o.model.position.z)));
+  list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 1.05, o.model.position.z)));   // مستوى الوشوش
   c.multiplyScalar(1 / list.length);
-  // نصوّب على نقطة بين الطاولة والحكم عشان الاتنين يبانوا في الكادر
+  // نصوّب على الطاولة والوشوش، ونرفع النظرة شوية ناحية الحكم — بس من غير ما نبص للسقف
   const aim = c.clone();
   if (JUDGE && JUDGE.obj) {
-    const jp = new THREE.Vector3(JUDGE.x, (JUDGE.topY || 1.82) * 0.62, JUDGE.z);
-    aim.lerp(jp, 0.42);
+    const jp = new THREE.Vector3(JUDGE.x, 1.25, JUDGE.z);
+    aim.lerp(jp, 0.18);
   }
   const d = aim.clone().sub(camera.position);
   FP.yaw = Math.atan2(-d.x, -d.z);
-  FP.pitch = Math.max(-0.5, Math.min(0.3, Math.atan2(d.y, Math.hypot(d.x, d.z))));
+  FP.pitch = Math.max(-0.42, Math.min(0.06, Math.atan2(d.y, Math.hypot(d.x, d.z))));
   camera.rotation.set(FP.pitch, FP.yaw, 0);
   camera.updateMatrixWorld();
   // لو نص اللاعبين مش في الكادر، نوسّع الزاوية
@@ -664,6 +684,7 @@ function fpHitLayer() {
 
 // شيبس الأسماء فوق روس اللاعبين في وضع التصويب (كانت اتشالت بالغلط)
 function fpHitBoxes() {
+  if (FP.noChips) { const l = FP.hits; if (l) { for (const c of l.children) c.style.display = 'none'; } return; }
   const layer = fpHitLayer();
   const list = fpSelectable();
   const v = new THREE.Vector3();
@@ -1060,6 +1081,7 @@ function buildTableAndSeats() {
     const ji = fitHeight(judgeModel, 1.82);
     console.log('JUDGE size', ji.size.x.toFixed(2), ji.size.y.toFixed(2), ji.size.z.toFixed(2), 'bottom', ji.bottom.toFixed(2));
     JUDGE.x = -0.78; JUDGE.z = -(R + 2.5);
+    JUDGE.baseY = -ji.bottom;
     judgeModel.position.set(JUDGE.x, -ji.bottom, JUDGE.z);
     judgeModel.rotation.y = -0.32;
     judgeModel.rotation.y = 0;
@@ -3156,6 +3178,7 @@ window.__nightState = () => ({ kill: S.kill, protect: S.protect, mute: S.mute, s
 window.__chars = () => charObjs.map(o => ({ pid: o.pid, swapped: !!o.swapped, slug: S.cast && S.cast[o.pid] ? S.cast[o.pid].slug : null,
   meshes: (() => { let n = 0; o.model.traverse(x => { if (x.isMesh) n++; }); return n; })(),
   tex: (() => { let t = false; o.model.traverse(x => { if (x.isMesh && x.material && x.material.map) t = true; }); return t; })() }));
+window.__judgePos = () => (JUDGE && JUDGE.obj) ? { x: +JUDGE.obj.position.x.toFixed(2), y: +JUDGE.obj.position.y.toFixed(2), z: +JUDGE.obj.position.z.toFixed(2), visible: JUDGE.obj.visible, inScene: !!JUDGE.obj.parent } : null;
 window.__judgeProj = () => {
   try {
     if (!JUDGE || !JUDGE.obj) return { inScene: false };

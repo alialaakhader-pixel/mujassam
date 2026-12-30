@@ -25,12 +25,12 @@
   .ic svg{display:block}
   .phase-night{border-color:rgba(120,150,220,.45)}
   .phase-day{border-color:rgba(200,162,74,.6)}
-  .log-head{position:fixed;left:10px;top:58px;z-index:10061;display:flex;align-items:center;gap:8px;
+  .log-head{position:fixed;left:10px;top:96px;z-index:10061;display:flex;align-items:center;gap:8px;
     background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:5px 8px;pointer-events:auto;
     font-family:'Cairo',sans-serif;font-size:11.5px;font-weight:700;color:#d8cfbc;backdrop-filter:blur(6px)}
   .log-head .tg{font-size:10.5px;padding:3px 9px;border-radius:8px;border:1px solid rgba(200,162,74,.5);
     background:rgba(20,19,16,.9);color:#e8dcc2;font-family:inherit;font-weight:700;cursor:pointer}
-  .log{position:fixed;top:92px;left:10px;width:min(300px,42vw);max-height:24vh;overflow:auto;pointer-events:auto;
+  .log{position:fixed;top:130px;left:10px;width:min(300px,42vw);max-height:24vh;overflow:auto;pointer-events:auto;
     background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px;font-size:12.5px;line-height:1.55;
     backdrop-filter:blur(6px);display:none}
   .log.on{display:block}
@@ -156,7 +156,7 @@
   .trial-banner{font-size:clamp(22px,7vw,52px);padding-top:56px}   /* النص تحت الهيدر مش فوقه */
 
   /* مؤقت الدور */
-  .turn{position:fixed;right:10px;top:58px;z-index:10062;display:none;align-items:center;gap:8px;
+  .turn{position:fixed;right:10px;top:96px;z-index:10062;display:none;align-items:center;gap:8px;
     background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px 7px;
     font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;color:#e8dcc2;backdrop-filter:blur(6px);
     pointer-events:none;overflow:hidden;min-width:130px}
@@ -281,8 +281,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-1144","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-1148","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-1144"></script>
+<script type="module" src="./game.js?v=20261230-1148"></script>
 </body>
 </html>
