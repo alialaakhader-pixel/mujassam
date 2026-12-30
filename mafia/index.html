@@ -77,6 +77,11 @@
   .list{max-height:42vh;overflow:auto;border:1px solid rgba(200,162,74,.18);border-radius:12px;padding:4px 8px}
   .list .li{display:flex;justify-content:space-between;gap:8px;padding:7px 4px;border-bottom:1px dashed rgba(255,255,255,.07);font-size:13px}
   .list .li:last-child{border:0}
+  /* شاشة النتيجة: عمودين واضحين — الاسم لوحده والشارة لوحدها، مفيش تراكب */
+  .list .li.res{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:14px}
+  .list .li.res .res-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;line-height:1.5}
+  .list .li.res .res-name s{text-decoration:line-through;text-decoration-thickness:1px;text-decoration-color:rgba(255,255,255,.42);color:#8f8b83}
+  .list .li.res .res-tag{justify-self:start;white-space:nowrap}
   .dead{opacity:.45;text-decoration:line-through}
   .toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:rgba(20,18,14,.95);
     border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;z-index:10060;opacity:0;transition:.3s;pointer-events:none}
@@ -191,8 +196,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-0238","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-0241","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-0238"></script>
+<script type="module" src="./game.js?v=20261230-0241"></script>
 </body>
 </html>

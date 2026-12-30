@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0238';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0238';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0238';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0238';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0238';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0238';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0238';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0238';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0241';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0241';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0241';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0241';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0241';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0241';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0241';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0241';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1596,6 +1596,8 @@ function startDay() {
   eyesDay();
   S.phase = 'day';
   phaseChip();
+  judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
+  S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
   const alive = alivePlayers();
   const humanMuted = S.mutedToday === S.myId && me().alive;
   hint(humanMuted ? 'انت مسكّت النهاردة — تقدر تسمع بس' : 'اسمع الكلام، وراقب مين بيتلخبط');
@@ -1645,8 +1647,9 @@ function discussion() {
       const pool = Math.random() < 0.75 ? LINES.accuse : LINES.agree;
       const line = pool[Math.floor(Math.random() * pool.length)].replace('{b}', `<b>${t.name}</b>`);
       say(p, line);
-      // suspicion ripple
-      if (pool === LINES.accuse) bumpSuspicion(p, t.id, 0.12);
+      // أثر الكلام: الاتهام بيرفع الشك، والدفاع بيقلله وبيسيب أثر على اللي بيدافع
+      if (pool === LINES.accuse) { bumpSuspicion(p, t.id, 0.12); t.heat = (t.heat || 0) + 1; }
+      else { bumpSuspicion(p, t.id, -0.08); p.defends = t.id; }
     }, 400 * i);
   });
   setTimeout(() => {
@@ -1682,14 +1685,38 @@ function voting() {
   try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
   const tally = {};
+  const avgHeat = (q) => {
+    const o = alive.filter(x => x.id !== q.id);
+    if (!o.length) return 0;
+    return o.reduce((a, x) => a + (x.suspicion[q.id] ?? 0.3), 0) / o.length;
+  };
+  const mafiaSide = alive.filter(p => ROLES[p.role].team === 'mafia' && !p.isHuman);
+  const mafiaIds = new Set(mafiaSide.map(p => p.id));
+  // المافيا بتنسّق: هدف واحد للفريق كله = الصالح اللي عليه أعلى قلق عام
+  let bloc = null;
+  if (mafiaSide.length) {
+    const goods = alive.filter(p => ROLES[p.role].team === 'good');
+    goods.sort((a, b) => (avgHeat(b) + (b.heat || 0) * 0.05) - (avgHeat(a) + (a.heat || 0) * 0.05));
+    bloc = goods[0] || null;
+  }
   alive.forEach(p => {
     let target = null;
     if (p.isHuman) return;
-    const cands = alive.filter(q => q.id !== p.id);
-    const scored = cands.map(c => ({ c, s: (p.suspicion[c.id] ?? 0.3) + Math.random() * 0.25 }));
-    scored.sort((a, b) => b.s - a.s);
-    if (!scored.length) return;                       // مفيش حد يتصوّت عليه (كان بيكسر لما يفضل لاعب واحد)
-    target = scored[0].c;
+    if (mafiaIds.has(p.id)) {
+      // مع الفريق، وأحياناً صوت عشوائي على صالح عشان مايبانوش منظمين أوي
+      if (bloc && Math.random() > 0.12) target = bloc;
+      else {
+        const safe = alive.filter(q => q.id !== p.id && !mafiaIds.has(q.id));
+        target = safe.length ? safe[Math.floor(Math.random() * safe.length)] : null;
+      }
+    } else {
+      const cands = alive.filter(q => q.id !== p.id);
+      if (!cands.length) return;                      // مفيش حد يتصوّت عليه
+      const scored = cands.map(c => ({ c, s: (p.suspicion[c.id] ?? 0.3) + (c.heat || 0) * 0.06 + Math.random() * 0.25 }));
+      scored.sort((a, b) => b.s - a.s);
+      target = scored[0].c;
+    }
+    if (!target) return;
     tally[target.id] = (tally[target.id] || 0) + 1;
     log(`<b>${p.name}</b> صوّت لـ<b>${target.name}</b>.`);
   });
@@ -1732,7 +1759,10 @@ function finishVote(tally) {
   showScreen('modal');
   const others = alivePlayers().filter(q => q.id !== target.id);
   const b = others[Math.floor(Math.random() * others.length)];
-  const line = LINES.defend[Math.floor(Math.random() * LINES.defend.length)].replace('{b}', b ? b.name : 'حد تاني');
+  // المسكّت مش بيدافع عن نفسه (زي الدليل: يمنع من الكلام والدفاع)
+  const line = (S.mutedToday === target.id)
+    ? 'مسكّت — الحكم منعه من الكلام، فمش هيدافع النهاردة.'
+    : LINES.defend[Math.floor(Math.random() * LINES.defend.length)].replace('{b}', b ? b.name : 'حد تاني');
   setTimeout(() => {
     const dl = card.querySelector('#defLine');
     if (dl) dl.textContent = `${target.name}: ${line}`;
@@ -1786,10 +1816,20 @@ function endGame(team) {
   const meP = me();
   const iWin = !!(meP && ROLES[meP.role] && ROLES[meP.role].team === team);
   try { SFX.stopMusic(); (iWin ? SFX.win : SFX.lose)(); } catch (e) {}
-  const mafiaNames = S.players.filter(p => ROLES[p.role].team === 'mafia').map(p => `${p.name} (${ROLES[p.role].name})`).join(' · ');
+  // كشف كامل: كل لاعب ودوره، والكسبان متلوّن
+  const rows = S.players.map(p => {
+    const r = ROLES[p.role] || { name: '؟', team: 'good' };
+    const cls = 'res-tag ' + (r.team === 'mafia' ? 'tag mafia' : (r.team === 'judge' ? 'tag' : 'tag good'));
+    const star = r.team === team ? ' ★' : '';
+    const label = `${p.id + 1}. ${p.name}${p.isHuman ? ' (انت)' : ''}`;
+    const nameHtml = p.alive ? label : `<s>${label}</s>`;      // الشطب على الاسم بس، مش على الشارة
+    return `<div class="li res"><span class="res-name">${nameHtml}</span><span class="${cls}">${r.name}${star}</span></div>`;
+  }).join('');
+  const mafiaCount = S.players.filter(p => ROLES[p.role].team === 'mafia').length;
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
     <p>${iWin ? 'ومبروك عليك، انت في الفريق الكسبان.' : 'الفريق التاني خد الجولة دي.'}</p>
-    <p class="muted">فريق المافيا كان: ${mafiaNames}</p>
+    <p class="muted">${S.day} يوم · ${mafiaCount} مافيا من ${S.players.length} · ★ = الفريق الكسبان</p>
+    <div class="list" style="max-height:58vh;overflow:auto">${rows}</div>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="endRules">القوانين</button>
       <button class="primary" id="endAgain">جولة جديدة</button>
