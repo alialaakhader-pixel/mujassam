@@ -174,6 +174,9 @@
   /* بانر شغال = شرائح الأسماء وقائمة الأسماء مستخبية عشان مفيش نص فوق نص */
   body.banner-on #fpHits, body.banner-on #fpFallback{visibility:hidden!important}
   body.banner-on #judgeBanner{z-index:39}
+  /* البانر كان بيركب على سجل الحكم — بنخفيه طول ما البانر ظاهر */
+  body.banner-on .log{opacity:0;transition:opacity .18s}
+  .log{transition:opacity .25s}
   .trial-banner{font-size:clamp(22px,7vw,52px);box-sizing:border-box;padding:104px 18px 152px;text-align:center;overflow-wrap:anywhere}   /* النص تحت الهيدر وفوق الأزرار */
 
   /* مؤقت الدور */
@@ -312,8 +315,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261231-0055","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261231-0103","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261231-0055"></script>
+<script type="module" src="./game.js?v=20261231-0103"></script>
 </body>
 </html>

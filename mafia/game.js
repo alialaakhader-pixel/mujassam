@@ -69,6 +69,9 @@ function ic(name, size) {
 }
 
 /* ============================== STATE ============================== */
+let LABELS_ON = true;   // أسماء اللاعبين فوق روسهم — في النهار بس
+function setLabelsVisible(v) { LABELS_ON = !!v; try { charObjs.forEach(c => { if (c.label) c.label.visible = LABELS_ON; }); } catch (e) {} }
+
 const S = {
   N: 16, cast: [], players: [], myId: 0, day: 1, phase: 'night', night: 1,
   kill: null, protect: null, protectPrev: null, mute: null, check: null, shot: null,
@@ -1023,7 +1026,7 @@ function fpPickPlayer(o) {
   setTimeout(() => {
     FP.show = false;
     FP.active = false;
-    try { charObjs.forEach(c => { if (c.model) c.model.visible = true; if (c.label) c.label.visible = true; }); } catch (e) {}
+    try { charObjs.forEach(c => { if (c.model) c.model.visible = true; if (c.label) c.label.visible = LABELS_ON; }); } catch (e) {}
     camera.fov = 42; camera.updateProjectionMatrix();
     controls.enabled = true;
     camera.rotation.order = 'XYZ';
@@ -2081,7 +2084,7 @@ function refreshVisuals() {
         }
       });
       o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
-      if (o.label && o.label.material) o.label.material.opacity = alive ? 1 : 0.4;
+      if (o.label) { o.label.visible = (S.phase === 'day'); if (o.label.material) o.label.material.opacity = alive ? 1 : 0.4; }
     } catch (e) {
       // ما نبلعش الخطأ في صمت: نسجّله ونكمّل باقي اللاعبين
       try { console.error('refreshVisuals[' + i + ']', e && e.message); } catch (_) {}
@@ -2149,6 +2152,7 @@ function startNight() {
   S.mutedToday = null;
   // كل خطوة معزولة: أي رمي هنا كان بيسيب الليل واقف من غير أي خطوة تشتغل
   try { setNightMood(true); } catch (e) { try { console.error('setNightMood', e && e.message); } catch (_) {} }
+  try { setLabelsVisible(false); } catch (e) {}
   try { log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', 'ليل'); } catch (e) {}
   try { judgeSay(jline('nightStart'), 2600); } catch (e) {}
   try { if (!JUDGE.on) eyesClose(); } catch (e) { try { console.error('eyesClose', e && e.message); } catch (_) {} }
@@ -2569,6 +2573,7 @@ function startDay() {
 
 function startDayInner() {
   try { saveGame(); } catch (e) {}
+  try { setLabelsVisible(true); } catch (e) {}
   try { SFX.morning(); } catch (e) {}
   try { SFX.startDay(); } catch (e) {}
   eyesDay();
@@ -3417,7 +3422,7 @@ function labelOcclusionPass() {
     }
     charObjs.forEach(o => {
       if (!o || !o.label) return;
-      o.label.visible = !!(S.players[o.pid] && S.players[o.pid].alive);   // اللافتة فوق صاحبها دايمًا — مفيش اخفاء بالتعارض
+      o.label.visible = (S.phase === 'day') && !!(S.players[o.pid] && S.players[o.pid].alive);   // فوق صاحبها، وفي النهار بس
       o.label.position.set(o.model.position.x, o.model.position.y + 1.25, o.model.position.z);   // فوق الراس بمسافة كفاية
       // الصف القريب: لافتته بتقع فوق الترابيزة فبنخفيها (مسموح في الدليل)
       const __v = o.label.position.clone().project(camera);
@@ -4482,6 +4487,8 @@ window.__forceAim = (v) => {
 };
 window.__sfxState = () => { try { return { ctx: SFX && SFX.ctx ? SFX.ctx.state : 'none', muted: !!(SFX && SFX.muted), vol: (SFX && SFX.vol) || null, music: !!(SFX && SFX.musicOn) }; } catch (e) { return { err: e.message }; } };
 window.__sfxTry = () => { const out = []; ['startNight','startDay','morning','eliminate','banner','win','lose','roleTone','reveal','stopMusic'].forEach(n => { try { if (typeof SFX[n] === 'function') { SFX[n](); out.push(n + ':ok'); } else out.push(n + ':missing'); } catch (e) { out.push(n + ':ERR'); } }); return out; };
+window.__forceDay = () => { try { S.phase = 'day'; startDay(); return { phase: S.phase }; } catch (e) { return 'ERR ' + e.message; } };
+window.__phaseNow = () => ({ phase: S.phase, day: S.day, labels: (typeof LABELS_ON !== 'undefined' ? LABELS_ON : null) });
 window.__saveNow = () => { try { saveGame(); return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
 window.__saveInfo = () => ({ day: S.day, night: S.night, phase: S.phase, over: !!S.over, started: !!S.started, myId: S.myId, players: S.players.map(p => ({ n: p.name, r: p.role, a: !!p.alive })) });
 window.__killNow = (id) => { try { killPlayer(id, () => {}); return { alive: S.players.filter(p => p.alive).length }; } catch (e) { return 'ERR ' + e.message; } };
@@ -4595,7 +4602,7 @@ function animate() {
         if (!o.label) return;
         if (!o.label.userData.bs) o.label.userData.bs = o.label.scale.clone();
         o.label.scale.copy(o.label.userData.bs).multiplyScalar(0.72);
-        o.label.visible = !JUDGE.on && keep.has(o);   // في وضع الحكم الأسماء في البانل
+        o.label.visible = (S.phase === 'day') && !JUDGE.on && keep.has(o);   // في وضع الحكم الأسماء في البانل
         // اللافتة تفضل جوه الشاشة أفقيًا (كانت بتتقص على الحواف)
         const hm = o.label.userData.home;
         if (hm) { o.label.position.x = hm.x; o.label.position.z = hm.z; }
@@ -4652,9 +4659,13 @@ function animate() {
       }
     } catch (e) {}
     fpFrame();
+    // الأسماء فوق الروس في النهار بس — أي كود تاني بيحاول يظهرها في الليل بيتلغى هنا
+    if (S.phase !== 'day' && charObjs.length) {
+      for (let i = 0; i < charObjs.length; i++) { const c = charObjs[i]; if (c && c.label && c.label.visible) c.label.visible = false; }
+    }
     // أمان: لو خرجنا من التصويب بأي طريق، رجّع موديل اللاعب اللي كنا مخبّيينه
     if (FP.hidMine && !FP.active && !EYE.on) {
-      try { charObjs.forEach(c => { if (c.model) c.model.visible = true; if (c.label) c.label.visible = true; }); } catch (e) {}
+      try { charObjs.forEach(c => { if (c.model) c.model.visible = true; if (c.label) c.label.visible = LABELS_ON; }); } catch (e) {}
       FP.hidMine = null;
     }
     renderer.render(FP.scene, FP.cam);
