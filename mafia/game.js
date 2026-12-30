@@ -212,7 +212,7 @@ scene.add(room);
 function buildRoom() {
   const floorMat = new THREE.MeshStandardMaterial({
     map: tex('floor_Diffuse.jpg', 6), normalMap: texData('floor_nor_gl.jpg', 6),
-    roughnessMap: texData('floor_Rough.jpg', 6), roughness: 0.62, metalness: 0.12, color: 0x2b2b31,
+    roughnessMap: texData('floor_Rough.jpg', 6), roughness: 0.72, metalness: 0.02, color: 0x4a3324,
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), floorMat);
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
@@ -220,7 +220,7 @@ function buildRoom() {
 
   const wallMat = new THREE.MeshStandardMaterial({
     map: tex('walls_Diffuse.jpg', 1), normalMap: texData('walls_nor_gl.jpg', 1),
-    roughnessMap: texData('walls_Rough.jpg', 1), roughness: 0.78, metalness: 0.06, color: 0x1b1b20,
+    roughnessMap: texData('walls_Rough.jpg', 1), roughness: 0.82, metalness: 0.02, color: 0x402c1f,
   });
   const wallGeo = new THREE.PlaneGeometry(ROOM.w, ROOM.h);
   const back = new THREE.Mesh(wallGeo, wallMat);
@@ -232,7 +232,7 @@ function buildRoom() {
   const sideR = sideL.clone(); sideR.position.x = ROOM.w / 2; sideR.rotation.y = -Math.PI / 2; room.add(sideR);
 
   const ceilMat = new THREE.MeshStandardMaterial({
-    map: tex('ceiling_Diffuse.jpg', 5), roughnessMap: texData('ceiling_Rough.jpg', 5), roughness: 0.9, color: 0x141418,
+    map: tex('ceiling_Diffuse.jpg', 5), roughnessMap: texData('ceiling_Rough.jpg', 5), roughness: 0.9, color: 0x2a1d14,
   });
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ceilMat);
   ceil.rotation.x = Math.PI / 2; ceil.position.y = ROOM.h; room.add(ceil);
@@ -1416,6 +1416,22 @@ function phaseBanner(text, hold = 1800) {
 function trialBanner(hold = 2600) { phaseBannerQueued('بدأت المحاكمة', hold); }
 /* ---------- كت سين «بدأت المحاكمة»: صوت مرعب (WebAudio) + كاميرا واسعة بتتحرك ---------- */
 let trialSceneDone = false;
+/* توحيد ارتفاع القعدة: أي موديل راسه أعلى من الباقي بيتصغّر عشان الكل يبان قاعد بنفس المستوى */
+function normalizeSeatedHeights() {
+  try {
+    const target = 1.36;   // أقصى ارتفاع مسموح للراس وهو قاعد
+    charObjs.forEach(o => {
+      if (!o || !o.model) return;
+      const bb = new THREE.Box3().setFromObject(o.model);
+      const top = bb.max.y, base = o.model.position.y;
+      if (top - base > target - base + 0.04) {
+        const k = Math.max(0.55, (target - base) / (top - base));
+        o.model.scale.multiplyScalar(k);
+      }
+    });
+  } catch (e) { try { console.error('normalizeSeated', e && e.message); } catch (_) {} }
+}
+
 function trialCutscene() {
   if (trialSceneDone) return;
   trialSceneDone = true;
@@ -2994,7 +3010,7 @@ function setNightMood(night) {
   // فرق واضح بين الليل والنهار: لون + شدة + ضباب + تعرية
   const to = night
     ? { chand: 2.4, fill: 7.5, hemi: 0.05, exp: 0.64, fd: 0.070, spot: 34, key: 0.14, rim: 14, rim2: 9, fog: 0x03030a, chandCol: 0xff8a3c }
-    : { chand: 19, fill: 0.0, hemi: 0.52, exp: 1.18, fd: 0.016, spot: 100, key: 0.72, rim: 3, rim2: 2, fog: 0x131418, chandCol: 0xfff8f2 };
+    : { chand: 17, fill: 1.6, hemi: 0.58, exp: 1.02, fd: 0.014, spot: 74, key: 0.6, rim: 3, rim2: 2, fog: 0x241a12, chandCol: 0xffe9c8 };
   const start = performance.now();
   const from = {
     chand: chandelierLight.intensity, fill: fill.intensity, hemi: hemi.intensity,
@@ -3752,7 +3768,7 @@ function wireUI() {
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
-    waitForCast(() => { sitAll(); setTimeout(() => trialCutscene(), 2900); });   // بعد ما الكل يقعد (١.٧ث + تدرّج)
+    waitForCast(() => { sitAll(); setTimeout(() => normalizeSeatedHeights(), 2200); setTimeout(() => trialCutscene(), 2900); });   // بعد ما الكل يقعد (١.٧ث + تدرّج)
 
     if (JUDGE.on) {
       setTimeout(() => { judgeCamera(); judgeRender(); }, 6300);
@@ -4047,6 +4063,14 @@ window.__camSeat = (idx, side) => {
   camera.updateMatrixWorld();
   return { pos: camera.position.toArray().map(n => +n.toFixed(2)), seat: [+c.x.toFixed(2), +c.z.toFixed(2)] };
 };
+window.__camWide = (x, y, z, ly) => { try {
+  camera.position.set(x, y, z); camera.lookAt(0, ly == null ? 0.7 : ly, 0); camera.updateMatrixWorld();
+  if (window.__orbit && window.__orbit.enabled === false) {}
+  return { pos: camera.position.toArray().map(n=>+n.toFixed(2)) };
+} catch (e) { return { err: e.message }; } };
+window.__tops = () => charObjs.map((o, i) => { const bb = new THREE.Box3().setFromObject(o.model);
+  return { i, name: S.players[o.pid] ? S.players[o.pid].name : '', top: +bb.max.y.toFixed(2), bot: +bb.min.y.toFixed(2),
+    y: +o.model.position.y.toFixed(2) }; });
 window.__judgeOff = () => { try { JUDGE.on = false; judgeRender(); return true; } catch (e) { return 'ERR ' + e.message; } };
 window.__labelX = () => charObjs.filter(o => o.label && o.label.visible).map(o => {
   const v = new THREE.Vector3().copy(o.label.position).project(camera);
