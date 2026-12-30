@@ -507,7 +507,7 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     // around the case like a printed cylinder instead (the cup does the same).
     const P = mesh.positions, U = mesh.uvs;
     for (let i = 0, v3 = 0; v3 < P.length; v3 += 3, i += 2) {
-      const ang = Math.atan2(P[v3], P[v3 + 2]) - Math.PI * 0.5; // viewer front is +x for this mesh
+      const ang = Math.atan2(P[v3], P[v3 + 2]) + Math.PI * 0.5; // viewer front is -x for this mesh
       // the photo goes on the front half only; the back takes the photo's own edge
       // column, so the carved face does not reappear mirrored behind the case
       const front = Math.abs(ang) <= Math.PI * 0.5;
