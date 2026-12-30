@@ -683,7 +683,7 @@ export function initOnline() {
         <input class="ol-input" id="olCodeIn" placeholder="كود الغرفة" maxlength="4" style="letter-spacing:.3em;direction:ltr">
         <button class="ol-btn g" id="olJoin">ادخل بالكود</button>
         <div class="ol-warn" id="olErr" style="display:none"></div>
-        <div class="ol-warn">الغرفة شغالة على WebRTC مباشرة بين الموبايلات. محتاج نت عادي على كل جهاز.</div>
+        <div class="ol-warn">الغرفة شغالة اتصال مباشر بين الموبايلات. محتاج نت عادي على كل جهاز.</div>
         <button class="ol-btn g" id="olBack">رجوع</button>
       </div>
     </div>

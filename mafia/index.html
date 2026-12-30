@@ -68,12 +68,14 @@
   .screen{position:fixed;inset:0;display:none;place-items:center;background:radial-gradient(120% 120% at 50% 0%,#151109 0%,#07070a 60%,#050507 100%);
     z-index:10000;padding:16px;overflow:auto}
   .screen.on{display:grid}
+  /* المودال مايبقاش عايم في نص الشاشة بفراغ كبير فوقه */
+  #modal{align-content:start;place-items:start center;padding-top:max(10px,3vh)}
   .screen{pointer-events:auto}
   /* المودال مفتوح = مفيش لمس لأي حاجة وراه (أزرار، لوج، شيبس) */
   body.modal-open .hud,body.modal-open .log,body.modal-open .toast,
   body.modal-open .bottom,body.modal-open #actions{pointer-events:none!important}
   body.modal-open .bottom{opacity:.35;filter:saturate(.6)}
-  body.modal-open .log{opacity:.4}
+  body.modal-open .log,body.modal-open .log-head{opacity:0!important;visibility:hidden!important}
   .card{width:min(680px,94vw);background:linear-gradient(180deg,rgba(24,21,16,.97),rgba(12,11,9,.98));
     border:1px solid var(--line);border-radius:20px;padding:20px 18px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
   .card h1{margin:0 0 6px;font-size:clamp(26px,7vw,40px);letter-spacing:.5px;color:var(--gold-soft)}
@@ -305,8 +307,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-2330","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-2336","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-2330"></script>
+<script type="module" src="./game.js?v=20261230-2336"></script>
 </body>
 </html>

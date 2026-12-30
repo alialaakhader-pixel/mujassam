@@ -1685,13 +1685,13 @@ function phaseChip() {
   const nightNo = Math.max(1, Math.round(S.night || 1));
   const dayNo = Math.max(1, Math.round(S.day || 1));
   S.night = nightNo; S.day = dayNo;
-  el.innerHTML = night ? `${ic('moon')} <b>الليل</b> — الليلة ${nightNo}` : `${ic('sun')} <b>النهار</b> — اليوم ${dayNo}`;
+  el.innerHTML = night ? `${ic('moon')} <b>الليل</b> — الليلة ${AR(nightNo)}` : `${ic('sun')} <b>النهار</b> — اليوم ${AR(dayNo)}`;
   el.className = 'chip ' + (night ? 'phase-night' : 'phase-day');
 }
 function aliveChip() {
   setTimeout(layoutLog, 0);
   const alive = S.players.filter(p => p.alive).length;
-  $('aliveChip').innerHTML = `${ic('people')} <b>${alive}</b> حي`;
+  $('aliveChip').innerHTML = `${ic('people')} <b>${AR(alive)}</b> حي`;
 }
 
 /* ============================== GAME SETUP ============================== */
@@ -1997,7 +1997,7 @@ function askTarget(title, desc, filter, onPick, opts = {}) {
     d.className = 'pick';
     d.setAttribute('role', 'button');
     d.setAttribute('tabindex', '0');
-    d.innerHTML = `<span class="n">${p.id + 1}</span><span class="nm">${p.name}</span>`;
+    d.innerHTML = `<span class="n">${AR(p.id + 1)}</span><span class="nm">${p.name}</span>`;
     d.onclick = () => decide(p);
     d.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); decide(p); } };
     grid.appendChild(d);
@@ -2501,7 +2501,7 @@ function turnClock(label, ms, onDone, opts) {
   TURN.paused = false; TURN.label = label || '';
   const paint = () => {
     const left = Math.max(0, TURN.deadline - Date.now());
-    if (tt) tt.textContent = Math.ceil(left / 1000) + ' ث';
+    if (tt) tt.textContent = AR(Math.ceil(left / 1000)) + ' ث';
     if (bar) bar.style.width = Math.max(0, Math.min(100, (left / TURN.total) * 100)).toFixed(1) + '%';
     if (el) {
       el.classList.toggle('warn', left <= 10000 && left > 5000);   // تنبيه ١٠ ث
@@ -2990,14 +2990,14 @@ function endGame(team) {
     const r = ROLES[p.role] || { name: '؟', team: 'good' };
     const cls = 'res-tag ' + (r.team === 'mafia' ? 'tag mafia' : (r.team === 'judge' ? 'tag' : 'tag good'));
     const star = r.team === team ? ' ★' : '';
-    const label = `${p.id + 1}. ${p.name}${p.isHuman ? ' (انت)' : ''}`;
+    const label = `${AR(p.id + 1)}. ${p.name}${p.isHuman ? ' (انت)' : ''}`;
     // الشطب بخط CSS جوّه خلية الاسم بس (مش <s> عشان مايعديش على الشارة)
     return `<div class="li res"><span class="res-name${p.alive ? '' : ' dead'}"><i class="nm-t">${label}</i></span><span class="${cls}">${r.name}${star}</span></div>`;
   }).join('');
   const mafiaCount = S.players.filter(p => ROLES[p.role].team === 'mafia').length;
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
     <p>${iWin ? 'ومبروك عليك، انت في الفريق الكسبان.' : 'الفريق التاني خد الجولة دي.'}</p>
-    <p class="muted">${S.day} يوم · ${mafiaCount} مافيا من ${S.players.length} · ★ = الفريق الكسبان</p>
+    <p class="muted">${AR(S.day)} يوم · ${AR(mafiaCount)} مافيا من ${AR(S.players.length)} · ★ = الفريق الكسبان</p>
     <div class="list res-list">${rows}</div>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="endRules">القوانين</button>
@@ -3555,6 +3555,10 @@ function judgeCamera() {
   cameraTo([0.9, 2.35, R + 1.4], [0, 1.25, -(R + 1.9)], 1200);
 }
 
+/* أرقام عربية في كل الواجهة — مفيش رقم لاتيني يبان في اللعبة */
+const AR = (v) => String(v == null ? '' : v).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[+d]);
+const ARTXT = (el, txt) => { if (el) el.textContent = AR(txt); };
+
 /* ============================== BOOT ============================== */
 const TAKEN = [];   // الشخصيات اللي اتاخدت
 function drawMafiaRow() {
@@ -3565,7 +3569,7 @@ function drawMafiaRow() {
   SETTINGS.mafia = Math.min(SETTINGS.mafiaPick, top);
   for (let m = 2; m <= top; m++) {
     const b = document.createElement('button');
-    b.textContent = m + ' مافيا';
+    b.textContent = AR(m) + ' مافيا';
     b.style.minWidth = '44px';
     b.className = m === SETTINGS.mafia ? 'primary' : 'ghost';
     b.onclick = () => {
@@ -3584,8 +3588,8 @@ function deckSummary() {
   const deck = rolePlan(n, m);
   const count = r => deck.filter(x => x === r).length;
   const maf = count('leader') + count('mafia') + count('silencer');
-  el.innerHTML = `التوزيع: <b>${maf}</b> مافيا (زعيم ${count('leader')} · فرد ${count('mafia')} · مسكّت ${count('silencer')}) — ` +
-    `<b>${n - maf}</b> صالحين (طبيب ${count('doctor')} · محقق ${count('detective')} · قناص ${count('sniper')} · عمدة ${count('mayor')} · منتقم ${count('avenger')} · مواطن ${count('citizen')})`;
+  el.innerHTML = `التوزيع: <b>${AR(maf)}</b> مافيا (زعيم ${AR(count('leader'))} · فرد ${AR(count('mafia'))} · مسكّت ${AR(count('silencer'))}) — ` +
+    `<b>${AR(n - maf)}</b> صالحين (طبيب ${AR(count('doctor'))} · محقق ${AR(count('detective'))} · قناص ${AR(count('sniper'))} · عمدة ${AR(count('mayor'))} · منتقم ${AR(count('avenger'))} · مواطن ${AR(count('citizen'))})`;
 }
 
 function buildPickGrid() {
@@ -3595,7 +3599,7 @@ function buildPickGrid() {
     const d = document.createElement('div');
     d.className = 'pick';
     d.dataset.slug = c.slug;
-    d.innerHTML = `<span class="n">${i + 1}</span><span class="nm">${c.name}</span>`;
+    d.innerHTML = `<span class="n">${AR(i + 1)}</span><span class="nm">${c.name}</span>`;
     d.onclick = () => {
       grid.querySelectorAll('.pick').forEach(x => x.classList.remove('sel'));
       d.classList.add('sel');
@@ -3675,7 +3679,7 @@ function wireUI() {
   row.innerHTML = '';
   for (let n = 8; n <= 20; n++) {
     const b = document.createElement('button');
-    b.textContent = n;
+    b.textContent = AR(n);
     b.style.minWidth = '44px';
     b.className = n === SETTINGS.n ? 'primary' : 'ghost';
     b.onclick = () => {
@@ -3905,6 +3909,7 @@ try {
   window.addEventListener('focus', () => { try { if (window.__autoPaused) { window.__autoPaused = false; turnResume(); } } catch (e) {} });
 } catch (e) {}
 
+window.__endGame = (team) => { try { endGame(team === 'mafia' ? 'mafia' : 'good'); return true; } catch (e) { return 'ERR ' + e.message; } };
 window.__turnState = () => ({ on: !!turnTickId, paused: !!TURN.paused, label: TURN.label, left: Math.max(0, (TURN.deadline||0) - Date.now()) });
 window.__pauseRound = () => turnPause();
 window.__resumeRound = () => turnResume();
