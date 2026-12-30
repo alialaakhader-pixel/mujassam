@@ -45,7 +45,7 @@ function shuffle(a) {
 }
 
 const CSS = `
-.ol-screen{position:fixed;inset:0;display:none;z-index:60;background:radial-gradient(120% 90% at 50% 0%,#1b1012 0%,#0b0a0c 60%,#07070a 100%);color:#efe6d4;font-family:Cairo,system-ui,sans-serif;overflow:auto;padding:18px}
+.ol-screen{position:fixed;inset:0;display:none;z-index:10001;background:radial-gradient(120% 90% at 50% 0%,#1b1012 0%,#0b0a0c 60%,#07070a 100%);color:#efe6d4;font-family:Cairo,system-ui,sans-serif;overflow:auto;padding:18px}
 .ol-screen.on{display:block}
 .ol-wrap{max-width:520px;margin:0 auto}
 .ol-logo{text-align:center;font-weight:800;letter-spacing:.18em;color:#d4af37;font-size:20px;margin:10px 0 18px}
@@ -443,6 +443,8 @@ export function leaveRoom() {
   try { clearInterval(levelTimer); } catch (e) {}
   try { const p = document.getElementById('olMicPanel'); if (p) p.remove(); } catch (e) {}
   try { if (micBtn && micBtn.remove) micBtn.remove(); } catch (e) {}
+  try { ['olEntry','olLobby','olRole'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('on'); }); } catch (e) {}
+  try { const st = document.getElementById('startScreen'); if (st) st.classList.add('on'); } catch (e) {}
   try { if (speakBox && speakBox.remove) speakBox.remove(); } catch (e) {}
   micBtn = null; speakBox = null;
   try { screen('olEntry', true); screen('olLobby', false); screen('olRole', false); } catch (e) {}
@@ -465,6 +467,9 @@ function olError(msg) {
 }
 
 function showEntry() {
+  // شاشة البداية كانت بتغطي الغرفة (z-index 10000) — بنشيلها لما الغرفة تفتح
+  try { const st = document.getElementById('startScreen'); if (st) st.classList.remove('on'); } catch (e) {}
+  try { const sp = document.getElementById('splashScreen'); if (sp) sp.classList.remove('on'); } catch (e) {}
   screen('olEntry', true); screen('olLobby', false); screen('olRole', false);
 }
 
