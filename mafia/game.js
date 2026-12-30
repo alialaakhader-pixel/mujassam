@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1213';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1213';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1213';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1213';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1213';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1213';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1213';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1213';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1250';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1250';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1250';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1250';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1250';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1250';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1250';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1250';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -1590,17 +1590,22 @@ function sitAll(done) {
 
 function refreshVisuals() {
   charObjs.forEach((o, i) => {
-    const p = S.players[i];
-    if (!p) return;
-    const alive = p.alive;
-    o.model.traverse(m => {
-      if (m.isMesh && m.material) {
-        m.material.transparent = !alive;
-        m.material.opacity = alive ? 1 : 0.34;
-      }
-    });
-    o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
-    o.label.material.opacity = alive ? 1 : 0.4;
+    try {
+      const p = S.players[i];
+      if (!p || !o.model) return;
+      const alive = p.alive;
+      o.model.traverse(m => {
+        if (m.isMesh && m.material) {
+          m.material.transparent = !alive;
+          m.material.opacity = alive ? 1 : 0.34;
+        }
+      });
+      o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
+      if (o.label && o.label.material) o.label.material.opacity = alive ? 1 : 0.4;
+    } catch (e) {
+      // ما نبلعش الخطأ في صمت: نسجّله ونكمّل باقي اللاعبين
+      try { console.error('refreshVisuals[' + i + ']', e && e.message); } catch (_) {}
+    }
   });
 }
 
@@ -1675,8 +1680,42 @@ function startNight() {
 function runSteps(steps, done) {
   if (!steps.length) return done();
   const step = steps.shift();
-  step(() => runSteps(steps, done));
+  try {
+    step(() => runSteps(steps, done));
+  } catch (e) {
+    // خطوة وقعت ما توقفش الليل كله
+    try { window.__stepErr = (step.name || '?') + ': ' + (e && e.message); } catch (_) {}
+    runSteps(steps, done);
+  }
 }
+
+// حرس الجولة: لو مفيش أي تقدّم (مفيش مودال، مفيش مؤقت، مش في وضع التصويب) نكمل المسار
+const STALL = { n: 0 };
+function flowWatchdog() {
+  try {
+    if (!S.started || S.over) { STALL.n = 0; return; }
+    const modal = document.getElementById('modal');
+    const modalOpen = !!(modal && getComputedStyle(modal).display !== 'none' && modal.getBoundingClientRect().height > 4);
+    const turnEl = document.getElementById('turn');
+    const turnOn = !!(turnEl && turnEl.classList.contains('on'));
+    if (modalOpen || turnOn || FP.active || FP.show || EYE.on || JUDGE.on) { STALL.n = 0; return; }
+    STALL.n++;
+    if (STALL.n < 14) return;              // ~14 ثانية سكون = عالق
+    STALL.n = 0;
+    if (S.phase === 'night') {
+      log('الحكم: خطوة الليل اتعلّقت — بنكمل.', 'تنبيه');
+      resolveNight();
+    } else if (S.phase === 'day') {
+      log('الحكم: النهار اتعلّق — بنروح للتصويت.', 'تنبيه');
+      S.discussing = false;
+      S.votingNow = false;
+      voting();
+    }
+  } catch (e) {
+    try { window.__wdErr = e && e.message; } catch (_) {}
+  }
+}
+setInterval(flowWatchdog, 1000);
 
 function askTarget(title, desc, filter, onPick, opts = {}) {
   const list = alivePlayers().filter(filter);
@@ -1891,6 +1930,19 @@ function resolveNight() {
   S.protectPrev = S.protect;
   S.mutedToday = S.mute;
   S.phase = 'day';
+  // الانتقال لليوم محجوز من دلوقتي — أي حاجة تحت ترمي، اليوم يبدأ برضه
+  setTimeout(() => {
+    let won = false;
+    try { won = checkWin(); } catch (e) { try { console.error('checkWin(night)', e && e.message); } catch (_) {} }
+    if (won) return;
+    try {
+      if (deaths.length) pendingAvenger(deaths.map(d => d.id), startDay);
+      else startDay();
+    } catch (e) {
+      try { console.error('startDay', e && e.message); } catch (_) {}
+      try { startDay(); } catch (e2) { try { console.error('startDay retry', e2 && e2.message); } catch (_) {} }
+    }
+  }, 900);
   setNightMood(false);
   phaseChip();
   const alive = alivePlayers().length;
@@ -1915,12 +1967,8 @@ function resolveNight() {
   if (S.mutedToday != null && byId(S.mutedToday)?.alive) {
     log(`الحكم: <b>${byId(S.mutedToday).name}</b> مسكّت — مش هيتكلم النهاردة.`, 'مسكّت');
   }
-  refreshVisuals(); aliveChip();
-  setTimeout(() => {
-    if (checkWin()) return;
-    if (deaths.length) pendingAvenger(deaths.map(d => d.id), startDay);
-    else startDay();
-  }, 900);
+  try { refreshVisuals(); aliveChip(); } catch (e) { try { console.error('resolveNight visuals', e && e.message); } catch (_) {} }
+  // (الانتقال لليوم اتحجز فوق خلاص)
 }
 
 function killPlayer(id, cb) {
@@ -1928,8 +1976,7 @@ function killPlayer(id, cb) {
   const p = byId(id);
   if (!p || !p.alive) return cb && cb();
   p.alive = false;
-  refreshVisuals();
-  aliveChip();
+  try { refreshVisuals(); aliveChip(); } catch (e) { try { console.error('killPlayer visuals', e && e.message); } catch (_) {} }
   if (p.role === 'leader') {
     const next = mafiaAlive()[0];
     if (next) {
@@ -1959,6 +2006,15 @@ function pendingAvenger(ids, done) {
 
 /* ============================== DAY ============================== */
 function startDay() {
+  try { startDayInner(); } catch (e) {
+    try { console.error('startDay', e && e.message); } catch (_) {}
+  }
+  // مهما حصل، النهار بيبدأ بأزراره ونقاشه
+  try { setActions([{ label: 'كمّل النقاش', cls: 'primary', onClick: () => discussion() }]); } catch (e) {}
+  try { discussion(); } catch (e) { try { console.error('discussion', e && e.message); } catch (_) {} }
+}
+
+function startDayInner() {
   try { SFX.startDay(); } catch (e) {}
   eyesDay();
   S.phase = 'day';
@@ -1973,9 +2029,7 @@ function startDay() {
   const alive = alivePlayers();
   const humanMuted = S.mutedToday === S.myId && me().alive;
   hint(humanMuted ? 'انت مسكّت النهاردة — تقدر تسمع بس' : 'اسمع الكلام، وراقب مين بيتلخبط');
-  setActions([{ label: 'كمّل النقاش', cls: 'primary', onClick: () => discussion() }]);
   if (humanMuted) setActions([{ label: 'اسمع بس (مسكّت)', cls: 'ghost', disabled: true }]);
-  discussion();
 }
 
 const LINES = {
@@ -2144,6 +2198,12 @@ function discussion() {
   if (det && !speakers.includes(det)) speakers.unshift(det);
   const queue = speakers.slice();
   const step = () => {
+    try { stepInner(); } catch (e) {
+      try { console.error('discussion step', e && e.message); } catch (_) {}
+      try { humanTurn(); } catch (e2) { try { console.error('humanTurn', e2 && e2.message); } catch (_) {} }
+    }
+  };
+  const stepInner = () => {
     if (!S.discussing) return;                 // اليوم اتقفل (فوز/خروج)
     if (!queue.length) return humanTurn();
     const p = queue.shift();
@@ -2443,9 +2503,10 @@ function executeDecision(target) {
     });
   }
   killPlayer(target.id, () => {
-    refreshVisuals(); aliveChip();
-    if (checkWin()) return;
-    nextNight();
+    try { refreshVisuals(); aliveChip(); } catch (e) { try { console.error('post-exec visuals', e && e.message); } catch (_) {} }
+    let won = false;
+    try { won = checkWin(); } catch (e) { try { console.error('checkWin(vote)', e && e.message); } catch (_) {} }
+    if (!won) nextNight();
   });
 }
 
@@ -2498,9 +2559,10 @@ function startDefTimer(card) {
 }
 
 function endDayNoExecution(msg) {
-  if (msg) { log('الحكم: ' + msg, 'تصويت'); judgeSay(msg.replace(/<[^>]+>/g, '')); }
-  if (checkWin()) return;
-  nextNight();
+  try { if (msg) { log('الحكم: ' + msg, 'تصويت'); judgeSay(msg.replace(/<[^>]+>/g, '')); } } catch (e) { try { console.error('endDay msg', e && e.message); } catch (_) {} }
+  let won = false;
+  try { won = checkWin(); } catch (e) { try { console.error('checkWin(noExec)', e && e.message); } catch (_) {} }
+  if (!won) nextNight();
 }
 
 function nextNight() {
@@ -3355,6 +3417,9 @@ window.__dbg = () => ({
   aim: !!FP.aim,
   fp: { active: FP.active, show: FP.show, mode: FP.mode, cam: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], fov: camera.fov },
   phase: S.phase, night: S.night, day: S.day, alive: S.players.filter(p => p.alive).length,
+  flow: { discussing: !!S.discussing, votingNow: !!S.votingNow, muted: S.mutedToday, myAlive: !!(S.players[S.myId] && S.players[S.myId].alive),
+    turnOn: !!(document.getElementById('turn') && document.getElementById('turn').classList.contains('on')),
+    turnWho: (document.getElementById('turnWho') || {}).textContent || '', over: !!S.over, revoted: !!S.revoted, actions: document.querySelectorAll('#actions button').length },
   visModels: charObjs.filter(o => o.model && o.model.visible).length,
   sel: (function(){ try { return fpSelectable().map(o => ({ pid: o.pid, name: (S.players[o.pid]||{}).name, role: (S.players[o.pid]||{}).role })); } catch(e){ return []; } })(),
   boxes: [...document.querySelectorAll('.fp-hit')].filter(b => b.style.display !== 'none').map(b => ({ n: b.textContent.trim(), l: b.style.left, t: b.style.top, w: b.style.width, h: b.style.height })),

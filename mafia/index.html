@@ -35,7 +35,7 @@
     font-family:'Cairo',sans-serif;font-size:11.5px;font-weight:700;color:#d8cfbc;backdrop-filter:blur(6px)}
   .log-head .tg{font-size:10.5px;padding:3px 9px;border-radius:8px;border:1px solid rgba(200,162,74,.5);
     background:rgba(20,19,16,.9);color:#e8dcc2;font-family:inherit;font-weight:700;cursor:pointer}
-  .log{position:fixed;top:130px;left:10px;width:min(300px,42vw);max-height:24vh;overflow:auto;pointer-events:auto;
+  .log{position:fixed;top:130px;left:10px;width:min(300px,42vw);max-height:24vh;overflow-y:auto;overflow-x:hidden;pointer-events:auto;direction:rtl;text-align:right;
     background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px;font-size:12.5px;line-height:1.55;
     backdrop-filter:blur(6px);display:none}
   .log.on{display:block}
@@ -286,8 +286,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-1213","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-1250","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-1213"></script>
+<script type="module" src="./game.js?v=20261230-1250"></script>
 </body>
 </html>
