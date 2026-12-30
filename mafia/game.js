@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1051';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1051';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1051';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1051';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1051';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1051';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1051';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1051';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1054';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1054';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1054';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1054';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1054';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1054';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1054';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1054';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -317,6 +317,7 @@ function normalizeBoneNames(root) {
 }
 
 async function setupHand() {
+  if (HIDE_HAND) { console.log('hand skipped on mobile'); return; }
   let src;
   try { src = (await new GLTFLoader().loadAsync('./assets/hand/scene.gltf')).scene; }
   catch (e) { console.warn('hand: load failed', e.message); return; }
@@ -531,7 +532,7 @@ function fpNameEl() {
   return el;
 }
 function enterFP(player, onPick, mode) {
-  if (!FP.scene) {
+  if (!FP.scene && !HIDE_HAND) {
     // لو الإيد لسه ماحمّلتش، منختارش لوحدنا — نعرض قائمة
     askTarget('اختيار', 'اختار من القائمة.', p => p.id !== S.myId && p.alive && (FP.mode !== 'kill' || ROLES[p.role].team !== shooterTeam()), (t) => onPick(t));
     return;
@@ -847,6 +848,8 @@ function fpPickPlayer(o) {
 const loadBar = document.getElementById('loadBar');
 const loadTxt = document.getElementById('loadTxt');
 const ASSETS = [];
+// على الموبايل الدراع بيطلع مقطوع على حرف الشاشة ومش بيضيف حاجة — بنشيله ونسيب التصويب والشيبس
+const HIDE_HAND = (typeof innerWidth === 'number' && typeof innerHeight === 'number') && Math.min(innerWidth, innerHeight) < 700;
 function addAsset(path) { ASSETS.push(path); }
 
 addAsset('./assets/decor-glb/dining_table.glb');
@@ -855,7 +858,7 @@ addAsset('./assets/decor-glb/Chandelier_01.glb');
 // الشخصيات بتتحمّل متأخرة (أول رسم أسرع)، وكل موديل بيتبدّل في كرسيه أول ما يوصل
 const CHAR_DEFERRED = ROSTER.slice(1).map(r => './assets/chars-opt/' + r.slug + '.glb');
 const DEFERRED = [
-  './assets/hand/scene.gltf',
+  ...(HIDE_HAND ? [] : ['./assets/hand/scene.gltf']),
   ...CHAR_DEFERRED,
   './assets/decor-glb/brass_candleholders.glb',
   './assets/decor-glb/wine_bottles_01.glb',
@@ -3387,7 +3390,7 @@ function animate() {
         [3, 7, 11].forEach(i => { if (S.players[i]) S.players[i].role = 'mafia'; });
       }
       const iv = setInterval(() => {
-        if (!FP.scene) return;
+        if (!FP.scene && !HIDE_HAND) return;
         clearInterval(iv);
         enterFP(S.players[S.myId], () => {}, 'kill');
       }, 400);
