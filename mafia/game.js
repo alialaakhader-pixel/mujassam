@@ -2521,6 +2521,7 @@ function resolveNight() {
     if (S.kill != null && S.kill === S.protect && byId(S.kill)) {
       const saved = byId(S.kill);
       log(`الحكم: المافيا حاولت تضرب <b>${saved.name}</b> والطبيب أنقذه — يعني مش مافيا.`, 'حماية');
+      try { if (S.protect != null && byId(S.protect) && byId(S.protect).isHuman) bumpStat('doctorSaves'); } catch (e) {}
       S.players.forEach(q => { if (q.id !== saved.id) q.suspicion[saved.id] = 0.02; });   // بريء مؤكد
     }
   } else {
@@ -2903,6 +2904,7 @@ function speakOne(p, muted) {
     if (known.length) {
       const tid = +known[0][0], tt = byId(tid);
       p.revealed = true;
+      if (p.isHuman) { try { bumpStat('detectiveHits'); } catch (e) {} }
       say(p, `أنا المحقق، وكشفت <b>${tt.name}</b> — من المافيا.`);
       S.players.forEach(q => {
         if (q.id !== p.id && q.id !== tid) q.suspicion[tid] = Math.max(q.suspicion[tid] || 0.3, 0.9);
@@ -3344,6 +3346,103 @@ function nextNight() {
 }
 
 /* ============================== WIN ============================== */
+
+/* ============================== PLAYER STATS + ACHIEVEMENTS ============================== */
+const STATS_KEY = 'el6_stats';
+const ACH = [
+  { id: 'first',      t: 'أول جولة',      d: 'لعبت أول جولة كاملة',        f: st => st.games >= 1 },
+  { id: 'firstwin',   t: 'أول فوز',       d: 'كسبت جولة',                  f: st => st.wins >= 1 },
+  { id: 'citizen',    t: 'مواطن صالح',    d: 'كسبت جولة كمواطن',           f: st => (st.roles.citizen || {}).w >= 1 },
+  { id: 'doctor',     t: 'إيد الطبيب',    d: 'نجّيت حد كطبيب',             f: st => st.doctorSaves >= 1 },
+  { id: 'detective',  t: 'عين المحقق',    d: 'كشفت مافيا كمحقق',           f: st => st.detectiveHits >= 1 },
+  { id: 'mafia',      t: 'وش المافيا',    d: 'كسبت جولة كمافيا',           f: st => st.mafiaWins >= 1 },
+  { id: 'five',       t: 'خمس جولات',     d: 'لعبت ٥ جولات',               f: st => st.games >= 5 },
+  { id: 'ten',        t: 'عشر جولات',     d: 'لعبت ١٠ جولات',              f: st => st.games >= 10 },
+  { id: 'streak',     t: 'ثلاثة ورا بعض', d: '٣ انتصارات متتالية',          f: st => (st.bestStreak || 0) >= 3 },
+];
+function statsDefault() {
+  return { games: 0, wins: 0, streak: 0, bestStreak: 0, roles: {}, ach: [], doctorSaves: 0, detectiveHits: 0, mafiaWins: 0 };
+}
+function loadStats() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STATS_KEY) || '{}');
+    const st = Object.assign(statsDefault(), raw || {});
+    st.roles = st.roles || {}; st.ach = st.ach || [];
+    return st;
+  } catch (e) { return statsDefault(); }
+}
+function saveStats(st) { try { localStorage.setItem(STATS_KEY, JSON.stringify(st)); } catch (e) {} }
+function bumpStat(key, n) {
+  const st = loadStats(); st[key] = (st[key] || 0) + (n == null ? 1 : n); saveStats(st); checkAch(st); drawStatsPanel();
+}
+// بتتحسب مرة واحدة في آخر الجولة
+function recordGame(team, meP) {
+  if (S.__statDone) return;
+  S.__statDone = true;
+  const st = loadStats();
+  const role = meP ? meP.role : null;
+  const myTeam = role && ROLES[role] ? ROLES[role].team : null;
+  const win = myTeam === team;
+  st.games++;
+  if (win) { st.wins++; st.streak = (st.streak || 0) + 1; st.bestStreak = Math.max(st.bestStreak || 0, st.streak); }
+  else st.streak = 0;
+  if (role) {
+    st.roles[role] = st.roles[role] || { g: 0, w: 0 };
+    st.roles[role].g++; if (win) st.roles[role].w++;
+    if (win && myTeam === 'mafia') st.mafiaWins = (st.mafiaWins || 0) + 1;
+  }
+  saveStats(st);
+  checkAch(st);
+  drawStatsPanel();
+}
+function checkAch(st) {
+  const fresh = [];
+  ACH.forEach(a => { if (!st.ach.includes(a.id) && a.f(st)) { st.ach.push(a.id); fresh.push(a); } });
+  if (fresh.length) {
+    saveStats(st);
+    fresh.forEach((a, i) => setTimeout(() => { try { toastAch(a); } catch (e) {} }, 400 + i * 1400));
+    try { SFX.confirmClick(); } catch (e) {}
+  }
+  return fresh;
+}
+function toastAch(a) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = 'إنجاز جديد: ' + a.t;
+  el.classList.add('on');
+  clearTimeout(el._at);
+  el._at = setTimeout(() => el.classList.remove('on'), 2600);
+}
+function drawStatsPanel() {
+  const host = document.getElementById('startScreen');
+  if (!host) return;
+  let box = document.getElementById('statsPanel');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'statsPanel'; box.className = 'card'; box.style.marginTop = '10px'; box.style.padding = '10px 12px';
+    host.appendChild(box);
+  }
+  const st = loadStats();
+  const pct = st.games ? Math.round((st.wins / st.games) * 100) : 0;
+  const roleName = r => (ROLES[r] && ROLES[r].name) || r;
+  const roleRows = Object.keys(st.roles).filter(r => st.roles[r] && st.roles[r].g)
+    .sort((a, b) => st.roles[b].g - st.roles[a].g)
+    .map(r => `<div class="li"><span>${roleName(r)}</span><span class="tag">${AR(st.roles[r].w)} / ${AR(st.roles[r].g)}</span></div>`).join('');
+  const achChips = ACH.map(a => {
+    const got = st.ach.includes(a.id);
+    return `<span class="tag ${got ? 'good' : ''}" style="opacity:${got ? 1 : 0.38};margin:3px 2px" title="${a.d}">${got ? '★ ' : '☆ '}${a.t}</span>`;
+  }).join('');
+  box.innerHTML = `<div class="muted" style="margin-bottom:6px">سجلّك</div>
+    <div class="row" style="justify-content:space-between;font-size:13px;margin-bottom:6px">
+      <span>جولات: <b>${AR(st.games)}</b></span>
+      <span>انتصارات: <b>${AR(st.wins)}</b></span>
+      <span>نسبة الفوز: <b>${AR(pct)}٪</b></span>
+    </div>
+    ${roleRows ? `<div class="list" style="margin-bottom:6px">${roleRows}</div>` : ''}
+    <div class="muted" style="margin:6px 0 4px">إنجازات (${AR(st.ach.length)}/${AR(ACH.length)})</div>
+    <div class="row" style="flex-wrap:wrap;justify-content:flex-start">${achChips}</div>`;
+}
+
 function checkWin() {
   const m = mafiaAlive().length, g = goodAlive().length;
   if (m === 0) { endGame('good'); return true; }
@@ -3374,6 +3473,7 @@ function endGame(team) {
   const card = $('modalCard');
   const meP = me();
   const iWin = !!(meP && ROLES[meP.role] && ROLES[meP.role].team === team);
+  try { recordGame(team, meP); } catch (e) { try { console.error('stats', e && e.message); } catch (_) {} }
   try { SFX.stopMusic(); (iWin ? SFX.win : SFX.lose)(); } catch (e) {}
   // كشف كامل: كل لاعب ودوره، والكسبان متلوّن
   const rows = S.players.map(p => {
@@ -4224,18 +4324,25 @@ function wireUI() {
         const w = document.createElement('label');
         w.className = 'muted'; w.style.fontSize = '12px'; w.style.display = 'inline-flex'; w.style.alignItems = 'center'; w.style.gap = '4px';
         w.textContent = label;
+        // خانة نص مش number: الأرقام العربية مش مدعومة في input type=number
         const inp = document.createElement('input');
-        inp.type = 'number'; inp.min = '2'; inp.max = '300'; inp.value = pt(k);
-        inp.style.width = '60px'; inp.style.padding = '4px 6px';
+        inp.type = 'text'; inp.inputMode = 'numeric'; inp.dir = 'ltr'; inp.value = AR(pt(k));
+        inp.style.width = '58px'; inp.style.padding = '5px 4px'; inp.style.textAlign = 'center';
+        inp.style.background = 'rgba(0,0,0,.45)'; inp.style.color = '#f6ecd4'; inp.style.fontFamily = 'Cairo,sans-serif';
+        inp.style.fontSize = '14px'; inp.style.fontWeight = '700'; inp.style.border = '1px solid rgba(200,162,74,.45)';
+        inp.style.borderRadius = '9px'; inp.style.outline = 'none';
         inp.onchange = () => {
-          const v = Math.max(2, Math.min(300, +inp.value || pt(k)));
-          SETTINGS.times[k] = v; inp.value = v;
+          const raw = String(inp.value || '').replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[^0-9]/g, '');
+          const v = Math.max(2, Math.min(300, +raw || pt(k)));
+          SETTINGS.times[k] = v; inp.value = AR(v);
         };
         w.appendChild(inp); grid.appendChild(w);
       });
       box.appendChild(grid); host.appendChild(box);
     }
   } catch (e) { try { console.error('timesPanel', e && e.message); } catch (_) {} }
+
+  try { drawStatsPanel(); } catch (e) { try { console.error('statsPanel', e && e.message); } catch (_) {} }
 
   // لوحة الصوت: مستويات مستقلة للحكم/المؤثرات/الموسيقى + اختبار
   try {
@@ -4657,6 +4764,9 @@ window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filt
   mafia: mafiaAlive().length, over: !!S.over, steps: window.__steps, wd: window.__wdErr || null, step: window.__stepErr || null,
   turn: (document.getElementById('turn') || {}).className || '', hint: (document.getElementById('hint') || {}).textContent || '' });
 window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
+window.__stats = () => loadStats();
+window.__statsReset = () => { try { localStorage.removeItem('el6_stats'); } catch (e) {} drawStatsPanel(); return 'ok'; };
+window.__statsSim = (team) => { try { S.__statDone = false; recordGame(team || 'good', me() || S.players[0]); return loadStats(); } catch (e) { return 'ERR:' + e.message; } };
 window.__ai = () => ({ level: SETTINGS.ai, lv: aiLv(), mem: S.aiMem || null, susp: S.players.map(p => ({ id: p.id, n: p.name, role: p.role, alive: p.alive, s: Object.fromEntries(Object.entries(p.suspicion || {}).map(([k, v]) => [k, +v.toFixed(2)])) })) });
 window.__aiSet = (k) => { SETTINGS.ai = k; return SETTINGS.ai; };
 window.__aiSeed = (pid) => {   // تجربة: ذاكرة مزروعة عشان نشوف البوت بيرجعلها ولا لأ
