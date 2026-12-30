@@ -477,11 +477,12 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       { y: 0.16, rx: w * 0.585, rz: D * 1.17 },
       { y: 0.20, rx: w * 0.585, rz: D * 1.17 },
     ], 30);
-    // face mask on the front of the head, and the broad collar below it
-    b.box(0, 0.395, D * 0.80, w * 0.30, 0.16, 0.022);
-    b.box(0, 0.245, D * 1.06, w * 0.86, 0.075, 0.020);
-    // foot block, so the case does not end in a point
-    b.box(0, yBase + 0.13, D * 0.86, w * 0.66, 0.13, 0.020);
+    // the collar and the face are carried by the photo itself; a raised band
+    // around the shoulders keeps the silhouette from reading as a plain cone
+    b.loft([
+      { y: 0.225, rx: w * 0.60, rz: D * 1.16 },
+      { y: 0.265, rx: w * 0.585, rz: D * 1.14 },
+    ], 30);
   } else if (type === "shoe") {
     // side profile lofted along x: heel high at back, toe low at front
     const len = clamp(W, 0.9, 2.0), hgt = 0.42;
