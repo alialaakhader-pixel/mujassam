@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1549';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1549';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1549';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1549';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1549';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1549';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1549';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1549';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1551';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1551';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1551';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1551';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1551';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1551';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1551';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1551';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -1773,7 +1773,7 @@ function startNight() {
   S.mutedToday = null;
   setNightMood(true);
   log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', 'ليل');
-  judgeSay('الليل وقع. كل واحد يغمض عينه… والمافيا تصحى.');
+  judgeSay('الليل جه… وواحد فيكم مش هيفتح عينه.');
   if (!JUDGE.on) eyesClose();
   const steps = [];
   if (mafiaAlive().length) steps.push(mafiaStep);
@@ -1904,7 +1904,7 @@ function pickAITarget(actor, candidates, teammates = []) {
 }
 
 function doctorStep(next) {
-  judgeSay('الطبيب يصحى… يختار اللي هيحميه الليلة.', 1300, { night: true });
+  judgeSay('الطبيب… يختار مين يفضل عايش الليلة.', 1300, { night: true });
   const doc = alivePlayers().find(p => p.role === 'doctor');
   if (!doc) return next();
   if (doc.isHuman) {
@@ -1935,7 +1935,7 @@ function doctorStep(next) {
 }
 
 function silencerStep(next) {
-  judgeSay('مسكّت المافيا يصحى… يختار واحد يسكّته بكرة.', 1300, { night: true });
+  judgeSay('المافيا… عايزة حد يسكت… اختاروا.', 1300, { night: true });
   const s = alivePlayers().find(p => p.role === 'silencer');
   if (!s) return next();
   if (s.isHuman) {
@@ -1964,7 +1964,7 @@ function silencerStep(next) {
 }
 
 function detectiveStep(next) {
-  judgeSay('المحقق يصحى… يختار واحد يفحصه.', 1300, { night: true });
+  judgeSay('المحقق… شوف مين بيخبي.', 1300, { night: true });
   const d = alivePlayers().find(p => p.role === 'detective');
   if (!d) return next();
   if (d.isHuman) {
@@ -2030,7 +2030,7 @@ function sniperStep(next) {
 }
 
 function resolveNight() {
-  judgeSay('الصبح جه… الكل يفتح عينه.');
+  judgeSay('النهار طلع… عدّوا اللي فاضل.');
   const deaths = [];
   if (S.kill != null && S.kill !== S.protect) deaths.push({ id: S.kill, cause: 'مافيا' });
   if (S.shot != null && S.shot !== S.protect && !deaths.some(d => d.id === S.shot)) deaths.push({ id: S.shot, cause: 'قناص' });
@@ -2129,7 +2129,7 @@ function startDayInner() {
   S.discussing = false; S.votingNow = false; S.publicAccused = null; S.revoted = false;
   bannerFlush();                       // مفيش بانر ليل بيتسرّب للنهار
   try { judgeHud(); } catch (e) {}
-  judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
+  judgeSay('النهار طلع. عدّوا اللي فاضل.');
   if (!JUDGE.on) phaseBannerQueued('النهار — اليوم ' + S.day, 1800);
   try { logToggle(false); } catch (e) {}      // النهار: السجل مطوي افتراضيًا
   S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
@@ -2401,7 +2401,7 @@ function voting(onlyIds) {
   S.votingNow = true;
   turnClockEnd();
   const allowed = onlyIds && onlyIds.length ? new Set(onlyIds) : null;   // إعادة تصويت: المتعادلين بس
-  judgeSay('التصويت بدأ. كل واحد يقول مين يشك فيه.');
+  judgeSay('اتكلموا… بس كل كلمة بتتحسب.');
   try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
   const tally = {};
@@ -2821,9 +2821,33 @@ function setNightMood(night) {
 
 /* ============================== حركة الشخصيات (إجرائية) ============================== */
 // تنفّس + تمايل + ميل لما يتكلم + سقوط لما يخرج. مفيش ريج — transform على المجسم.
+
+/* لافتة اللاعب تختفي لو في حد/حاجة قبله على خط النظر */
+const LBL_RAY = new THREE.Raycaster();
+function labelOcclusionPass() {
+  try {
+    const cp = camera.position;
+    charObjs.forEach(o => {
+      if (!o || !o.label || !o.model || !o.label.visible) return;
+      const head = new THREE.Vector3(); o.model.getWorldPosition(head); head.y += 1.25;
+      const dir = head.clone().sub(cp);
+      const dist = dir.length(); dir.normalize();
+      LBL_RAY.set(cp, dir); LBL_RAY.far = dist - 0.25;
+      const list = [];
+      charObjs.forEach(c => { if (c && c.model && c.model !== o.model && c.model.visible) list.push(c.model); });
+      if (list.length) {
+        const hits = LBL_RAY.intersectObjects(list, true);
+        if (hits.length) { o.label.userData.occluded = true; return; }
+      }
+      o.label.userData.occluded = false;
+    });
+    charObjs.forEach(o => { if (o && o.label) o.label.visible = !o.label.userData.occluded && !!(S.players[o.pid] && S.players[o.pid].alive); });
+  } catch (e) { try { console.error('labelOcclusion', e && e.message); } catch (_) {} }
+}
 function charTick() {
   const now = performance.now();
   const t = now / 1000;
+  if (!charTick._occ || now - charTick._occ > 180) { charTick._occ = now; labelOcclusionPass(); }
   charObjs.forEach((o, i) => {
     const m = o.model;
     if (!m) return;
@@ -3303,7 +3327,7 @@ function wireUI() {
   $('splashTag').textContent = THEME.tagline;
   $('btnSplash').onclick = () => {
     // لو اللعبة شغالة أو وضع التصويب مفتوح: ممنوع نفتح اللوبي أو نحرّك الكاميرا
-    if (FP.active || S.phase === 'night' || S.phase === 'day') {
+    if (FP.active || (S.players && S.players.length > 1 && !S.over)) {
       try { hint('الجولة شغالة — استنى لما تخلص'); } catch (e) {}
       return;
     }
