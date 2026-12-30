@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1129';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1129';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1129';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1129';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1129';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1129';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1129';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1129';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1138';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1138';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1138';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1138';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1138';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1138';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1138';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1138';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -538,7 +538,7 @@ function enterFP(player, onPick, mode) {
     askTarget('اختيار', 'اختار من القائمة.', p => p.id !== S.myId && p.alive && (FP.mode !== 'kill' || ROLES[p.role].team !== shooterTeam()), (t) => onPick(t));
     return;
   }
-  FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0;
+  FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0; FP.shooter = player;
   FP.show = true;
   controls.enabled = false;
   const pos = fpHeadPos(player);
@@ -589,6 +589,15 @@ function aimAtTableCentre(self) {
   }
 }
 
+// فريق اللي بيصوّب دلوقتي (المافيا مش بتصوّب على نفسها، والقناص مش بيصوّب على الصالحين)
+function shooterTeam() {
+  try {
+    const p = FP.shooter;
+    if (p && ROLES[p.role]) return ROLES[p.role].team;
+    return FP.mode === 'kill' ? 'mafia' : 'good';
+  } catch (e) { return null; }
+}
+
 function fpAimTarget() {
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   let best = null, bestDot = 0.55;
@@ -630,6 +639,80 @@ function fpAimNearest() {
 }
 
 // خطة إنقاذ أخيرة: قائمة أسماء — اللاعب عمره ما يتزنق من غير طريقة يقتل
+// مين ينفع يتصوّب عليه دلوقتي: حي، مش أنا، ومش من فريق الرامي
+function fpSelectable() {
+  const team = shooterTeam();
+  return charObjs.filter(o => {
+    const p = S.players[o.pid];
+    if (!p || !p.alive || !o.model) return false;
+    if (p.id === S.myId && FP.mode !== 'avenger') return false;
+    if (FP.mode === 'kill' && team && ROLES[p.role] && ROLES[p.role].team === team) return false;
+    return true;
+  });
+}
+
+function fpHitLayer() {
+  if (!FP.hits) {
+    const el = document.createElement('div');
+    el.id = 'fpHits';
+    el.style.cssText = 'position:fixed;inset:0;z-index:60;pointer-events:none';
+    document.body.appendChild(el);
+    FP.hits = el;
+  }
+  return FP.hits;
+}
+
+// شيبس الأسماء فوق روس اللاعبين في وضع التصويب (كانت اتشالت بالغلط)
+function fpHitBoxes() {
+  const layer = fpHitLayer();
+  const list = fpSelectable();
+  const v = new THREE.Vector3();
+  list.forEach((o, k) => {
+    let b = layer.children[k];
+    if (!b) {
+      b = document.createElement('div');
+      b.className = 'fp-hit';
+      b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation;' +
+        'border:1px solid rgba(200,162,74,.5);border-radius:12px;background:rgba(10,9,8,.82);' +
+        'display:flex;align-items:center;justify-content:center;padding:0 12px;' +
+        'font-family:Cairo,sans-serif;font-size:12.5px;font-weight:800;color:#f2e6c6;text-align:center;white-space:nowrap;' +
+        'height:44px;min-width:44px;box-sizing:border-box;z-index:61;cursor:pointer';
+      const sp = document.createElement('span');
+      sp.style.cssText = 'white-space:nowrap';
+      const tri = document.createElement('i');
+      tri.style.cssText = 'position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);' +
+        'width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:6px solid rgba(200,162,74,.75)';
+      b.appendChild(sp); b.appendChild(tri);
+      b._name = sp;
+      layer.appendChild(b);
+    }
+    const W = innerWidth, H = innerHeight;
+    const hy0 = Number.isFinite(o.headY) ? o.headY : (o.model.position.y + 1.55);
+    const head = new THREE.Vector3(o.model.position.x, hy0, o.model.position.z).project(camera);
+    const on = Number.isFinite(head.x) && Number.isFinite(head.y) && head.z < 1 &&
+      Math.abs(head.x) < 1.7 && Math.abs(head.y) < 1.7;
+    if (!on) { b.style.display = 'none'; return; }
+    const hy = (-head.y * 0.5 + 0.5) * H;
+    const p = S.players[o.pid];
+    const nm = p ? p.name : '';
+    const ww = Math.max(72, nm.length * 7.6 + 26);
+    const hh = 44;
+    const cx = (head.x * 0.5 + 0.5) * W;
+    const clampX = v2 => Math.max(v2 / 2 + 2, Math.min(W - v2 / 2 - 2, cx));
+    const sel = !!(FP.target && p && FP.target.p && FP.target.p.id === p.id);
+    b.style.display = 'flex';
+    b.style.width = ww.toFixed(0) + 'px';
+    b.style.height = hh + 'px';
+    b.style.left = clampX(ww).toFixed(0) + 'px';
+    b.style.top = Math.max(74, Math.min(H - 152, hy - 6 - hh / 2)).toFixed(0) + 'px';
+    b.style.borderColor = sel ? 'rgba(232,205,140,.95)' : 'rgba(200,162,74,.45)';
+    b.style.background = sel ? 'rgba(70,24,24,.94)' : 'rgba(10,9,8,.82)';
+    if (b._name) b._name.textContent = nm;
+    b.onclick = (ev) => { try { ev.stopPropagation(); } catch (e) {} if (p) fpPickPlayer(o); };
+  });
+  for (let k = list.length; k < layer.children.length; k++) layer.children[k].style.display = 'none';
+}
+
 function fpPickBtn(show) {
   let el = document.getElementById('fpPickBtn');
   if (!show) { if (el) el.remove(); return; }
