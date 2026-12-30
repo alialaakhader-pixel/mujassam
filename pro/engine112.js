@@ -491,27 +491,16 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     for (const sz of [-1, 1]) b.arc(0, y0 + bodyH, sz * d * 0.28, w * 0.3, 0.022, 22, 8);
   } else if (type === "obelisk") {
     // Egyptian obelisk: slim square shaft, stepped base, pyramidion. Pure
-    // geometry - nothing is extruded from the photo. The photo only colours the
-    // four shaft faces, one narrow vertical strip per face so the glyphs keep
-    // their proportions instead of smearing across a tall face.
-    // The template atlas is two panels wide: u 0..0.5 is the photo itself,
-    // u 0.5..1 the mirrored back. Every face has to stay inside the front panel.
+    // geometry - nothing is extruded from the photo. The shaft takes the whole
+    // relief panel of the atlas on each face, so all four faces match exactly.
     const SHAFT_Y0 = -0.43, SHAFT_Y1 = 0.34;
-    const STRIP = 0.25, STRIP_U0 = [0.00, 0.25, 0.00, 0.25]; // +z/-z share one column, +x/-x the other
-    // keep every uv inside the photo's own bbox in the front panel: outside it
-    // the atlas holds extended edge pixels, which read as a grey streak
-    const inPhoto = (u, v) => {
-      if (!map) return [0.5 * u, v];
-      return [0.5 * (map.u0 + u * map.uw), map.v0 + v * map.vh];
-    };
-    const faceUV = (face, side, y) => inPhoto(
-      STRIP_U0[face] + side * STRIP,
+    const STONE = [0.02, 0.99];   // plain patch: base
+    const LIGHT = [0.07, 0.99];   // lighter patch: pyramidion
+    const faceUV = (face, side, y) => [
+      0.004 + side * 0.492,
       clamp((y - SHAFT_Y0) / (SHAFT_Y1 - SHAFT_Y0), 0, 1),
-    );
-    const stoneUV = (face, side, y) => inPhoto(
-      0.42 + side * 0.14,
-      0.46 + clamp((y + 0.5) / 0.96, 0, 1) * 0.08,
-    );
+    ];
+    const stoneUV = () => STONE;
     b.prism4([
       { y: -0.500, hw: 0.160, hd: 0.160 },  // base slab
       { y: -0.462, hw: 0.160, hd: 0.160 },
@@ -519,11 +508,11 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       { y: -0.430, hw: 0.126, hd: 0.126 },
       { y: -0.430, hw: 0.078, hd: 0.078 },  // foot of the shaft
       { y: 0.340, hw: 0.056, hd: 0.056 },   // top of the shaft
-    ], (face, side, y) => (y <= -0.429 ? stoneUV(face, side, y) : faceUV(face, side, y)));
+    ], (face, side, y) => (y <= -0.429 ? stoneUV() : faceUV(face, side, y)));
     b.prism4([                              // pyramidion
       { y: 0.340, hw: 0.056, hd: 0.056 },
       { y: 0.460, hw: 0.004, hd: 0.004 },
-    ], stoneUV);
+    ], () => LIGHT);
   } else if (type === "shoe") {
     // side profile lofted along x: heel high at back, toe low at front
     const len = clamp(W, 0.9, 2.0), hgt = 0.42;
