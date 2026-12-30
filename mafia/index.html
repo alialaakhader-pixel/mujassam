@@ -101,7 +101,7 @@
   .list .li.res .res-name.dead{color:#8f8b83}
   .list .li.res .res-name.dead::after{content:'';position:absolute;right:0;left:0;top:50%;height:1px;background:rgba(255,255,255,.42);pointer-events:none}
   .list .li.res .res-tag{justify-self:start;white-space:nowrap;max-width:48%}
-  .dead{opacity:.45;text-decoration:line-through}
+  .dead{opacity:.45}   /* الشطب بقى على خلية الاسم بس (::after) — مش على الصف كله */
   /* التوست تحت (فوق الأزرار) — كان تحت اللوج بالظبط وبيركب عليه */
   .toast{position:fixed;left:50%;bottom:118px;top:auto;transform:translateX(-50%);background:rgba(20,18,14,.95);
     border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;z-index:10060;opacity:0;transition:.3s;pointer-events:none}
@@ -152,6 +152,33 @@
   body.banner-on #fpHits, body.banner-on #fpFallback{visibility:hidden!important}
   body.banner-on #judgeBanner{z-index:39}
   .trial-banner{font-size:clamp(22px,7vw,52px)}
+
+  /* مؤقت الدور */
+  .turn{position:fixed;right:10px;top:58px;z-index:10062;display:none;align-items:center;gap:8px;
+    background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px 7px;
+    font-family:'Cairo',sans-serif;font-size:12px;font-weight:700;color:#e8dcc2;backdrop-filter:blur(6px);
+    pointer-events:none;overflow:hidden;min-width:130px}
+  .turn.on{display:flex}
+  .turn .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:112px}
+  .turn .tt{color:var(--gold-soft);font-variant-numeric:tabular-nums}
+  .turn #turnBar{position:absolute;right:0;bottom:0;height:2px;width:100%;background:linear-gradient(90deg,var(--gold),var(--gold-soft));transition:width .2s linear}
+  .turn.warn{border-color:rgba(200,60,60,.6)}
+  .turn.warn .tt{color:#f0a0a0}
+  .turn.warn #turnBar{background:linear-gradient(90deg,#8f1f1f,#d94a4a)}
+  /* مؤقت الدفاع */
+  .defbar{position:relative;height:4px;border-radius:999px;background:rgba(200,162,74,.16);margin:10px 0 4px;overflow:hidden}
+  .defbar span{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--gold),var(--gold-soft));transition:width .2s linear}
+  .defclock{font-size:11.5px!important;margin:0!important}
+  .defclock.warn{color:#f0a0a0!important}
+  /* ورقة الاتفاق */
+  .agree-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px dashed rgba(200,162,74,.16)}
+  .agree-row .txt{font-size:13.5px;line-height:1.5}
+  .agree-row .sub{display:block;color:#a99f8c;font-size:11.5px;margin-top:2px}
+  .sw{position:relative;flex:0 0 auto;width:50px;height:28px;border-radius:999px;border:1px solid rgba(200,162,74,.45);
+    background:rgba(20,19,16,.9);cursor:pointer;transition:background .18s}
+  .sw i{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:#8a8272;transition:transform .18s,background .18s}
+  .sw.on{background:rgba(143,31,31,.35);border-color:rgba(200,162,74,.8)}
+  .sw.on i{transform:translateX(-22px);background:var(--gold-soft)}
 </style>
 </head>
 <body>
@@ -170,6 +197,7 @@
 </div>
 
 <div class="log" id="log"></div>
+<div class="turn" id="turn"><span class="who" id="turnWho">—</span><span class="tt" id="turnT">0 ث</span><i id="turnBar"></i></div>
 <div class="toast" id="toast"></div>
 
 
@@ -200,6 +228,19 @@
       <button class="ghost" id="btnJudge">أنا الحكم</button>
       <button class="ghost" id="btnOnline">غرفة أونلاين</button>
       <button class="ghost" id="btnRules">القوانين</button>
+      <button class="ghost" id="btnAgree">ورقة الاتفاق</button>
+    </div>
+  </div>
+</div>
+
+<div class="screen" id="agreeScreen">
+  <div class="card">
+    <h2>ورقة الاتفاق</h2>
+    <p class="muted">القواعد اللي المجلس متفق عليها قبل اللعب. صاحب الروم يعدّلها قبل ما يبدأ.</p>
+    <div id="agreeBody"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button class="ghost" id="btnAgreeReset">الافتراضي</button>
+      <button class="primary" id="btnAgreeDone">تمام</button>
     </div>
   </div>
 </div>
@@ -238,8 +279,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-0458","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-0510","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-0458"></script>
+<script type="module" src="./game.js?v=20261230-0510"></script>
 </body>
 </html>
