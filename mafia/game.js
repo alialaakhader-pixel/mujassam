@@ -932,7 +932,8 @@ function ensureCharLoaded(slug, idx) {
   // قبل بدء الجولة بنحمّل أول ٦ بس (اللي بيبانوا في الكادر) — الباقي وقت اللعب
   // بنحمّل كل مجسمات الكاست قبل بداية الجولة — مفيش موديل افتراضي بيبان على الطاولة
   const path = './assets/chars-opt/' + slug + '.glb';
-  if (loaded[path] || charLoading.has(path)) return;
+  if (loaded[path]) { try { swapSeatModel(path); } catch (e) {} return; }   // محمّل قبل كده: نركّبه في كرسيه على طول
+  if (charLoading.has(path)) return;
   charLoading.add(path);
   loader.load(path, (g) => { loaded[path] = g.scene; charLoading.delete(path); try { swapSeatModel(path); } catch (e) {} },
     undefined, () => charLoading.delete(path));
@@ -1340,10 +1341,30 @@ function buildProps() {
   place('./assets/decor-glb/vintage_grandfather_clock_01.glb', -ROOM.w / 2 + 0.45, 2.6, Math.PI / 2, 2.35);
   place('./assets/decor-glb/wine_barrel_01.glb', ROOM.w / 2 - 0.8, 2.9, -Math.PI / 2, 1.0);
   place('./assets/decor-glb/wooden_crate_01.glb', ROOM.w / 2 - 0.9, 4.2, -0.4, 0.8);
-  place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, -ROOM.d / 2 + 0.08, 0, 1.25);
-  place('./assets/decor-glb/hanging_picture_frame_02.glb', -3.4, -ROOM.d / 2 + 0.08, 0, 1.05);
-  place('./assets/decor-glb/hanging_picture_frame_02.glb', 3.4, -ROOM.d / 2 + 0.08, 0, 1.05);
-  place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, ROOM.d / 2 - 0.08, Math.PI, 1.15);
+  // البراويز: الكانفس الفاضي الفاتح بيتغطى بلون لوحة غامق (كان بيبان كلوح رمادي فاضي)
+  const darkenFrame = (o) => {
+    if (!o) return o;
+    o.traverse(m => {
+      if (!m.isMesh || !m.material) return;
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mm => {
+        try {
+          const c = mm.color;
+          if (c && (c.r + c.g + c.b) / 3 > 0.3) {
+            mm.color.set(0x3a2a1c);
+            mm.map = null;
+            if ('roughness' in mm) mm.roughness = 0.85;
+            if ('metalness' in mm) mm.metalness = 0.05;
+            mm.needsUpdate = true;
+          }
+        } catch (e) {}
+      });
+    });
+    return o;
+  };
+  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, -ROOM.d / 2 + 0.08, 0, 1.25));
+  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_02.glb', -3.4, -ROOM.d / 2 + 0.08, 0, 1.05));
+  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_02.glb', 3.4, -ROOM.d / 2 + 0.08, 0, 1.05));
+  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, ROOM.d / 2 - 0.08, Math.PI, 1.15));
 
   // wall sconces
   [[-ROOM.w / 2 + 0.25, -0.6], [-ROOM.w / 2 + 0.25, 1.9]].forEach(([x, z]) => {
@@ -3092,7 +3113,32 @@ function labelOcclusionPass() {
     });
   } catch (e) { try { console.error('labelOcclusion', e && e.message); } catch (_) {} }
 }
+/* ضمان إن كل كرسي فيه موديل حقيقي — مش مربوط بالكاميرا ولا بالمسافة */
+let __fillLast = 0;
+function fillSeats() {
+  if (!S.cast || !S.cast.length || !charObjs.length) return;
+  const now = performance.now();
+  if (now - __fillLast < 350) return;
+  __fillLast = now;
+  S.cast.forEach((c, i) => {
+    const o = charObjs[i];
+    if (!o || o.swapped || !c || !c.slug) return;
+    const path = './assets/chars-opt/' + c.slug + '.glb';
+    if (loaded[path]) { try { swapSeatModel(path); } catch (e) {} }
+    else { try { ensureCharLoaded(c.slug, i); } catch (e) {} }
+  });
+}
+window.__seatsFilled = () => {
+  const tot = charObjs.length;
+  const real = charObjs.filter(o => o && o.swapped).length;
+  const missing = charObjs.map((o, i) => ({ i, name: (S.players && S.players[i]) ? S.players[i].name : '', swapped: !!(o && o.swapped),
+    meshes: (() => { let n = 0; try { o.model.traverse(x => { if (x.isMesh) n++; }); } catch (e) {} return n; })(),
+    inScene: !!(o && o.model && o.model.parent) })).filter(x => !x.swapped || x.meshes === 0);
+  return { total: tot, real, missing };
+};
+
 function charTick() {
+  try { fillSeats(); } catch (e) {}
   const now = performance.now();
   const t = now / 1000;
   if (!charTick._occ || now - charTick._occ > 180) { charTick._occ = now; labelOcclusionPass(); }
@@ -4067,6 +4113,15 @@ window.__camWide = (x, y, z, ly) => { try {
   camera.position.set(x, y, z); camera.lookAt(0, ly == null ? 0.7 : ly, 0); camera.updateMatrixWorld();
   if (window.__orbit && window.__orbit.enabled === false) {}
   return { pos: camera.position.toArray().map(n=>+n.toFixed(2)) };
+} catch (e) { return { err: e.message }; } };
+window.__freeCamAt = (x, y, z, ly) => { try {
+  window.__freezeCam = true;
+  try { if (EYE.on) eyeExit(); } catch (e) {}
+  try { FP.active = false; } catch (e) {}
+  try { controls.enabled = false; } catch (e) {}
+  charObjs.forEach(o => { if (o.model) o.model.visible = true; });
+  camera.position.set(x, y, z); camera.lookAt(0, ly == null ? 0.7 : ly, 0); camera.updateMatrixWorld();
+  return { pos: camera.position.toArray().map(n => +n.toFixed(2)), eye: EYE.on, fp: FP.active };
 } catch (e) { return { err: e.message }; } };
 window.__tops = () => charObjs.map((o, i) => { const bb = new THREE.Box3().setFromObject(o.model);
   return { i, name: S.players[o.pid] ? S.players[o.pid].name : '', top: +bb.max.y.toFixed(2), bot: +bb.min.y.toFixed(2),
