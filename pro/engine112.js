@@ -506,6 +506,18 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     return null;
   }
   const mesh = b.build();
+  if (type === "sarcophagus") {
+    // The loft's x-projection smears the photo into vertical streaks. Wrap it
+    // around the case like a printed cylinder instead (the cup does the same).
+    const P = mesh.positions, U = mesh.uvs;
+    for (let i = 0, v3 = 0; v3 < P.length; v3 += 3, i += 2) {
+      const ang = Math.atan2(P[v3], P[v3 + 2]);
+      const u = ang / (Math.PI * 2) + 0.5;
+      const v = clamp(P[v3 + 1] + 0.5, 0, 1);
+      if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
+      else { U[i] = u; U[i + 1] = v; }
+    }
+  }
   mesh.template = type;
   return mesh;
 }
