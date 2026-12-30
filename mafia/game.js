@@ -1876,6 +1876,91 @@ function rolePlan(n, mafiaWant) {
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
+
+/* ============================ الحفظ والاستكمال ============================ */
+// الجولة بتتحفظ في localStorage: اللاعبين وأدوارهم، اليوم، مين حي ومين ميت، وسجل الحكم
+const SAVE_KEY = 'el6.mafia.save.v1';
+function saveGame() {
+  try {
+    if (!S || !S.players || !S.players.length || !(S.cast && S.cast.length)) return;
+    if (S.over) { clearSave(); return; }
+    const data = {
+      v: 1, ts: Date.now(), N: S.N, myId: S.myId, day: S.day, night: S.night,
+      phase: S.phase === 'day' ? 'day' : 'night',
+      kill: S.kill, protect: S.protect, protectPrev: S.protectPrev, mute: S.mute, shot: S.shot,
+      mutedToday: S.mutedToday, sniperUsed: !!S.sniperUsed,
+      cast: (S.cast || []).map(c => ({ name: c.name, slug: c.slug })),
+      players: S.players.map(p => ({ name: p.name, role: p.role, alive: !!p.alive, isHuman: !!p.isHuman,
+        said: p.said || 0, revealed: !!p.revealed, checks: p.checks || null })),
+      log: (typeof logEl !== 'undefined' && logEl) ? logEl.innerHTML : '',
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch (e) { try { console.warn('save', e && e.message); } catch (_) {} }
+}
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+function readSave() {
+  try { const r = localStorage.getItem(SAVE_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+}
+function showResumePrompt(sv) {
+  try {
+    if (sv.over) { clearSave(); return false; }
+    const card = $('modalCard');
+    card.classList.add('compact');
+    const meP = (sv.players || []).find(p => p.isHuman);
+    const aliveN = (sv.players || []).filter(p => p.alive).length;
+    card.innerHTML = `<h2>فيه جولة مكملة</h2>
+      <p class="muted">${meP ? meP.name : ''} — اليوم ${AR(sv.day || 1)}، ${AR(aliveN)} لاعب لسه حي.</p>
+      <div class="row" style="justify-content:flex-end">
+        <button class="primary" id="rsGo">كمّل الجولة</button>
+        <button class="ghost" id="rsNew">جولة جديدة</button>
+      </div>`;
+    showScreen('modal');
+    card.querySelector('#rsGo').onclick = () => { showScreen('modal', false); resumeGame(sv); };
+    card.querySelector('#rsNew').onclick = () => { clearSave(); showScreen('modal', false); $('startScreen').classList.add('on'); };
+    return true;
+  } catch (e) { try { console.warn('resumePrompt', e && e.message); } catch (_) {} return false; }
+}
+function resumeGame(sv) {
+  try {
+    const mine = (sv.cast && sv.cast[sv.myId]) || null;
+    const slug = (mine && mine.slug) || ROSTER[0].slug;
+    let idx = ROSTER.findIndex(r => r.slug === slug); if (idx < 0) idx = 0;
+    TAKEN.push(slug);
+    buildCast(idx);
+    newGame(sv.myId || 0);
+    S.day = Math.max(1, sv.day || 1); S.night = Math.max(1, sv.night || 1);
+    S.kill = sv.kill == null ? null : sv.kill;
+    S.protect = sv.protect == null ? null : sv.protect;
+    S.protectPrev = sv.protectPrev == null ? null : sv.protectPrev;
+    S.mute = sv.mute == null ? null : sv.mute;
+    S.mutedToday = sv.mutedToday == null ? null : sv.mutedToday;
+    S.shot = sv.shot == null ? null : sv.shot;
+    S.sniperUsed = !!sv.sniperUsed;
+    (sv.players || []).forEach((sp, i) => {
+      const p = S.players[i]; if (!p) return;
+      p.name = sp.name || p.name; p.role = (sp.role && ROLES[sp.role]) ? sp.role : p.role;
+      p.alive = !!sp.alive; p.said = sp.said || 0; p.revealed = !!sp.revealed; p.checks = sp.checks || null;
+    });
+    S.phase = sv.phase === 'day' ? 'day' : 'night';
+    S.started = true;
+    try { applyRoleFlag(); } catch (e) {}
+    try { refreshVisuals(); aliveChip(); phaseChip(); } catch (e) {}
+    try { if (sv.log) logEl.innerHTML = sv.log; } catch (e) {}
+    try { $('myChip').style.display = 'flex'; $('myChip').innerHTML = `${ic('mask')} <b>${me().name}</b>`; } catch (e) {}
+    try { logEl.classList.add('on'); } catch (e) {}
+    showScreen('roleScreen', false);
+    waitForCast(() => {
+      sitAll(() => {
+        try { normalizeSeatedHeights(); } catch (e) {}
+        // بنرجع لبداية المرحلة الحالية (مش في نصها) — أضمن حاجة ومفيش مؤقتات معلّقة
+        if (S.phase === 'day') startDay(); else startNight();
+        saveGame();
+      });
+    });
+    log('الحكم: كمّلنا الجولة من اليوم ' + AR(S.day) + '.', 'الحكم:');
+  } catch (e) { try { console.error('resumeGame', e && e.message); } catch (_) {} }
+}
+
 function newGame(myId) {
   S.N = S.cast.length;
   S.myId = myId;
@@ -2050,6 +2135,7 @@ function eyesDay() {
 
 function startNight() {
   try { judgeHud(); } catch (e) {}
+  try { saveGame(); } catch (e) {}
   S.started = true;   // الجولة بدأت: نحمّل كل موديلات الكراسي
   try { S.cast.forEach((c, i) => ensureCharLoaded(c.slug, i)); } catch (e) {}
   try { scheduleSwaps(); } catch (e) {}
@@ -2155,6 +2241,7 @@ function flowWatchdog() {
   }
 }
 setInterval(flowWatchdog, 1000);
+setInterval(() => { try { saveGame(); } catch (e) {} }, 5000);
 
 function askTarget(title, desc, filter, onPick, opts = {}) {
   const list = alivePlayers().filter(filter);
@@ -2428,6 +2515,7 @@ function resolveNight() {
 }
 
 function killPlayer(id, cb) {
+  try { setTimeout(saveGame, 50); } catch (e) {}
   try { SFX.eliminate(); } catch (e) {}
   const p = byId(id);
   if (!p || !p.alive) return cb && cb();
@@ -2480,6 +2568,7 @@ function startDay() {
 }
 
 function startDayInner() {
+  try { saveGame(); } catch (e) {}
   try { SFX.morning(); } catch (e) {}
   try { SFX.startDay(); } catch (e) {}
   eyesDay();
@@ -3148,6 +3237,7 @@ function checkWin() {
 }
 
 function endGame(team) {
+  try { clearSave(); } catch (e) {}
   try { $('modalCard').classList.add('compact'); } catch (e) {}
   S.winner = team;
   // شاشة النتيجة: مفيش حكم ولا شريط حكم
@@ -3859,8 +3949,12 @@ function wireUI() {
       return;
     }
     $('splashScreen').classList.remove('on');
-    $('startScreen').classList.add('on');
     if (!FP.active) cameraTo([0, 4.6, 10.2], [0, 1.2, 0], 1800);
+    // فيه جولة مكملة؟ نسأله الأول: يكمل ولا يبدأ جديد
+    const sv = readSave();
+    if (sv && sv.players && sv.players.length && !sv.over && showResumePrompt(sv)) return;
+    clearSave();
+    $('startScreen').classList.add('on');
   };
   const row = $('countRow');
   row.innerHTML = '';
@@ -4386,6 +4480,8 @@ window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
 };
+window.__saveNow = () => { try { saveGame(); return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
+window.__saveInfo = () => ({ day: S.day, night: S.night, phase: S.phase, over: !!S.over, started: !!S.started, myId: S.myId, players: S.players.map(p => ({ n: p.name, r: p.role, a: !!p.alive })) });
 window.__killNow = (id) => { try { killPlayer(id, () => {}); return { alive: S.players.filter(p => p.alive).length }; } catch (e) { return 'ERR ' + e.message; } };
 window.__forceNight = () => { try { S.phase = 'day'; startNight(); return { phase: S.phase }; } catch (e) { return 'ERR ' + e.message; } };
 window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filter(p => p.alive).length,
