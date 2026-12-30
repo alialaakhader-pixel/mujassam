@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=185";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=185";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=185";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=185";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=185";
+import { buildMesh, depthMask } from "./mesh-core.js?v=186";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=186";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=186";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=186";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=186";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=185", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=186", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1204,12 +1204,31 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
   ag.fillStyle = shade(0.92);
   ag.fillRect(0, 0, AT, AT);
   ag.drawImage(cc, AT - PH, 0, PH, PH);
+  // wall colour: a glass wall is not the beige of the table it stands on. Take
+  // the rim band, pull it towards a neutral cool white, and let the highlight
+  // strip below do the rest of the work.
+  const lum0 = 0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2];
+  const wallBase = [
+    Math.max(0, Math.min(255, Math.round(base[0] * 0.35 + lum0 * 0.97 * 0.65))),
+    Math.max(0, Math.min(255, Math.round(base[1] * 0.35 + lum0 * 1.00 * 0.65))),
+    Math.max(0, Math.min(255, Math.round(base[2] * 0.35 + lum0 * 1.07 * 0.65))),
+  ];
+  const WX = 8; const WW = 96;
+  for (let i = 0; i < WW; i += 1) {
+    const u = i / (WW - 1);
+    // two specular columns, mirrored at the seam so the wall never shows a line
+    const hi = 0.42 * Math.exp(-Math.pow((u - 0.25) / 0.10, 2))
+      + 0.30 * Math.exp(-Math.pow((u - 0.75) / 0.13, 2));
+    const k = 0.84 + hi;
+    ag.fillStyle = `rgb(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k))},${Math.min(255, Math.round(wallBase[2] * k))})`;
+    ag.fillRect(WX + i, 0, 1, AT);
+  }
   const grad = ag.createLinearGradient(0, 0, 0, AT);
-  grad.addColorStop(0, shade(1.06));
-  grad.addColorStop(0.55, shade(0.96));
-  grad.addColorStop(1, shade(0.80));
+  grad.addColorStop(0, "rgba(255,255,255,0.12)");
+  grad.addColorStop(0.5, "rgba(0,0,0,0)");
+  grad.addColorStop(1, "rgba(0,0,0,0.24)");
   ag.fillStyle = grad;
-  ag.fillRect(8, 0, 80, AT);
+  ag.fillRect(WX, 0, WW, AT);
   const S = 96;
   const hgt = 0.95; const rTop = 0.5; const rBot = 0.47;
   const WALL = 16;
@@ -1240,9 +1259,12 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
         const ang = Math.atan2(x, z);
         uv.push(U0 + SPAN * (0.5 + 0.5 * f * Math.sin(ang)), U0 + SPAN * (0.5 + 0.5 * f * Math.cos(ang)));
       } else if (rd.kind === "wall") {
-        uv.push(0.048, 0.06 + 0.88 * rd.t);
+        // u runs around the wall so the highlight strip lands as a reflection,
+        // not as one flat colour repeated on every vertex
+        const uu = th / (Math.PI * 2);
+        uv.push((WX + 2 + uu * (WW - 4)) / AT, 0.06 + 0.88 * rd.t);
       } else {
-        uv.push(0.048, 0.02);
+        uv.push((WX + 2 + 0.5 * (WW - 4)) / AT, 0.02);
       }
     }
     rings.push({ start, count });
@@ -1333,9 +1355,30 @@ function boxTemplate2(px0, py0, bw, bh, canvas, ratio) {
   const photoR = rect(0, 0, PW, PHt);
   const leftR = rect(PW, 0, colW, PHt);
   const rightR = rect(PW + colW, 0, colW, PHt);
-  const topR = rect(0, rowY, PW, rowH);
+  // lid: a front photo says nothing about the top, and its top row is usually
+  // the white background, so the lid was a flat white band. Fill it with the
+  // box's own body colour, lighter (light falls on the top), and a soft sheen.
+  let bs2 = [200, 200, 200];
+  try {
+    const d1 = cc.getContext("2d", { willReadFrequently: true })
+      .getImageData(0, Math.round(bh * 0.4), bw, Math.max(1, Math.round(bh * 0.2))).data;
+    let r2 = 0; let g2 = 0; let b2 = 0; let n2 = 0;
+    for (let i = 0; i < d1.length; i += 16) {
+      if (d1[i + 3] < 200) continue;
+      r2 += d1[i]; g2 += d1[i + 1]; b2 += d1[i + 2]; n2 += 1;
+    }
+    if (n2) bs2 = [r2 / n2, g2 / n2, b2 / n2];
+  } catch (e) { /* keep the fallback grey */ }
+  const lidX = PW + colW * 2 + 8; const lidY = 0; const lidW = 250; const lidH = 250;
+  ag.fillStyle = `rgb(${Math.min(255, Math.round(bs2[0] * 1.12))},${Math.min(255, Math.round(bs2[1] * 1.12))},${Math.min(255, Math.round(bs2[2] * 1.12))})`;
+  ag.fillRect(lidX, lidY, lidW, lidH);
+  ag.globalAlpha = 0.10; ag.fillStyle = "#ffffff";
+  ag.fillRect(lidX, lidY, lidW, Math.round(lidH * 0.45));
+  ag.globalAlpha = 1;
+  const topR = rect(lidX, lidY, lidW, lidH);
   const botR = rect(0, rowY + rowH + 4, PW, rowH);
-  const W = 1; const H = bh / bw; const D = Math.max(0.08, ratio || 0.4);
+  // depth follows the silhouette: a wide, low box is flat, not a cube
+  const W = 1; const H = bh / bw; const D = Math.max(0.1, Math.min(0.45, H * 0.45));
   const pos = []; const nor = []; const uv = []; const idx = [];
   const uvOf = (r, s, t) => [(r.X + s * r.Wp) / AT, 1 - (r.Y + (1 - t) * r.Hp) / AT];
   const face = (n, c, t1, t2, a, b, r) => {
@@ -2372,6 +2415,45 @@ async function run(file, backFile) {
           if (tm && tm.indices.length > 90) {
             mesh = tm;
             texCanvas = solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
+            if (picked === "chair" && tm.positions && tm.uvs) {
+              // one wood, shaded top-to-bottom: the photo per-part wrap left one
+              // leg pale and the other grey and the seat speckled
+              try {
+                const pc2 = document.createElement("canvas");
+                pc2.width = W; pc2.height = H;
+                const pg2 = pc2.getContext("2d", { willReadFrequently: true });
+                pg2.drawImage(img.canvas, 0, 0, W, H);
+                const dd = pg2.getImageData(0, 0, W, H).data;
+                let cr = 0; let cg = 0; let cb = 0; let cn = 0;
+                for (let y = Math.round(H * 0.45); y < Math.round(H * 0.7); y += 1) {
+                  for (let x = Math.round(W * 0.25); x < Math.round(W * 0.75); x += 1) {
+                    if (!mask[y * W + x]) continue;
+                    const o = (y * W + x) * 4;
+                    cr += dd[o]; cg += dd[o + 1]; cb += dd[o + 2]; cn += 1;
+                  }
+                }
+                if (!cn) { cr = 150; cg = 110; cb = 70; cn = 1; }
+                const wc = [cr / cn, cg / cn, cb / cn];
+                const wood = document.createElement("canvas");
+                wood.width = 32; wood.height = 256;
+                const wg = wood.getContext("2d");
+                const grd = wg.createLinearGradient(0, 0, 0, 256);
+                const tone = (k) => `rgb(${Math.min(255, Math.round(wc[0] * k))},${Math.min(255, Math.round(wc[1] * k))},${Math.min(255, Math.round(wc[2] * k))})`;
+                grd.addColorStop(0, tone(1.16));
+                grd.addColorStop(0.5, tone(1));
+                grd.addColorStop(1, tone(0.74));
+                wg.fillStyle = grd; wg.fillRect(0, 0, 32, 256);
+                const P2 = tm.positions;
+                let lo = Infinity; let hiY = -Infinity;
+                for (let i = 1; i < P2.length; i += 3) { if (P2[i] < lo) lo = P2[i]; if (P2[i] > hiY) hiY = P2[i]; }
+                const span = (hiY - lo) || 1;
+                for (let i = 0; i < tm.uvs.length; i += 2) {
+                  tm.uvs[i] = 0.5;
+                  tm.uvs[i + 1] = 1 - ((P2[(i / 2) * 3 + 1] - lo) / span);
+                }
+                texCanvas = wood;
+              } catch (e) { /* keep the photo atlas */ }
+            }
             window.__m360 = { build: "113", photos: 1, method: "template-" + picked, picked, detected: window.__detected, maskEdits: maskEditInfo, figure, tris: mesh.indices.length / 3 };
           }
         } catch (e) { mesh = null; }
