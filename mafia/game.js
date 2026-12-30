@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0602';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0602';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0602';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0602';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0602';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0602';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0602';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0602';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0606';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0606';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0606';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0606';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0606';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0606';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0606';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0606';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1450,8 +1450,11 @@ function newGame(myId) {
   S.day = 1; S.night = 1; S.phase = 'night';
   S.kill = null; S.protect = null; S.protectPrev = null; S.mute = null; S.check = null; S.shot = null;
   S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = [];
-  const roles = shuffle(rolePlan(S.N, SETTINGS.mafia));
-  if (JUDGE.on) {
+  // غرفة أونلاين: الأدوار جاية من الغرفة نفسها (مش من rolePlan المحلي)
+  const roles = (NET_SEATS && NET_SEATS.length === S.N)
+    ? NET_SEATS.map(s => (s.role && ROLES[s.role]) ? s.role : 'citizen')
+    : shuffle(rolePlan(S.N, SETTINGS.mafia));
+  if (JUDGE.on && !NET_SEATS) {
     // الحكم بياخد كرسي اللاعب البشري، وماينقصش عدد المافيا (كان بياكل دور مافيا ويسيبها ١)
     const wantMafia = roles.filter(r => ROLES[r].team === 'mafia').length;
     roles[myId] = 'judge';
@@ -2166,6 +2169,7 @@ function showDefense(target) {
   };
 }
 
+let NET_SEATS = null;   // كراسي الغرفة الأونلاين: [{id, name, role}]
 const NETVOTES = {};   // أصوات اللاعبين الأونلاين (بتوصل من المضيف)
 let defTimerId = null;
 function clearDefTimer() {
@@ -2929,17 +2933,32 @@ window.__netVote = (from, id, name) => {
 window.__netVotes = () => ({ ...NETVOTES });
 window.__openVoting = () => { try { S.votingNow = false; voting(); return true; } catch (e) { return 'ERR ' + e.message; } };
 // المضيف بيبدأ المحرك بعد ما الغرفة تبدأ: نفس عدد اللاعبين، ودور المضيف زي ما الغرفة وزّعته
-window.__hostEngineStart = (n, role) => {
+window.__hostEngineStart = (n, role, seats) => {
   try {
-    SETTINGS.n = Math.max(5, Math.min(20, +n || 8));
+    const k = Math.max(5, Math.min(20, +n || 8));
+    SETTINGS.n = k;
+    S.N = k;                                   // عدد الكراسي = عدد لاعبي الغرفة، مفيش بوتس
     buildCast(Math.floor(Math.random() * 8));
-    newGame(0);
-    const p = me();
-    if (p && role && p.role !== role) {
-      const swap = S.players.find(q => q.id !== p.id && q.role === role);
-      if (swap) { swap.role = p.role; p.role = role; }
+    const list = Array.isArray(seats) && seats.length >= 5 ? seats.slice(0, k) : null;
+    NET_SEATS = list;
+    const hostIdx = list ? Math.max(0, list.findIndex(x => x.id === 'host')) : 0;
+    newGame(hostIdx);
+    if (list) {
+      S.players.forEach((p, i) => {
+        const s = list[i];
+        if (!s) return;
+        p.name = s.name || p.name;
+        p.peerId = s.id;
+        if (s.role && ROLES[s.role]) p.role = s.role;
+      });
+      const hp = S.players[hostIdx];
+      if (hp && role && ROLES[role] && hp.role !== role) {
+        const swap = S.players.find(q => q.id !== hp.id && q.role === role);
+        if (swap) { swap.role = hp.role; hp.role = role; }
+      }
+      applyRoleFlag(); refreshVisuals(); aliveChip(); phaseChip();
     }
-    return { n: SETTINGS.n, myRole: p && p.role };
+    return { n: k, myRole: S.players[hostIdx] && S.players[hostIdx].role, seats: S.players.map(p => ({ name: p.name, role: p.role, peer: p.peerId || null })) };
   } catch (e) { return 'ERR ' + e.message; }
 };
 window.__judgeSayFull = (t, ms, nightOnly) => { try { judgeSay(t, ms || 2000, nightOnly ? { night: true } : null); return true; } catch (e) { return false; } };

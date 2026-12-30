@@ -379,6 +379,7 @@ function startGame(force) {
     if (p.id === 'host') { myRole = role; }
     else { const c = conns.get(p.id); if (c) c.send({ t: 'role', role }); }
   });
+  const seats = roster.map((p, i) => ({ id: p.id, name: p.name, role: deck[i] }));
   const order = roster.map(p => p.name);
   broadcastAll({ t: 'started', order, count: roster.length });
   try { showRoleCard(myRole, true); } catch (e) { console.warn('role card:', e && e.message); }
@@ -388,7 +389,7 @@ function startGame(force) {
   const kickEngine = () => {
     // بنعيد النداء لحد ما اللاعبين يتحمّلوا فعلاً (النداء قبل تحميل الشخصيات بيرجع من غير لاعبين)
     window.__kicks = (window.__kicks || 0) + 1; window.__kickLast = { n: roster.length, role: myRole };
-    try { window.__hostEngineStart && window.__hostEngineStart(roster.length, myRole); } catch (e) { window.__kickErr = String(e && e.message); }
+    try { window.__hostEngineStart && window.__hostEngineStart(seats.length, myRole, seats); } catch (e) { window.__kickErr = String(e && e.message); }
     let ready = false;
     try { const sn = window.__netSnapshot && window.__netSnapshot(); ready = !!(sn && sn.alive && sn.alive.length); } catch (e) {}
     if (!ready && ++engineTries < 40) setTimeout(kickEngine, 800);
