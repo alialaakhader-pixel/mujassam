@@ -292,11 +292,11 @@ function makeLabel(text) {
   g.fillText(text, w / 2, h / 2 + 3);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  // depthTest شغّال: اللافتة بتتغطى بالنجفة/الأثاث بدل ما تطفو فوقهم
-  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: true, depthWrite: false });
+  // اللافتة فوق كل حاجة: مفيش طاولة ولا لاعب يقصّها
+  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false });
   const s = new THREE.Sprite(m);
   s.scale.set(0.98, 0.245, 1);
-  s.renderOrder = 999;
+  s.renderOrder = 1000;
   return s;
 }
 
@@ -1755,7 +1755,7 @@ function sitAll(done) {
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       o.model.position.lerpVectors(from[i], to[i], e);
       o.baseY = o.model.position.y;
-      o.label.position.set(o.model.position.x, 1.55 - 0.47 * e, o.model.position.z);   // تنزل مع القعدة لحد ١.٠٨ فوق الراس
+      o.label.position.set(o.model.position.x, 2.2 - 0.49 * e, o.model.position.z);   // تنزل مع القعدة لحد ١.٧١
       if (o.label.userData.home) o.label.userData.home.set(o.model.position.x, 0, o.model.position.z);
     });
     if (!finished) requestAnimationFrame(step);
@@ -3046,7 +3046,14 @@ function labelOcclusionPass() {
     charObjs.forEach(o => {
       if (!o || !o.label) return;
       o.label.visible = !!(S.players[o.pid] && S.players[o.pid].alive);   // اللافتة فوق صاحبها دايمًا — مفيش اخفاء بالتعارض
-      o.label.position.set(o.model.position.x, o.model.position.y + 0.62, o.model.position.z);   // ملزوقة فوق الراس
+      o.label.position.set(o.model.position.x, o.model.position.y + 1.25, o.model.position.z);   // فوق الراس بمسافة كفاية
+      // الصف القريب: لافتته بتقع فوق الترابيزة فبنخفيها (مسموح في الدليل)
+      const __v = o.label.position.clone().project(camera);
+      const __sy = (0.5 - __v.y * 0.5) * innerHeight;
+      const __near = o.model.position.length() < camera.position.length() - 0.6;
+      o.label.visible = o.label.visible && !__near && __sy > 90 && __v.x > -1 && __v.x < 1;
+      const __k = __sy < 170 ? 0.6 : 1;
+      o.label.scale.set(0.98 * __k, 0.245 * __k, 1);
     });
   } catch (e) { try { console.error('labelOcclusion', e && e.message); } catch (_) {} }
 }
@@ -3080,7 +3087,7 @@ function charTick() {
     const dead = !!(p && !p.alive);
     o._deadK = Math.max(0, Math.min(1, (o._deadK || 0) + (dead ? 0.02 : -0.04)));
     const by = (o.baseY != null) ? o.baseY : o._base.y;   // مستوى القاعدة — بيتغيّر لما الشخصية تقعد
-    if (o.label) o.label.position.set(m.position.x, by + 0.62, m.position.z);   // اللافتة فوق راس صاحبها بالظبط
+    if (o.label) o.label.position.set(m.position.x, by + 1.25, m.position.z);   // اللافتة فوق راس صاحبها بمسافة كفاية
     if (o._deadK > 0) {
       rx += o._deadK * 0.85;
       m.position.y = by - o._deadK * 0.28;
