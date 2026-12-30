@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0751';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0751';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0751';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0751';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0751';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0751';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0751';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0751';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0834';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0834';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0834';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0834';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0834';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0834';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0834';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0834';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -852,9 +852,12 @@ function addAsset(path) { ASSETS.push(path); }
 addAsset('./assets/decor-glb/dining_table.glb');
 addAsset('./assets/decor-glb/dining_chair_02.glb');
 addAsset('./assets/decor-glb/Chandelier_01.glb');
-const CHAR_DEFERRED = ROSTER.slice(1).map(r => './assets/chars-opt/' + r.slug + '.glb');
+// كل الشخصيات بتتحمّل من الأول: لما كانت مؤجلة، الكراسي كانت بتتبني قبل وصولها
+// فكلها كانت بتاخد نفس الموديل (fallback) — ٢٠ نسخة من نفس الراجل.
+const CHAR_DEFERRED = ROSTER.map(r => './assets/chars-opt/' + r.slug + '.glb');
+CHAR_DEFERRED.forEach(p => addAsset(p));
 const DEFERRED = [
-  ...CHAR_DEFERRED,
+  // الشخصيات بقت في ASSETS — مفيش داعي تتحمّل تاني هنا
   './assets/decor-glb/brass_candleholders.glb',
   './assets/decor-glb/wine_bottles_01.glb',
   './assets/decor-glb/wooden_bookshelf_worn.glb',
@@ -990,8 +993,9 @@ function judgeMaterial() {
   return new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.78, side: THREE.DoubleSide, vertexColors: false });
 }
 
-function fallbackCharModel() {
-  for (const r of ROSTER) {
+function fallbackCharModel(startIdx = 0) {
+  for (let k = 0; k < ROSTER.length; k++) {
+    const r = ROSTER[(startIdx + k) % ROSTER.length];
     const m = cloneModel('./assets/chars-opt/' + r.slug + '.glb');
     if (m) return m;
   }
@@ -1123,9 +1127,13 @@ function buildTableAndSeats() {
       chair.rotation.y = seat.rot + Math.PI;   // الكرسي يبقى ضهره بره والقعدة قصاد الطاولة
       tableGroup.add(chair);
     }
-    const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb') || fallbackCharModel();
+    const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb') || fallbackCharModel(i);
     if (model) {
       const info = fitHeight(model, 1.74);
+      // تنويع بسيط لكل كرسي: طول وعرض وميل — اللي قاعد جنب التاني يبان مختلف
+      const hv = 0.94 + ((i * 7) % 5) * 0.028;         // ٠.٩٤ – ١.٠٥ طول
+      const wv = 0.96 + ((i * 3) % 4) * 0.03;          // عرض
+      model.scale.set(model.scale.x * wv, model.scale.y * hv, model.scale.z * wv);
       const outX = seat.x, outZ = seat.z;   // نفس مكان الكرسي بالظبط
       model.position.set(outX, -info.bottom - 0.62, outZ);
       model.traverse(o => { if (o.isMesh) o.castShadow = false; });
@@ -1486,7 +1494,7 @@ function newGame(myId) {
   } catch (e) {}
   logEl.classList.add('on');
   try { layoutLogHead(); logToggle(true); } catch (e) {}
-  log('الحكم: المجلس اتقفل. ٢٠ كرسي، عشرين دور، ومحدش عارف مين مين.', 'الحكم:');
+  log(`الحكم: المجلس اتقفل. ${S.N} كرسي، ${S.N} دور، ومحدش عارف مين مين.`, 'الحكم:');
 }
 
 function applyRoleFlag() {
