@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=197";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=197";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=197";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=197";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=197";
+import { buildMesh, depthMask } from "./mesh-core.js?v=198";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=198";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=198";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=198";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=198";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=197", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=198", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -2262,7 +2262,7 @@ function personMeasure(p, S) {
 
 // The user knows what the thing is; a silhouette only guesses. These are the
 // thickness-to-width ratios each kind needs, and "auto" falls back to the shape.
-const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35 };
+const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, sarcophagus: 0.55 };
 function typeChoice() {
   const el = document.getElementById("objType");
   const v = el && el.value ? el.value : "auto";
