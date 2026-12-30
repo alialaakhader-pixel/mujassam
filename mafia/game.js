@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0842';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0842';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0842';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0842';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0842';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0842';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0842';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0842';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1044';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1044';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1044';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1044';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1044';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1044';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1044';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1044';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1457,7 +1457,7 @@ function newGame(myId) {
   S.myId = myId;
   S.day = 1; S.night = 1; S.phase = 'night';
   S.kill = null; S.protect = null; S.protectPrev = null; S.mute = null; S.check = null; S.shot = null;
-  S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = [];
+  S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = []; S.usedLines = new Set(); S.lastSpeaker = null; S.lastAccusedName = null;
   // غرفة أونلاين: الأدوار جاية من الغرفة نفسها (مش من rolePlan المحلي)
   const roles = (NET_SEATS && NET_SEATS.length === S.N)
     ? NET_SEATS.map(s => (s.role && ROLES[s.role]) ? s.role : 'citizen')
@@ -1934,19 +1934,77 @@ const LINES = {
     '{b} بيدافع عن نفسه زيادة عن اللزوم.',
     'لو أنا مكانكم كنت رشحت {b} على طول.',
     '{b} كان أول واحد يغيّر الموضوع.',
+    'أنا حاسس إن {b} بيمشي مع اللي صوته عالي مش مع الحق.',
+    '{b} مابيصوّتش زي الناس، دايمًا في النص.',
+    'خلّينا نسمع {b} الأول، أنا مش مرتاح له.',
+    '{b} بيتكلم كتير وبيقول مفيش. ده أسلوب مافيا.',
   ],
   defend: [
     'أنا صالح. لو خرّجتوني هتندموا بكرة.',
     'أنا مش مافيا، وأي حد بيقول غير كده بيلعب على خوفكم.',
     'شوفوا تصويتي امبارح، أنا مع الصالحين.',
     'أنا معاكم، بس بترشيح {b} مش أنا.',
+    'أنا اللي طلبت نسمع {a} الأول، مافيا مابيعملش كده.',
+    'بدل ما تضربوا فيّا، بصّوا مين ساكت ومين بيوافق على كل حاجة.',
   ],
   agree: [
     'أنا مع {b} في اللي قاله.',
     'كلام {b} منطقي، مش عارف ليه بتشكوا فيه.',
     'أنا مش هصوّت على {b} النهاردة.',
+    'مع {b} — نسمع الباقي قبل ما نحكم.',
+    '{b} قال اللي أنا كنت هقوله.',
+  ],
+  doubt: [
+    'أنا مش متأكد من حد. اللي بيستعجل على التصويت هو اللي يقلقني.',
+    'خلّينا نهدى. مافيا بتحب تصويت سريع.',
+    'كلام كتير ومفيش دليل. أنا هسمع لآخر اليوم.',
+    'لو صوّتنا غلط النهاردة، بكرة الصبح هنخسر واحد مننا.',
+    'اللي بيغيّر رأيه كل شوية هو اللي عنده حاجة يخبيها.',
+  ],
+  quiet: [
+    '{b} مابيتكلمش خالص. السكوت مش براءة.',
+    'لاحظت إن {b} ساكت من الصبح. عايزين نسمعه.',
+    '{b} بيرد بجملة ويمشي. ده مش طبيعي.',
+  ],
+  press: [
+    '{b} صوّت مع اللي خرج امبارح. إما غلط في التقدير أو معاهم.',
+    '{b} كان أول واحد يبرر للمافيا. أنا مش ناسي.',
+    'اللي حصل امبارح بيقولي إن {b} عارف أكتر من اللي بيقوله.',
   ],
 };
+
+// بوتات بتتكلم على حسب اللي حصل: شك، دفاع، اتفاق، ضغط
+function lineOnce(pool, vars) {
+  S.usedLines = S.usedLines || new Set();
+  const fresh = pool.filter(l => !S.usedLines.has(l));
+  const pick = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length ? fresh.length : pool.length))];
+  S.usedLines.add(pick);
+  return pick.replace(/\{b\}/g, vars.b || 'حد').replace(/\{a\}/g, vars.a || 'حد');
+}
+
+function botLine(p) {
+  const alive = alivePlayers();
+  const others = alive.filter(q => q.id !== p.id);
+  if (!others.length) return null;
+  const mafiaSide = ROLES[p.role] && ROLES[p.role].team === 'mafia';
+  // اللي اتهموه في نفس اليوم بيرد على الاتهام
+  const accuser = others.find(q => q.accusedWho === p.id);
+  const heat = accuser ? 2 : 0;
+  const silent = others.filter(q => !(q.said > 0)).sort((a, b) => (b.heat || 0) - (a.heat || 0))[0];
+  const target = pickAITarget(p, others);
+  const vars = { b: (target || others[0]).name, a: accuser ? accuser.name : 'حد' };
+  let pool, kind;
+  if (accuser && Math.random() < 0.75) { pool = LINES.defend; kind = 'defend'; }
+  else if (silent && silent.said === 0 && Math.random() < 0.35) { pool = LINES.quiet; kind = 'quiet'; vars.b = silent.name; }
+  else if (mafiaSide && Math.random() < 0.5) { pool = LINES.accuse; kind = 'accuse'; }
+  else if (S.lastAccusedName && Math.random() < 0.25) { pool = LINES.press; kind = 'press'; vars.b = S.lastAccusedName; }
+  else if (Math.random() < 0.6) { pool = LINES.accuse; kind = 'accuse'; }
+  else if (Math.random() < 0.5) { pool = LINES.agree; kind = 'agree'; vars.b = (S.lastSpeaker || vars.b); }
+  else { pool = LINES.doubt; kind = 'doubt'; }
+  const named = alive.find(q => q.name === vars.b) || target || null;
+  const off = (kind === 'accuse' || kind === 'press' || kind === 'quiet');
+  return { text: lineOnce(pool, vars), kind, targetId: off && named ? named.id : null, name: vars.b };
+}
 
 function say(p, text) {
   p.said = (p.said || 0) + 1;
@@ -1955,7 +2013,7 @@ function say(p, text) {
 
 // مؤقت الدور — النقاش والدفاع
 const FAST_TIMERS = typeof globalThis !== 'undefined' && !!globalThis.__MAFIA_FAST;
-const TURN_MS_AI = FAST_TIMERS ? 2 : 4000;
+const TURN_MS_AI = FAST_TIMERS ? 2 : 2200;
 const TURN_MS_HUMAN = FAST_TIMERS ? 2 : 60000;
 const TURN_MS_DEF = FAST_TIMERS ? 2 : 45000;
 let turnId = null, turnTickId = null;
@@ -1995,7 +2053,7 @@ function discussion() {
   S.discussing = true;
   const alive = alivePlayers().filter(p => !p.isHuman);
   const muted = S.mutedToday;
-  const speakers = shuffle(alive.slice()).slice(0, Math.min(5, alive.length));
+  const speakers = shuffle(alive.slice()).slice(0, Math.min(12, alive.length));   // البوتات بتتكلم كلها تقريبًا
   // المحقق اللي عنده مافيا مكشوفة لازم يتكلم — كان ممكن مايتختارش خالص
   const det = alive.find(p => p.role === 'detective' && !p.revealed &&
     Object.entries(p.checks || {}).some(([id, isM]) => isM && byId(+id) && byId(+id).alive));
@@ -2032,15 +2090,23 @@ function speakOne(p, muted) {
       return;
     }
   }
-  const others = alivePlayers().filter(q => q.id !== p.id);
-  const t = pickAITarget(p, others);
-  if (!t) return;
-  const pool = Math.random() < 0.75 ? LINES.accuse : LINES.agree;
-  const line = pool[Math.floor(Math.random() * pool.length)].replace('{b}', `<b>${t.name}</b>`);
-  say(p, line);
-  // أثر الكلام: الاتهام بيرفع الشك، والدفاع بيقلله وبيسيب أثر على اللي بيدافع
-  if (pool === LINES.accuse) { bumpSuspicion(p, t.id, 0.12); t.heat = (t.heat || 0) + 1; }
-  else { bumpSuspicion(p, t.id, -0.08); p.defends = t.id; }
+  const res = botLine(p);
+  if (!res) return;
+  let html = res.text;
+  if (res.name) html = html.split(res.name).join('<b>' + res.name + '</b>');
+  say(p, html);
+  const t = res.targetId != null ? byId(res.targetId) : null;
+  if (t && t.id !== p.id) {
+    if (res.kind === 'accuse' || res.kind === 'press' || res.kind === 'quiet') {
+      bumpSuspicion(p, t.id, 0.12); t.heat = (t.heat || 0) + 1; p.accusedWho = t.id;
+      S.lastAccusedName = t.name;
+    } else if (res.kind === 'defend') {
+      bumpSuspicion(p, t.id, -0.06); p.defends = t.id;
+    } else if (res.kind === 'agree') {
+      bumpSuspicion(p, t.id, -0.08); p.defends = t.id;
+    }
+  }
+  S.lastSpeaker = p.name;
 }
 
 function humanTurn() {
