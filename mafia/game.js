@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0242';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0242';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0242';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0242';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0242';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0242';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0242';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0242';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0254';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0254';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0254';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0254';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0254';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0254';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0254';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0254';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1195,7 +1195,16 @@ function setActions(btns) {
   });
 }
 function hint(t) { $('hint').textContent = t; }
-function showScreen(id, on = true) { $(id).classList.toggle('on', on); }
+function showScreen(id, on = true) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.toggle('on', on);
+  if (id === 'modal') {
+    // أي مودال مفتوح يقفل اللي وراه: بنشيل أزرار الشاشة كلها + بنمنع اللمس على الخلفية
+    try { document.body.classList.toggle('modal-open', on); } catch (e) {}
+    if (on) setActions([]);
+  }
+}
 function phaseChip() {
   const el = $('phaseChip');
   const night = S.phase === 'night';
