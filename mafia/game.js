@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1330';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1330';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1330';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1330';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1330';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1330';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1330';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1330';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1342';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1342';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1342';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1342';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1342';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1342';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1342';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1342';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -774,11 +774,13 @@ function fpFallbackList() {
   if (!el) {
     el = document.createElement('div');
     el.id = 'fpFallback';
-    el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:96px;z-index:41;background:rgba(10,9,8,.94);' +
-      'border:1px solid rgba(200,162,74,.45);border-radius:14px;padding:10px;max-height:46vh;overflow:auto;' +
+    el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:96px;z-index:10090;background:rgba(10,9,8,.97);' +
+      'border:1px solid rgba(200,162,74,.45);border-radius:14px;padding:10px;max-height:60vh;overflow-y:auto;overflow-x:hidden;' +
       'font-family:Cairo,sans-serif;color:#f2e6c6;pointer-events:auto';
     document.body.appendChild(el);
   }
+  // اللستة فوق كل حاجة: كارت الحكم يتخفي وهي مفتوحة
+  try { const hud = document.getElementById('judgeHud'); if (hud) hud.style.display = 'none'; } catch (e) {}
   const list = fpSelectable();
   el.innerHTML = '';
   const tip = document.createElement('div');
@@ -805,6 +807,7 @@ function fpFallbackList() {
   el.style.display = 'block';
 }
 function fpFallbackListHide() {
+  try { const hud = document.getElementById('judgeHud'); if (hud && !S.over) hud.style.display = 'flex'; } catch (e) {}
   const el = document.getElementById('fpFallback');
   if (el) el.style.display = 'none';
 }
