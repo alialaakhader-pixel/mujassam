@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1636';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1636';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1636';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1636';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1636';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1636';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1636';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1636';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1642';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1642';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1642';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1642';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1642';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1642';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1642';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1642';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -1619,7 +1619,7 @@ function newGame(myId) {
   S.myId = myId;
   S.day = 1; S.night = 1; S.phase = 'night';
   S.kill = null; S.protect = null; S.protectPrev = null; S.mute = null; S.check = null; S.shot = null;
-  S.votes = {}; S.over = false; S.mutedToday = null; S.checkLog = []; S.usedLines = new Set(); S.lastSpeaker = null; S.lastAccusedName = null;
+  S.votes = {}; S.over = false; S.mutedToday = null; S.repliedToday = false; S.checkLog = []; S.usedLines = new Set(); S.lastSpeaker = null; S.lastAccusedName = null;
   // غرفة أونلاين: الأدوار جاية من الغرفة نفسها (مش من rolePlan المحلي)
   const roles = (NET_SEATS && NET_SEATS.length === S.N)
     ? NET_SEATS.map(s => (s.role && ROLES[s.role]) ? s.role : 'citizen')
@@ -2512,6 +2512,28 @@ function bumpSuspicion(from, targetId, amount) {
   });
 }
 
+/* مرحلة تبرير المرشح (٣٠ ث) ومرحلة التعقيب (١٥ ث مرة واحدة في اليوم) */
+function justifyPhase(target, done) {
+  const t = target || null;
+  try { judgeSay('تبرير المرشح… ' + (t ? t.name : ''), 1900); } catch (e) {}
+  if (t && !t.isHuman) { setTimeout(() => { try { speakOne(t); } catch (e) {} }, 500); }
+  else {
+    setActions([{ label: 'خلّصت التبرير', cls: 'ghost', onClick: () => { setActions([]); turnClockEnd(); done(); } }]);
+  }
+  turnClock('تبرير: ' + (t ? t.name : '—'), Math.max(2, pt('accuse')) * 1000, () => { setActions([]); done(); });
+}
+function replyPhase(target, done) {
+  const t = target || null;
+  if (S.repliedToday) return done();          // مرة واحدة بس في اليوم
+  S.repliedToday = true;
+  try { judgeSay('تعقيب… ' + (t ? t.name : ''), 1500); } catch (e) {}
+  if (t && !t.isHuman) { setTimeout(() => { try { speakOne(t); } catch (e) {} }, 450); }
+  else {
+    setActions([{ label: 'خلّصت التعقيب', cls: 'ghost', onClick: () => { setActions([]); turnClockEnd(); done(); } }]);
+  }
+  turnClock('تعقيب: ' + (t ? t.name : '—'), Math.max(2, pt('reply')) * 1000, () => { setActions([]); done(); });
+}
+
 function accusePick() {
   try { SFX.accuse(); } catch (e) {}
   if (me() && ROLES[me().role] && ROLES[me().role].team === 'judge') { voting(); return; }   // الحكم مايتهمش
@@ -2519,6 +2541,8 @@ function accusePick() {
     if (t) {
       say(me(), `أنا شاكك في <b>${t.name}</b>. عايز أسمع دفاعه.`);
       bumpSuspicion(me(), t.id, 0.25);
+      justifyPhase(t, () => replyPhase(t, () => voting()));
+      return;
     }
     voting();
   }, { skipLabel: 'مش هتهم حد' });
