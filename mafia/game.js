@@ -1852,7 +1852,8 @@ const AGREEMENT_DEFAULTS = {
   doctorSelf: true,          // الطبيب يقدر يحمي نفسه (مش ليلتين ورا بعض)
   mayorTiebreak: true,       // العمدة يكسر التعادل
 };
-const SETTINGS = { n: 16, mafia: 3, mafiaPick: 3, ...AGREEMENT_DEFAULTS };
+const SETTINGS = { n: 16, mafia: 3, mafiaPick: 3, ai: 'medium', ...AGREEMENT_DEFAULTS };
+try { const __ai = localStorage.getItem('el6_ai'); if (__ai && ['easy','medium','hard'].includes(__ai)) SETTINGS.ai = __ai; } catch (e) {}
 try {
   const saved = JSON.parse(localStorage.getItem('el6mafia.agreement') || '{}');
   Object.keys(AGREEMENT_DEFAULTS).forEach(k => { if (typeof saved[k] === 'boolean') SETTINGS[k] = saved[k]; });
@@ -2306,13 +2307,34 @@ function mafiaStep(next) {
     });
     return;
   }
-  // AI mafia decide
+  // AI mafia decide — المافيا بتنسّق بالليل: بيختاروا أخطر صالح عليهم مش أي حد
   const good = goodAlive();
   const leader = mafia.find(p => p.role === 'leader') || mafia[0];
-  const target = pickAITarget(leader, good, mafia);
+  const target = aiMafiaPick(leader, good, mafia);
   S.kill = target ? target.id : null;
   log('الحكم: المافيا صحيت واختارت ضحيتها في السر.', 'ليل');
   setTimeout(next, 500);
+}
+
+// قرار المافيا المشترك: مين أخطر واحد على الفريق
+function aiMafiaPick(leader, good, mafia) {
+  const lv = aiLv();
+  if (!good.length) return null;
+  const team = (mafia && mafia.length) ? mafia : [leader];
+  let best = null, bestS = -1e9;
+  good.forEach(c => {
+    let s = 0;
+    team.forEach(m => { s += aiCount(m.id, c.id, 'acc') * 1.1; });   // بيحاصر الفريق؟
+    s += aiCount(c.id, leader.id, 'acc') * 0.8;                       // بيهاجم القائد؟
+    if (c.role === 'detective' && c.revealed) s += 3.2;               // المحقق اتكشف = لازم يخرج
+    if (c.role === 'detective') s += 0.5 * lv.mem;
+    if (S.publicAccused === c.id) s -= 1.1 * lv.mem;                  // البلد هتخرجه، مش إحنا
+    s += (c.heat || 0) * -0.12;                                       // المضغوط عليه مفيد لينا حيّ
+    if (Math.random() > lv.coord) s = Math.random() * 2.2;            // المستوى الضعيف = عشوائي
+    s += Math.random() * 0.25;
+    if (s > bestS) { bestS = s; best = c; }
+  });
+  return best || good[0];
 }
 
 function pickAITarget(actor, candidates, teammates = []) {
@@ -2525,6 +2547,7 @@ function killPlayer(id, cb) {
   const p = byId(id);
   if (!p || !p.alive) return cb && cb();
   p.alive = false;
+  try { aiApplyReveal(p.id, !!(ROLES[p.role] && ROLES[p.role].team === 'mafia')); } catch (e) {}
   try { refreshVisuals(); aliveChip(); } catch (e) { try { console.error('killPlayer visuals', e && e.message); } catch (_) {} }
   if (p.role === 'leader') {
     const next = mafiaAlive()[0];
@@ -2638,6 +2661,19 @@ const LINES = {
     'لو صوّتنا غلط النهاردة، بكرة الصبح هنخسر واحد مننا.',
     'اللي بيغيّر رأيه كل شوية هو اللي عنده حاجة يخبيها.',
   ],
+  // كلام بيرجع للي حصل فعلاً في المجلس — البوت بيفتكر مين اتهم مين
+  grudge: [
+    '{a} اتهمني من غير دليل، ولسه مقدمش حاجة. أنا مش هسيب الكلام ده يعدّي.',
+    'امبارح {a} كان بيحاصرني، والنهاردة ساكت. ليه؟',
+    'أنا فاكر كويس إن {a} رشّحني. لو أنا مافيا كان زمانكم خسرتوا.',
+    '{a} بيوزّع اتهامات على الكل — ده أسلوب مافيا عشان تفرّق المجلس.',
+  ],
+  record: [
+    '{b} دافع عن اللي طلع مافيا. ده مش صدفة.',
+    'اللي دافع عن {b} قبل كده، يسأل نفسه ليه.',
+    'أنا كنت شاكك في {b} من الأول، ودلوقتي الدليل معايا.',
+    '{b} اتهم بريء. المحترم بيعتذر، مش بيكمّل.',
+  ],
   quiet: [
     '{b} مابيتكلمش خالص. السكوت مش براءة.',
     'لاحظت إن {b} ساكت من الصبح. عايزين نسمعه.',
@@ -2678,11 +2714,18 @@ function botLine(p) {
   // اللي اتهموه في نفس اليوم بيرد على الاتهام
   const accuser = others.find(q => q.accusedWho === p.id);
   const heat = accuser ? 2 : 0;
+  const lvB = aiLv();
+  // ذاكرة البوت: مين اتهمني قبل كده (مش النهاردة بس)، ومين دافع عن واحد طلع مافيا
+  const grudged = others.filter(q => aiCount(q.id, p.id, 'acc') > 0).sort((x, y) => aiCount(y.id, p.id, 'acc') - aiCount(x.id, p.id, 'acc'))[0];
+  const exposed = S.players.filter(q => !q.alive && ROLES[q.role] && ROLES[q.role].team === 'mafia');
+  const softOnMafia = exposed.length ? others.filter(q => aiCount(q.id, exposed[0].id, 'def') > 0)[0] : null;
   const silent = others.filter(q => !(q.said > 0)).sort((a, b) => (b.heat || 0) - (a.heat || 0))[0];
   const target = pickAITarget(p, others);
   const vars = { b: (target || others[0]).name, a: accuser ? accuser.name : 'حد' };
   let pool, kind;
-  if (accuser && Math.random() < 0.75) { pool = LINES.defend; kind = 'defend'; }
+  if (softOnMafia && Math.random() < 0.55 * lvB.mem + 0.1) { pool = LINES.record; kind = 'accuse'; vars.b = softOnMafia.name; }
+  else if (grudged && Math.random() < 0.45 * lvB.mem + 0.1) { pool = LINES.grudge; kind = 'accuse'; vars.a = grudged.name; vars.b = grudged.name; }
+  else if (accuser && Math.random() < 0.75) { pool = LINES.defend; kind = 'defend'; }
   else if (silent && silent.said === 0 && Math.random() < 0.35) { pool = LINES.quiet; kind = 'quiet'; vars.b = silent.name; }
   else if (mafiaSide && Math.random() < 0.5) { pool = LINES.accuse; kind = 'accuse'; }
   else if (S.lastAccusedName && Math.random() < 0.25) { pool = LINES.press; kind = 'press'; vars.b = S.lastAccusedName; }
@@ -2692,7 +2735,7 @@ function botLine(p) {
   const named = alive.find(q => q.name === vars.b) || target || null;
   const off = (kind === 'accuse' || kind === 'press' || kind === 'quiet');
   // لو النوع اللي اخترناه قوالبه خلصت، نلف على باقي الأنواع — مفيش تكرار حرفي
-  const order = [pool, LINES.accuse, LINES.doubt, LINES.extra, LINES.more, LINES.press, LINES.agree, LINES.defend, LINES.quiet];
+  const order = [pool, LINES.grudge, LINES.record, LINES.accuse, LINES.doubt, LINES.extra, LINES.more, LINES.press, LINES.agree, LINES.defend, LINES.quiet];
   let text = null, usedKind = kind;
   for (const pl of order) {
     text = lineOnce(pl, vars);
@@ -2879,11 +2922,14 @@ function speakOne(p, muted) {
   if (t && t.id !== p.id) {
     if (res.kind === 'accuse' || res.kind === 'press' || res.kind === 'quiet') {
       bumpSuspicion(p, t.id, 0.12); t.heat = (t.heat || 0) + 1; p.accusedWho = t.id;
+      aiNote(p.id, t.id, 'acc');
       S.lastAccusedName = t.name;
     } else if (res.kind === 'defend') {
       bumpSuspicion(p, t.id, -0.06); p.defends = t.id;
+      aiNote(p.id, t.id, 'def');
     } else if (res.kind === 'agree') {
       bumpSuspicion(p, t.id, -0.08); p.defends = t.id;
+      aiNote(p.id, t.id, 'def');
     }
   }
   S.lastSpeaker = p.name;
@@ -2904,6 +2950,68 @@ function humanTurn() {
     { label: 'اسكت واسمع', cls: 'ghost', onClick: () => { turnClockEnd(); voting(); } },
   ]);
   hint('دورك: تقدر تتهم حد أو تسكت');
+}
+
+
+/* ============================== BOT BRAIN ==============================
+   ذاكرة البوتات: مين اتهم مين، مين دافع عن مين، ومين كلامه طلع صح.
+   المستوى بيحدد قد إيه البوت بيعتمد على الذاكرة، وقد إيه بيرمي عشوائي. */
+const AI_LEVELS = {
+  easy:   { noise: 0.42, mem: 0.18, follow: 0.22, coord: 0.25 },
+  medium: { noise: 0.22, mem: 0.38, follow: 0.55, coord: 0.65 },
+  hard:   { noise: 0.09, mem: 0.62, follow: 0.86, coord: 0.95 },
+};
+const AI_LABEL = { easy: 'سهل', medium: 'متوسط', hard: 'صعب' };
+function aiLv() { return AI_LEVELS[SETTINGS.ai] || AI_LEVELS.medium; }
+// سجلّ الذاكرة: S.aiMem[اللي اتكلم][acc/def][اللي اتكلم عليه] = عدد المرات
+function aiMemOf(pid) {
+  S.aiMem = S.aiMem || {};
+  const m = S.aiMem[pid] = S.aiMem[pid] || { acc: {}, def: {} };
+  m.acc = m.acc || {}; m.def = m.def || {};
+  return m;
+}
+function aiNote(pid, targetId, kind) {
+  if (pid == null || targetId == null || pid === targetId) return;
+  const m = aiMemOf(pid);
+  const bucket = kind === 'def' ? m.def : m.acc;
+  bucket[targetId] = (bucket[targetId] || 0) + 1;
+}
+// كم مرة ده اتهم ده / دافع عنه
+function aiCount(pid, targetId, kind) {
+  const m = S.aiMem && S.aiMem[pid];
+  if (!m) return 0;
+  return ((kind === 'def' ? m.def : m.acc) || {})[targetId] || 0;
+}
+// اللي خرج وطلع مافيا: اللي دافع عنه بيتشك فيه، واللي اتهمه بيكسب ثقة
+function aiApplyReveal(deadId, isMafia) {
+  const lv = aiLv();
+  if (!S.aiMem) return;
+  const alive = S.players.filter(p => p.alive && p.id !== deadId);
+  S.players.forEach(p => {
+    if (p.id === deadId) return;
+    const defs = aiCount(p.id, deadId, 'def'), accs = aiCount(p.id, deadId, 'acc');
+    if (!defs && !accs) return;
+    alive.forEach(q => {
+      if (q.id === p.id || !q.suspicion) return;
+      const cur = q.suspicion[p.id] == null ? 0.3 : q.suspicion[p.id];
+      let d = 0;
+      if (isMafia && defs) d += 0.16 * defs * lv.mem;        // دافع عن مافيا = مشكوك
+      if (isMafia && accs) d -= 0.14 * accs * lv.mem;        // كان بيحاصرها = ثقة
+      if (!isMafia && accs) d += 0.10 * accs * lv.mem;       // اتهم بريء = بيسوء ظنّه
+      q.suspicion[p.id] = Math.max(0, Math.min(1.6, cur + d));
+    });
+  });
+}
+// درجة الاهتمام لهدف: ذاكرة + خوف من اللي بيهاجمك + كلامه النهاردة
+function aiScoreFor(p, c) {
+  const lv = aiLv();
+  let s = (p.suspicion[c.id] == null ? 0.3 : p.suspicion[c.id]);
+  s += (c.heat || 0) * 0.12;
+  s += aiCount(c.id, p.id, 'acc') * 0.22 * lv.mem;   // ده بيهاجمني = خطر عليّا
+  s -= aiCount(c.id, p.id, 'def') * 0.10 * lv.mem;   // ده دافع عني
+  if (S.publicAccused === c.id) s += 0.2 * lv.mem;   // البلد بتمشي ورا الدليل
+  if (lv.mem > 0.5 && c.said === 0) s += 0.06;       // الصعب بيلاحظ الساكت
+  return s;
 }
 
 function bumpSuspicion(from, targetId, amount) {
@@ -2941,7 +3049,7 @@ function accusePick() {
   askTarget('اتهام', 'اختار مين تشك فيه قدام المجلس.', p => p.id !== S.myId && p.alive, (t) => {
     if (t) {
       say(me(), `أنا شاكك في <b>${t.name}</b>. عايز أسمع دفاعه.`);
-      bumpSuspicion(me(), t.id, 0.25);
+      bumpSuspicion(me(), t.id, 0.25); aiNote(me().id, t.id, 'acc');
       justifyPhase(t, () => replyPhase(t, () => voting()));
       return;
     }
@@ -3010,7 +3118,8 @@ function voting(onlyIds) {
       // «القطيع»: الصالحين بيميلوا يمشوا مع اللي صوته بيكسب، زي اللعب الحقيقي
       const lead = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
       const leadId = lead && lead[1] >= 1 ? +lead[0] : -1;
-      const scored = cands.map(c => ({ c, s: (p.suspicion[c.id] ?? 0.3) + (c.heat || 0) * 0.12 + (c.id === leadId ? 0.34 : 0) + Math.random() * 0.15 }));
+      const _lv = aiLv();
+      const scored = cands.map(c => ({ c, s: aiScoreFor(p, c) + (c.id === leadId ? 0.62 * _lv.follow : 0) + Math.random() * _lv.noise }));
       scored.sort((a, b) => b.s - a.s);
       target = scored[0].c;
     }
@@ -3897,6 +4006,23 @@ function drawMafiaRow() {
     row.appendChild(b);
   }
 }
+function drawAiRow() {
+  const row = $('aiRow');
+  if (!row) return;
+  row.innerHTML = '';
+  ['easy', 'medium', 'hard'].forEach(k => {
+    const b = document.createElement('button');
+    b.textContent = AI_LABEL[k];
+    b.style.minWidth = '64px';
+    b.className = (SETTINGS.ai || 'medium') === k ? 'primary' : 'ghost';
+    b.onclick = () => {
+      SETTINGS.ai = k;
+      try { localStorage.setItem('el6_ai', k); } catch (e) {}
+      row.querySelectorAll('button').forEach((x, i) => x.className = (['easy', 'medium', 'hard'][i] === k) ? 'primary' : 'ghost');
+    };
+    row.appendChild(b);
+  });
+}
 function deckSummary() {
   const el = $('deckSummary');
   if (!el) return;
@@ -4007,11 +4133,11 @@ function wireUI() {
       SETTINGS.mafia = Math.min(SETTINGS.mafiaPick, maxMafia(n));
       if (SETTINGS.titleHook) SETTINGS.titleHook();
       row.querySelectorAll('button').forEach((x, k) => x.className = (8 + k === n) ? 'primary' : 'ghost');
-      drawMafiaRow(); deckSummary();
+      drawMafiaRow(); drawAiRow(); deckSummary();
     };
     row.appendChild(b);
   }
-  drawMafiaRow(); deckSummary();
+  drawMafiaRow(); drawAiRow(); deckSummary();
   $('btnStart').onclick = () => {
     try { closeOnlineEntry(); } catch (e) {}
     S.N = SETTINGS.n;
@@ -4531,6 +4657,19 @@ window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filt
   mafia: mafiaAlive().length, over: !!S.over, steps: window.__steps, wd: window.__wdErr || null, step: window.__stepErr || null,
   turn: (document.getElementById('turn') || {}).className || '', hint: (document.getElementById('hint') || {}).textContent || '' });
 window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
+window.__ai = () => ({ level: SETTINGS.ai, lv: aiLv(), mem: S.aiMem || null, susp: S.players.map(p => ({ id: p.id, n: p.name, role: p.role, alive: p.alive, s: Object.fromEntries(Object.entries(p.suspicion || {}).map(([k, v]) => [k, +v.toFixed(2)])) })) });
+window.__aiSet = (k) => { SETTINGS.ai = k; return SETTINGS.ai; };
+window.__aiSeed = (pid) => {   // تجربة: ذاكرة مزروعة عشان نشوف البوت بيرجعلها ولا لأ
+  const a = S.players.filter(p => p.alive);
+  if (a.length < 4) return 'few';
+  const t = (pid == null) ? a[1].id : pid;
+  const acc = a.filter(x => x.id !== t).slice(0, 3);
+  acc.forEach(x => aiNote(x.id, t, 'acc'));
+  aiNote(a.filter(x => x.id !== t)[0].id, a.filter(x => x.id !== t)[2].id, 'def');
+  return { target: byId(t).name, id: t, accusers: acc.map(x => x.name) };
+};
+window.__aiLine = (pid) => { try { const p = byId(pid); return botLine(p); } catch (e) { return 'ERR:' + e.message; } };
+window.__aiMafia = () => { try { const g = goodAlive(); const m = mafiaAlive(); const t = aiMafiaPick(m[0], g, m); return { pick: t && t.name, good: g.map(x => x.name) }; } catch (e) { return 'ERR:' + e.message; } };
 window.__tbox = () => { try { return __tableScreenBox(); } catch (e) { return 'ERR:' + e.message; } };
 window.__tname = () => { try { const t = tableGroup.getObjectByName('__tableTop'); return t ? {r: t.geometry.parameters.radiusTop, y: t.position.y, inGroup: !!t.parent} : 'missing'; } catch (e) { return 'ERR:' + e.message; } };
 window.__lblPos = () => charObjs.map((c,i)=>{ if(!c.label) return null; const v=c.label.position.clone().project(camera); return {i, pid:c.pid, vis:c.label.visible, x:Math.round((v.x*0.5+0.5)*innerWidth), y:Math.round((0.5-v.y*0.5)*innerHeight)}; }).filter(Boolean);
