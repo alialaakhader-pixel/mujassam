@@ -85,6 +85,35 @@ footer a{color:#9DB4FF}
  .dlbtn{min-width:58px;font-size:10.5px;padding:5px 7px}
  dialog{margin:auto 10px;padding:15px}
 }
+
+/* ---- قسم فراعنة: هيدر بخلفية حيطة محفورة + صف «من صنعنا» ---- */
+.hero{position:relative;border-radius:20px;overflow:hidden;border:1px solid rgba(233,196,106,.22);margin:6px 0 16px}
+.hero .wall{position:absolute;inset:0;background:url(assets/hiero-wall.jpg?v=1) center/cover no-repeat;opacity:.40;filter:saturate(.8) contrast(1.05)}
+.hero .veil{position:absolute;inset:0;background:linear-gradient(95deg,rgba(7,8,13,.95) 0%,rgba(7,8,13,.80) 52%,rgba(7,8,13,.58) 100%)}
+.hero .in{position:relative;padding:24px 22px 22px}
+.eyebrow{display:inline-block;font-size:11px;font-weight:800;letter-spacing:1.5px;color:#E7D08A;background:rgba(233,196,106,.14);border:1px solid rgba(233,196,106,.32);border-radius:999px;padding:4px 11px;margin-bottom:10px}
+.hero h2{font-size:clamp(24px,5vw,36px);margin:0 0 9px;font-weight:800;line-height:1.15}
+.hero h2 em{font-style:normal;background:linear-gradient(100deg,#E9C46A,#C084FC);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:#CBD2E2;font-size:14px;line-height:1.85;margin:0 0 7px;max-width:62ch}
+.hero .stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
+.hero .stat{background:rgba(9,12,22,.66);border:1px solid var(--line);border-radius:12px;padding:7px 12px;font-size:12px;font-weight:700;color:#D7DCEA}
+.hero .stat b{color:#fff;font-size:13px}
+.ours{margin:2px 0 18px}
+.ours-head{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+.ours-head .dot{width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg,#E9C46A,#8B5CF6);box-shadow:0 0 10px rgba(233,196,106,.55)}
+.ours-head h3{font-size:15px;margin:0;font-weight:800}
+.ours-head small{color:var(--mut);font-size:11.5px;font-weight:600}
+.ours-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:12px}
+.card.mine{border-color:rgba(233,196,106,.34);background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card))}
+.card.mine .thumb{background-image:linear-gradient(140deg,rgba(233,196,106,.20),rgba(139,92,246,.22))}
+.badge.mine{background:rgba(233,196,106,.18);color:#F3D98B}
+.card.mine .dlbtn{border-color:rgba(233,196,106,.5);background:linear-gradient(100deg,rgba(233,196,106,.20),rgba(139,92,246,.26))}
+@media (max-width:430px){
+ .hero .in{padding:18px 15px 16px}
+ .hero p{font-size:12.5px;line-height:1.75}
+ .hero .stat{font-size:11px;padding:6px 9px}
+ .ours-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+}
 html,body{max-width:100%;overflow-x:hidden}
 </style>
 </head>
@@ -101,8 +130,7 @@ html,body{max-width:100%;overflow-x:hidden}
     <a class="btn" href="../">الرئيسية</a>
   </header>
 
-  <h1>كل المجسمات في مكان واحد — <span>مجانية وترخيص مفتوح</span></h1>
-  <p class="sub">بحث وفلاتر فورية داخل المتصفح. كل مجسم مربوط بصفحته الأصلية ومؤلفه وترخيصه. العدد المعروض هو ما تم فهرسته فعليًا، لا تقدير.</p>
+  <div id="hero"></div>
 
   <div class="controls">
     <input id="q" type="search" placeholder="ابحث باسم المجسم أو المؤلف…" autocomplete="off" />
@@ -123,6 +151,16 @@ html,body{max-width:100%;overflow-x:hidden}
   <div class="chips" id="chips"></div>
   <div class="chips"><button class="chip" id="dlOnly" aria-pressed="false">قابل للتحميل فورًا فقط</button></div>
   <div class="meta" id="meta">جاري التحميل…</div>
+
+  <section class="ours" id="ours" hidden>
+    <div class="ours-head">
+      <span class="dot"></span>
+      <h3>من صنعنا</h3>
+      <small>قطع بنيناها هنا بالكود — مش مسحوبة من صورة ولا من مكتبة تانية</small>
+    </div>
+    <div class="ours-row" id="oursRow"></div>
+  </section>
+
   <div class="grid" id="grid"></div>
   <button class="more" id="more" hidden>عرض المزيد</button>
 
@@ -156,6 +194,64 @@ const AR_CATS = {
   'people': 'أشخاص', 'news-politics': 'أخبار وسياسة', 'sports-fitness': 'رياضة', 'music': 'موسيقى'
 };
 const catLabel = (c) => AR_CATS[c] || c;
+// ---- هيدر القسم + صف «من صنعنا» ----
+const SEC_COPY = {
+  faraena: {
+    kicker: 'قسم',
+    title: 'فراعنة',
+    lines: [
+      'مصر القديمة كلها في مكان واحد: مسلات، تماثيل آلهة، نقوش هيروغليفية، وأدوات من المعابد — نماذج ثلاثية الأبعاد مفتوحة الترخيص (CC0 وملكية عامة).',
+      'كل حاجة هنا مجانية وبتشتغل في المتصفح: من غير حساب، من غير سيرفر، والتنزيل مباشر من المصدر الأصلي باسم مؤلفه وترخيصه.'
+    ],
+    stats: [['197', 'مجسم في القسم'], ['GLB', 'ملفات جاهزة'], ['مجاني', 'بدون حساب']]
+  },
+  general: { kicker: 'قسم', title: 'عام', lines: ['مجسمات متنوعة من كل الأنواع: أثاث، أجهزة، طبيعة، وأدوات يومية.', 'مفتوحة الترخيص، وبتتحمّل مباشرة من المصدر.'], stats: [] },
+  horror: { kicker: 'قسم', title: 'رعب', lines: ['نماذج مخلوقات وأماكن بأجواء مظلمة، للاستخدام في الألعاب والمشاهد.', 'مفتوحة الترخيص، والتنزيل مباشر من المصدر.'], stats: [] },
+  scan: { kicker: 'قسم', title: 'مسح متحفي', lines: ['نماذج ممسوحة ضوئيًا من قطع متحفية حقيقية، بتفاصيل عالية.', 'مفتوحة الترخيص، والتنزيل مباشر من المصدر.'], stats: [] }
+};
+const OURS = [
+  {
+    n: 'مسلة مصرية',
+    t: 'assets/obelisk.jpg?v=1',
+    f: 56,
+    href: '../pro/?type=obelisk',
+    note: 'جيومتري بالكود: قاعدة متدرجة، ساق مربعة، ورأس هرمي — مش صورة مسحوبة.',
+    cta: 'افتح في مجسّم'
+  }
+];
+function renderHero() {
+  const c = SEC_COPY[state.sec] || { kicker: 'قسم', title: 'كل المجسمات', lines: ['بحث وفلاتر فورية داخل المتصفح. كل مجسم مربوط بصفحته الأصلية ومؤلفه وترخيصه.', 'العدد المعروض هو ما تم فهرسته فعليًا، لا تقدير.'], stats: [] };
+  const el = document.getElementById('hero');
+  el.className = 'hero';
+  el.innerHTML = '<div class="wall"></div><div class="veil"></div><div class="in">'
+    + `<span class="eyebrow">${c.kicker}</span>`
+    + `<h2><em>${c.title}</em></h2>`
+    + c.lines.map((t) => `<p>${t}</p>`).join('')
+    + (c.stats.length ? '<div class="stats">' + c.stats.map(([b, t]) => `<span class="stat"><b>${b}</b> ${t}</span>`).join('') + '</div>' : '')
+    + '</div>';
+}
+function renderOurs() {
+  const box = document.getElementById('ours');
+  const row = document.getElementById('oursRow');
+  const list = state.sec === 'faraena' ? OURS : [];
+  box.hidden = !list.length;
+  if (!list.length) { row.replaceChildren(); return; }
+  row.replaceChildren(...list.map((it) => {
+    const el = document.createElement('div');
+    el.className = 'card mine';
+    el.innerHTML = `<a class="hit" href="${it.href}">
+        <span class="thumb has-img"><img decoding="async" alt="${it.n}" src="${it.t}" /></span>
+        <div class="body">
+          <div class="name">${it.n}</div>
+          <div class="row"><span class="badge mine">من صنعنا</span><span>${it.f.toLocaleString('ar-EG')} مثلث</span></div>
+          <div class="row" style="white-space:normal;line-height:1.6">${it.note}</div>
+        </div>
+      </a>
+      <div class="foot"><span class="fmt">GLB · مجاني</span><a class="dlbtn" href="${it.href}">${it.cta}</a></div>`;
+    return el;
+  }));
+}
+
 
 const fmtSize = (b) => !b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
 const safeName = (n) => (n || 'model').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'model';
@@ -378,6 +474,7 @@ new IntersectionObserver((entries) => {
 }, { rootMargin: '600px' }).observe(sentinel);
 
 (async () => {
+  renderHero(); renderOurs();
   const meta = await fetch('./data/meta.json', { cache: 'no-store' }).then((r) => r.json());
   Object.assign(AR_CATS, meta.catAr || {});
   const secs = $('secs');
@@ -385,6 +482,7 @@ new IntersectionObserver((entries) => {
   secAll.className = 'chip sec'; secAll.textContent = 'كل الأقسام'; secAll.setAttribute('aria-pressed', 'true');
   secAll.addEventListener('click', () => {
     state.sec = ''; state.cat = '';
+    renderHero(); renderOurs();
     [...secs.children].forEach((c) => c.setAttribute('aria-pressed', String(c === secAll)));
     [...$('chips').children].forEach((c, i) => c.setAttribute('aria-pressed', String(i === 0)));
     apply();
@@ -399,6 +497,7 @@ new IntersectionObserver((entries) => {
     b.setAttribute('aria-pressed', String(s.id === state.sec));
     b.addEventListener('click', () => {
       state.sec = s.id; state.cat = '';
+      renderHero(); renderOurs();
       if (window.__loadSec) window.__loadSec(s.id);
       [...secs.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       [...$('chips').children].forEach((c, i) => c.setAttribute('aria-pressed', String(i === 0)));

@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=229";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=229";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=229";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=229";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=229";
+import { buildMesh, depthMask } from "./mesh-core.js?v=230";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=230";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=230";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=230";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=230";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=229", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=230", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -5427,3 +5427,14 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
 }
+
+// deep link: /pro/?type=obelisk preselects the object type, so the library's
+// "our pieces" cards land on the right template instead of "auto"
+try {
+  const want = new URLSearchParams(location.search).get("type");
+  const sel = document.getElementById("objType");
+  if (want && sel && [...sel.options].some((o) => o.value === want)) {
+    sel.value = want;
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+} catch (e) { /* a bad query string must not break the page */ }
