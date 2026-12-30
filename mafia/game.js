@@ -138,9 +138,13 @@ const chandelierLight = new THREE.PointLight(0xffb060, 10, 13, 2.2);
 chandelierLight.position.set(0, 3.0, 0);
 scene.add(chandelierLight);
 
-const charFill = new THREE.PointLight(0xffe3bd, 16, 20, 1.6);
+const charFill = new THREE.PointLight(0xffe3bd, 26, 22, 1.6);
 charFill.position.set(0, 3.4, 6.2);
 scene.add(charFill);
+
+const charFill2 = new THREE.PointLight(0xffd9a8, 18, 20, 1.7);
+charFill2.position.set(0, 3.2, -6.4);
+scene.add(charFill2);
 
 const fill = new THREE.PointLight(0x5c7bff, 0, 16, 2.4); // night blue
 fill.position.set(0, 2.4, 5.4);
@@ -204,6 +208,35 @@ function texData(name, rep = 1) {
   return t;
 }
 
+
+// مشربية: شبكة نجوم ذهبية على خشب غامق — الحيطة كانت فاضية ورا اللاعبين
+function makeMashrabiyaTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#170f09'; g.fillRect(0, 0, 512, 512);
+  const s = 64;
+  g.strokeStyle = 'rgba(198,152,76,0.8)'; g.lineWidth = 4;
+  for (let y = 0; y < 512; y += s) for (let x = 0; x < 512; x += s) {
+    const cx = x + s / 2, cy = y + s / 2, r = s * 0.40;
+    g.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+      i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.closePath(); g.stroke();
+    g.beginPath(); g.arc(cx, cy, r * 0.26, 0, Math.PI * 2); g.stroke();
+  }
+  g.strokeStyle = 'rgba(120,86,40,0.55)'; g.lineWidth = 3;
+  for (let i = 0; i <= 512; i += s) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(512, i); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1.5);
+  return t;
+}
+
 /* ============================== ROOM ============================== */
 const ROOM = { w: 15.5, d: 11.5, h: 4.3 };
 const room = new THREE.Group();
@@ -231,6 +264,32 @@ function buildRoom() {
   const sideL = new THREE.Mesh(sideGeo, wallMat);
   sideL.position.set(-ROOM.w / 2, ROOM.h / 2, 0); sideL.rotation.y = Math.PI / 2; sideL.receiveShadow = true; room.add(sideL);
   const sideR = sideL.clone(); sideR.position.x = ROOM.w / 2; sideR.rotation.y = -Math.PI / 2; room.add(sideR);
+
+  // ---- ديكور الحيطة: مشربية + شريط خشب — الحيطة كانت فراغ رمادي
+  const mashTex = makeMashrabiyaTexture();
+  const mashMat = new THREE.MeshStandardMaterial({ map: mashTex, color: 0xc09a5c, roughness: 0.72, metalness: 0.18,
+    emissive: 0x2a1a06, emissiveIntensity: 0.5 });
+  const decorFrame = new THREE.MeshStandardMaterial({ color: 0x2b1d12, roughness: 0.86, metalness: 0.12 });
+  const panelGeo = new THREE.PlaneGeometry(2.3, 1.9);
+  const panelFrameGeo = new THREE.BoxGeometry(2.46, 2.06, 0.08);
+  const shelfGeo = new THREE.BoxGeometry(2.4, 0.10, 0.30);
+  function panelAt(x, y, z, ry) {
+    const fr = new THREE.Mesh(panelFrameGeo, decorFrame);
+    fr.position.set(x, y, z); fr.rotation.y = ry; room.add(fr);
+    const pl = new THREE.Mesh(panelGeo, mashMat);
+    const nx = Math.sin(ry), nz = Math.cos(ry);
+    pl.position.set(x + nx * 0.06, y, z + nz * 0.06); pl.rotation.y = ry; room.add(pl);
+    const sh = new THREE.Mesh(shelfGeo, decorFrame);
+    sh.position.set(x, y - 1.10, z); sh.rotation.y = ry; room.add(sh);
+  }
+  [-4.8, -1.6, 1.6, 4.8].forEach(x => {
+    panelAt(x, 2.15, -ROOM.d / 2 + 0.12, 0);
+    panelAt(x, 2.15, ROOM.d / 2 - 0.12, Math.PI);
+  });
+  [-3.4, 0, 3.4].forEach(z => {
+    panelAt(-ROOM.w / 2 + 0.12, 2.15, z, Math.PI / 2);
+    panelAt(ROOM.w / 2 - 0.12, 2.15, z, -Math.PI / 2);
+  });
 
   const ceilMat = new THREE.MeshStandardMaterial({
     map: tex('ceiling_Diffuse.jpg', 5), roughnessMap: texData('ceiling_Rough.jpg', 5), roughness: 0.9, color: 0x2a1d14,
@@ -573,18 +632,24 @@ function fpHeadPos(p) {
   const k = 0.95;
   return new THREE.Vector3(seat.x * k, 1.62, seat.z * k);
 }
-function fpAimName(txt) {
+// اسم الهدف: عند نقطة اللمس نفسها، ومخبّي خالص طول ما مفيش لمس (الموبايل مش hover)
+function fpAimName(txt, pt) {
   let el = document.getElementById('fpAimName');
-  if (!txt) { if (el) el.style.display = 'none'; return el; }
   if (!el) {
     el = document.createElement('div');
     el.id = 'fpAimName';
-    el.style.cssText = 'position:fixed;top:56%;left:50%;transform:translateX(-50%);z-index:41;' +
+    el.style.cssText = 'position:fixed;z-index:41;transform:translate(-50%,0);' +
       'background:rgba(12,10,12,.9);border:1px solid rgba(212,175,55,.5);border-radius:10px;' +
       'padding:5px 14px;color:#f6e9c8;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;' +
       'display:none;pointer-events:none;white-space:nowrap';
     document.body.appendChild(el);
   }
+  const fresh = pt && pt.t && (performance.now() - pt.t < 1400 || pt.down);
+  if (!txt || !fresh) { el.style.display = 'none'; return el; }
+  const w = el.offsetWidth || 120;
+  const x = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, pt.x));
+  const y = Math.min(innerHeight - 60, pt.y + 46);
+  el.style.left = x + 'px'; el.style.top = y + 'px';
   el.textContent = String(txt);
   el.style.display = 'block';
   return el;
@@ -642,8 +707,8 @@ function enterFP(player, onPick, mode) {
     const len = Math.hypot(sx, sz) || 1;
     // الكاميرا قدّام الكرسي (ناحية الطاولة) مش وراه — ورا الكرسي كان بيحجب نص الشاشة
     const C = FP.camCfg || {};
-    const back = C.back != null ? C.back : 0.10;     // قد إيه ناحية الطاولة
-    const camY = C.y != null ? C.y : 1.58;
+    const back = C.back != null ? C.back : -0.20;    // سالب = لورا شوية عشان نشوف الطاولة من فوق
+    const camY = C.y != null ? C.y : 1.70;
     const camFov = C.fov != null ? C.fov : 80;
     const inX = sx - (sx / len) * back;
     const inZ = sz - (sz / len) * back;
@@ -897,6 +962,8 @@ const FP_RAY = new THREE.Raycaster();
 const FP_NDC = new THREE.Vector2();
 function fpCanvasPick(ev) {
   try {
+    FP.pt = { x: ev.clientX, y: ev.clientY, t: performance.now() }; FP.ptDown = true;
+    setTimeout(() => { FP.ptDown = false; }, 700);
     window.__fpClicks = (window.__fpClicks || 0) + 1;
     window.__fpLast = { stage: 'start', active: !!FP.active, hasPick: !!FP.onPick, confirmT: FP.confirmT };
     if (!FP.active || !FP.onPick) { window.__fpLast.stage = 'guard'; return; }
@@ -1232,7 +1299,7 @@ function makeWoodTexture() {
   builtN = S.N;
 
   const n = S.N;
-  const R = Math.min(1.85, Math.max(1.35, 1.0 + n * 0.045)) * 0.85;   // قطر أصغر ١٥٪ — الطاولة كانت بتاكل الفرام
+  const R = Math.min(1.85, Math.max(1.35, 1.0 + n * 0.045)) * 0.76;   // قطر أصغر ~٢٤٪ — الطاولة كانت بتاكل الفرام
   const len = R * 2, wid = R * 2;
   TABLE = { len, wid, h: 0.72, R };
 
@@ -4379,7 +4446,7 @@ function animate() {
     if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
     const nameEl = fpNameEl();
     nameEl.style.display = 'none';
-    try { fpAimName(hit && hit.p ? hit.p.name : null); } catch (e) {}
+    try { fpAimName(hit && hit.p ? hit.p.name : null, FP.pt ? Object.assign({}, FP.pt, { down: !!FP.ptDown }) : null); } catch (e) {}
     if (FP.rig) {
       const d = hit ? hit.head.clone().sub(camera.position) : new THREE.Vector3(0, 0, -1);
       const yaw = Math.atan2(-d.x, -d.z) - FP.yaw;
