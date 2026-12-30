@@ -22,6 +22,14 @@
   .chip{pointer-events:auto;display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);
     border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;backdrop-filter:blur(6px)}
   .chip b{color:var(--gold-soft);font-weight:800}
+  /* زر القوانين في الهيدر: متاح طول اللعب */
+  .chipbtn{font-family:inherit;font-size:12.5px;color:#e8dcc2;cursor:pointer}
+  .chipbtn:hover{border-color:var(--gold)}
+  /* خطوات «كيف تلعب» على شاشة البداية — يفهم اللعبة من غير شرح */
+  .howto{display:grid;gap:5px;margin:10px 0 2px;text-align:right}
+  .howto .st{display:flex;gap:9px;align-items:flex-start;background:rgba(200,162,74,.07);
+    border:1px solid rgba(200,162,74,.18);border-radius:10px;padding:6px 9px;font-size:12.5px;line-height:1.5;color:#ded4c0}
+  .howto .st b{color:var(--gold-soft);font-size:13.5px;min-width:16px;text-align:center}
   /* اسم اللاعب في الهيدر ما يتقصش على حرف الشاشة */
   .topbar{overflow:hidden;flex-wrap:wrap;row-gap:6px}
   .topbar .chip{flex:0 0 auto}
@@ -201,6 +209,7 @@
   <div class="topbar">
     <div class="chip" id="phaseChip"><span class="ic"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8z"/></svg></span> <b>الليل</b> — الليلة ١</div>
     <div class="chip" id="aliveChip"><span class="ic"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.4 6-5.4s6 2.1 6 5.4"/><path d="M16.5 11a3 3 0 1 0-1.4-5.7"/><path d="M17 14.8c2.3.5 4 2.3 4 5.2"/></svg></span> <b>20</b> حي</div>
+    <button class="chip chipbtn" id="helpChip" title="القوانين"><span class="ic"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9.2 9a2.9 2.9 0 1 1 4.2 2.6c-.9.5-1.4 1.2-1.4 2.2"/><circle cx="12" cy="17.4" r="1.1" fill="currentColor" stroke="none"/></svg></span> القوانين</button>
     <div class="chip" id="myChip" style="display:none"><span class="ic"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h7a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4z"/><path d="M20 5.5h-3.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2H20z"/></svg></span> <b>—</b></div>
   </div>
   <div class="bottom">
@@ -229,8 +238,12 @@
   <div class="card" style="text-align:center">
     <h1>مافيا المجلس</h1>
     <p class="muted">غرفة المجلس — ٢٠ لاعب — ليل ونهار — حلفان وتصويت</p>
-    <p style="margin-top:14px">المافيا تعرف بعضها. الصالحون يحاولون كشفها من الكلام والتصويت.
-      يفوز الصالحون بخروج كل المافيا، وتفوز المافيا لما عددها يوازي أو يزيد على الباقي.</p>
+    <div class="howto">
+      <div class="st"><b>١</b><span>اختار شخصيتك واقعد على الطاولة</span></div>
+      <div class="st"><b>٢</b><span>بالليل: المافيا تختار ضحيتها — والصالحون يغمضوا عينيهم</span></div>
+      <div class="st"><b>٣</b><span>بالنهار: الكل يتكلم ويصوّت — اللي بياخد أكبر أصوات بيخرج</span></div>
+      <div class="st"><b>★</b><span>الصالحون يكسبوا بخروج كل المافيا. المافيا تكسب لما عددها يساوي الباقي</span></div>
+    </div>
     <p style="margin-top:16px;color:#c9bfa9;font-size:13px">عدد اللاعبين (٨ – ٢٠)</p>
     <div class="row" style="justify-content:center" id="countRow"></div>
     <p style="margin-top:10px;color:#c9bfa9;font-size:13px">عدد المافيا</p>
@@ -292,8 +305,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-2052","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-2330","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-2052"></script>
+<script type="module" src="./game.js?v=20261230-2330"></script>
 </body>
 </html>

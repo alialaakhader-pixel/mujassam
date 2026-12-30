@@ -752,6 +752,9 @@ export function initOnline() {
 }
 
 export function openOnlineEntry() { initOnline(); showEntry(); }
+export function closeOnlineEntry() {
+  try { screen('olEntry', false); screen('olLobby', false); screen('olRole', false); } catch (e) {}
+}
 
 if (new URLSearchParams(location.search).get('testhook') === '1') {
   window.__olMicTest = { toggleMic, micDeniedPanel, state: () => ({ hasStream: !!localStream, muted: micMuted, btn: micBtn && micBtn.textContent, panel: !!(document.getElementById('olMicPanel') && document.getElementById('olMicPanel').style.display !== 'none') }) };

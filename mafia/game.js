@@ -4,7 +4,7 @@ import { OrbitControls } from './lib/OrbitControls.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
 import { THEME, logoMarkup } from './theme.js';
 import { createHandAnimator } from './lib/hand-anim.js';
-import { openOnlineEntry, setRoomSize } from './lib/online.js';
+import { openOnlineEntry, closeOnlineEntry, setRoomSize } from './lib/online.js';
 import { createMafiaAudio } from './lib/mafia-audio.js';
 import { createEyesScene } from './lib/eyes-scene/eyes-scene.js';
 
@@ -1668,9 +1668,10 @@ function showScreen(id, on = true) {
   if (!el) return;
   el.classList.toggle('on', on);
   if (id === 'modal') {
+    if (!on) window.__keepTurnClock = false;
     // أي مودال مفتوح يقفل اللي وراه: بنشيل أزرار الشاشة كلها + بنمنع اللمس على الخلفية
     try { document.body.classList.toggle('modal-open', on); } catch (e) {}
-    if (on) { setActions([]); try { turnClockEnd(); } catch (e) {} }   // مؤقت الدور مايفضلش شغال تحت المودال
+    if (on && !window.__keepTurnClock) { setActions([]); try { turnClockEnd(); } catch (e) {} }   // مؤقت الدور مايفضلش شغال تحت المودال
   }
 }
 // اللوج لازم يتحرك تحت الشيبس — الشيبس بتلتف على الموبايل فطولها بيتغير
@@ -2511,6 +2512,12 @@ function turnClock(label, ms, onDone, opts) {
   paint();
   const tickFn = () => {
     if (TURN.paused) { turnTickId = setTimeout(tickFn, stepMs); return; }
+    // القوانين مفتوحة؟ الوقت ما يمشيش (المؤقت بيتجمّد بدل ما يتلغي)
+    try {
+      if (window.__keepTurnClock && document.getElementById('modal') && document.getElementById('modal').classList.contains('on')) {
+        TURN.deadline += stepMs;
+      }
+    } catch (e) {}
     const left = paint();
     if (left <= 0) { const cb = TURN.onDone; turnClockEnd(); if (cb) cb('timeout'); return; }
     turnTickId = setTimeout(tickFn, stepMs);
@@ -3035,6 +3042,10 @@ function wireAgreement() {
 }
 
 function showRules() {
+  // القوانين بتفتح في أي وقت — المؤقت يتوقف ومايتلغيش
+  let __wasRunning = false;
+  try { __wasRunning = turnPause(); } catch (e) {}
+  window.__keepTurnClock = true;
   const card = $('modalCard');
   card.innerHTML = `<h2>قوانين المجلس</h2>
   <div class="list">
@@ -3048,7 +3059,11 @@ function showRules() {
   </div>
   <div class="row" style="justify-content:flex-end"><button class="primary" id="rulesOk">تمام</button></div>`;
   showScreen('modal');
-  card.querySelector('#rulesOk').onclick = () => showScreen('modal', false);
+  card.querySelector('#rulesOk').onclick = () => {
+    showScreen('modal', false);
+    window.__keepTurnClock = false;
+    if (__wasRunning) { try { turnResume(); } catch (e) {} }
+  };
 }
 
 /* ============================== MOOD ============================== */
@@ -3674,6 +3689,7 @@ function wireUI() {
   }
   drawMafiaRow(); deckSummary();
   $('btnStart').onclick = () => {
+    try { closeOnlineEntry(); } catch (e) {}
     S.N = SETTINGS.n;
     showScreen('startScreen', false);
     buildPickGrid();
@@ -3697,6 +3713,8 @@ function wireUI() {
     };
   }
   $('btnRules').onclick = showRules;
+  const hc = $('helpChip');
+  if (hc) hc.onclick = () => { try { showRules(); } catch (e) {} };
   if ($('btnAgree')) $('btnAgree').onclick = openAgreement;
   if ($('btnOnline')) $('btnOnline').onclick = () => { try { setRoomSize(SETTINGS.n); } catch (e) {} openOnlineEntry(); };
   wireAgreement();
@@ -3875,6 +3893,19 @@ window.__setPhase = (night) => {
 };
 window.__charTick = () => { try { charTick(); return true; } catch (e) { return false; } };
 window.__startDay = () => { try { startDay(); return true; } catch (e) { return 'ERR ' + e.message; } };
+// وقفة أمانة: لو اللاعب خرج من التطبيق أو الشاشة قفلت، مؤقته ما يمشيش عليه
+try {
+  document.addEventListener('visibilitychange', () => {
+    try {
+      if (document.hidden) { if (turnPause()) window.__autoPaused = true; }
+      else if (window.__autoPaused) { window.__autoPaused = false; turnResume(); }
+    } catch (e) {}
+  });
+  window.addEventListener('blur', () => { try { if (turnPause()) window.__autoPaused = true; } catch (e) {} });
+  window.addEventListener('focus', () => { try { if (window.__autoPaused) { window.__autoPaused = false; turnResume(); } } catch (e) {} });
+} catch (e) {}
+
+window.__turnState = () => ({ on: !!turnTickId, paused: !!TURN.paused, label: TURN.label, left: Math.max(0, (TURN.deadline||0) - Date.now()) });
 window.__pauseRound = () => turnPause();
 window.__resumeRound = () => turnResume();
 addEventListener('keydown', (e) => {
