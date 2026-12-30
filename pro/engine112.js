@@ -399,19 +399,37 @@ function meshBuilder() {
     }
   };
   // tapered square prism, faces aligned to x/z: sections [{y, hw, hd}] bottom->top
-  const prism4 = (sections) => {
-    const rings = sections.map((s) => [
-      push(-s.hw, s.y, s.hd), push(s.hw, s.y, s.hd), push(s.hw, s.y, -s.hd), push(-s.hw, s.y, -s.hd),
-    ]);
-    for (let r = 0; r < rings.length - 1; r += 1) {
+  const prism4 = (sections, uvOf) => {
+    const corner = (s, i) => [[-s.hw, s.hd], [s.hw, s.hd], [s.hw, -s.hd], [-s.hw, -s.hd]][i];
+    // each face owns its two corners, so a side can carry its own UV strip
+    const rings = sections.map((s) => {
+      const f = [];
       for (let i = 0; i < 4; i += 1) {
-        const j = (i + 1) % 4;
-        quad(rings[r][i], rings[r][j], rings[r + 1][j], rings[r + 1][i]);
+        const a = corner(s, i), c = corner(s, (i + 1) % 4);
+        f.push([push(a[0], s.y, a[1]), push(c[0], s.y, c[1])]);
       }
+      return f;
+    });
+    for (let r = 0; r < rings.length - 1; r += 1) {
+      for (let i = 0; i < 4; i += 1) quad(rings[r][i][0], rings[r][i][1], rings[r + 1][i][1], rings[r + 1][i][0]);
     }
-    const b0 = rings[0], t0 = rings[rings.length - 1];
-    quad(b0[0], b0[3], b0[2], b0[1]);      // bottom cap
-    quad(t0[0], t0[1], t0[2], t0[3]);      // top cap
+    const s0 = sections[0], s1 = sections[sections.length - 1];
+    const capB = [0, 1, 2, 3].map((i) => push(corner(s0, i)[0], s0.y, corner(s0, i)[1]));
+    const capT = [0, 1, 2, 3].map((i) => push(corner(s1, i)[0], s1.y, corner(s1, i)[1]));
+    quad(capB[0], capB[3], capB[2], capB[1]);   // bottom cap
+    quad(capT[0], capT[1], capT[2], capT[3]);   // top cap
+    if (uvOf) {
+      sections.forEach((s, r) => {
+        for (let i = 0; i < 4; i += 1) {
+          for (let side = 0; side < 2; side += 1) {
+            const k = rings[r][i][side] * 2;
+            const q = uvOf(i, side, s.y);
+            uv[k] = q[0]; uv[k + 1] = q[1];
+          }
+        }
+      });
+      capB.concat(capT).forEach((vi) => { uv[vi * 2] = 0.5; uv[vi * 2 + 1] = 0.5; });
+    }
   };
   const build = () => {
     const positions = new Float32Array(pos);
@@ -470,22 +488,29 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     b.box(0, y0 + bodyH + 0.015, 0, w * 0.78, 0.045, d * 0.72);
     for (const sz of [-1, 1]) b.arc(0, y0 + bodyH, sz * d * 0.28, w * 0.3, 0.022, 22, 8);
   } else if (type === "obelisk") {
-    // Egyptian obelisk: a narrow square shaft on a stepped base, closed by a
-    // pyramidion. Pure geometry (1.9 m tall, 0.55 m at the base of the shaft):
-    // nothing here is extruded from the photo, the photo only rides on the faces.
+    // Egyptian obelisk: slim square shaft, stepped base, pyramidion. Pure
+    // geometry - nothing is extruded from the photo. The photo only colours the
+    // four shaft faces, one narrow vertical strip per face so the glyphs keep
+    // their proportions instead of smearing across a tall face.
+    const SHAFT_Y0 = -0.43, SHAFT_Y1 = 0.34;
+    const STRIP = 0.20, STRIP_U0 = [0.00, 0.25, 0.50, 0.75];
+    const faceUV = (face, side, y) => [
+      STRIP_U0[face] + side * STRIP,
+      clamp((y - SHAFT_Y0) / (SHAFT_Y1 - SHAFT_Y0), 0, 1),
+    ];
+    const stoneUV = () => [0.5, 0.5];
     b.prism4([
-      { y: -0.50, hw: 0.175, hd: 0.175 },   // base slab
-      { y: -0.455, hw: 0.175, hd: 0.175 },
-      { y: -0.455, hw: 0.135, hd: 0.135 },  // step
-      { y: -0.425, hw: 0.135, hd: 0.135 },
-      { y: -0.425, hw: 0.098, hd: 0.098 },  // foot of the shaft
-      { y: 0.28, hw: 0.066, hd: 0.066 },    // top of the shaft
-    ]);
+      { y: -0.500, hw: 0.160, hd: 0.160 },  // base slab
+      { y: -0.462, hw: 0.160, hd: 0.160 },
+      { y: -0.462, hw: 0.126, hd: 0.126 },  // step
+      { y: -0.430, hw: 0.126, hd: 0.126 },
+      { y: -0.430, hw: 0.078, hd: 0.078 },  // foot of the shaft
+      { y: 0.340, hw: 0.056, hd: 0.056 },   // top of the shaft
+    ], (face, side, y) => (y <= -0.429 ? stoneUV() : faceUV(face, side, y)));
     b.prism4([                              // pyramidion
-      { y: 0.28, hw: 0.066, hd: 0.066 },
-      { y: 0.36, hw: 0.050, hd: 0.050 },
-      { y: 0.455, hw: 0.007, hd: 0.007 },
-    ]);
+      { y: 0.340, hw: 0.056, hd: 0.056 },
+      { y: 0.460, hw: 0.004, hd: 0.004 },
+    ], stoneUV);
   } else if (type === "shoe") {
     // side profile lofted along x: heel high at back, toe low at front
     const len = clamp(W, 0.9, 2.0), hgt = 0.42;
@@ -510,22 +535,6 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     return null;
   }
   const mesh = b.build();
-  if (type === "obelisk") {
-    // Each of the four faces takes the whole photo: u runs across the face, v up
-    // the shaft. The default x-projection gave every face the same thin middle
-    // slice of the image.
-    const P = mesh.positions, U = mesh.uvs, S = Math.PI / 2;
-    for (let i = 0, v3 = 0; v3 < P.length; v3 += 3, i += 2) {
-      const t = Math.atan2(P[v3], P[v3 + 2]);          // -PI..PI, 0 at +z
-      // The four corners sit at 45/135 degrees, so a per-face 0..1 map collapses
-      // to a single texture column (the shaft rendered black). A cosine across the
-      // angle gives every face the middle ~64% of the photo instead.
-      const u = 0.5 + 0.45 * Math.cos(t);
-      const v = clamp(P[v3 + 1] + 0.5, 0, 1);
-      if (map) { U[i] = clamp(map.u0 + u * map.uw, 0.01, 0.99); U[i + 1] = clamp(map.v0 + v * map.vh, 0.01, 0.99); }
-      else { U[i] = u; U[i + 1] = v; }
-    }
-  }
   mesh.template = type;
   return mesh;
 }
