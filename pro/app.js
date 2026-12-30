@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=227";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=227";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=227";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=227";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=227";
+import { buildMesh, depthMask } from "./mesh-core.js?v=228";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=228";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=228";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=228";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=228";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=227", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=228", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -916,31 +916,31 @@ function extendEdges(canvas, mask, mw, mh, reach) {
 // photographed). buildSolid's UV is assumed two-panel always (front u in
 // [0,.5], back u in [.5,1], v=1 at the photo top).
 
-// v227: the obelisk carries a carved relief instead of the photo. Matte
+// v228: the obelisk carries a carved relief instead of the photo. Matte
 // limestone under one even tone, and every incision is drawn twice - a shadow
 // above and a highlight below - so the relief reads from shadow, not colour.
 // Both atlas panels get the same relief, so all four shaft faces are identical.
+// Line weights are sized for the screen: a face is only ~60 px wide in the
+// viewer, so a 3 px groove disappears; 9 px grooves with a hard shadow read.
 function obeliskAtlas() {
   const PW = 256, H = 1024;
   const c = document.createElement("canvas");
   c.width = PW * 2; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true });
-  g.fillStyle = "#c9b590"; g.fillRect(0, 0, c.width, H);
-  // fine grain: a flat fill reads as plastic under the viewer's lights
+  g.fillStyle = "#b9a077"; g.fillRect(0, 0, c.width, H);
   const id = g.getImageData(0, 0, c.width, H);
   const d = id.data;
   for (let i = 0; i < d.length; i += 4) {
-    const n = (Math.random() - 0.5) * 13;
-    d[i] += n; d[i + 1] += n * 0.94; d[i + 2] += n * 0.82;
+    const n = (Math.random() - 0.5) * 16;
+    d[i] += n; d[i + 1] += n * 0.94; d[i + 2] += n * 0.8;
   }
   g.putImageData(id, 0, 0);
-  // plain patches the base and the pyramidion sample (top-left of the canvas
-  // is v = 1, so these sit at the very top)
-  g.fillStyle = "#c2ab83"; g.fillRect(0, 0, 24, 24);
-  g.fillStyle = "#d9c8a5"; g.fillRect(24, 0, 24, 24);
+  // plain patches the base and the pyramidion sample (canvas top = v 1)
+  g.fillStyle = "#b0996f"; g.fillRect(0, 0, 24, 24);
+  g.fillStyle = "#cdbc96"; g.fillRect(24, 0, 24, 24);
   const carve = (fn) => {
-    g.save(); g.translate(0, -1.7); g.strokeStyle = "rgba(58,44,24,0.50)"; g.fillStyle = "rgba(58,44,24,0.42)"; g.lineWidth = 3.4; fn(); g.restore();
-    g.save(); g.translate(0.4, 1.5); g.strokeStyle = "rgba(255,247,226,0.40)"; g.fillStyle = "rgba(255,247,226,0.32)"; g.lineWidth = 3.0; fn(); g.restore();
+    g.save(); g.translate(0, -3.6); g.strokeStyle = "rgba(48,35,18,0.78)"; g.fillStyle = "rgba(48,35,18,0.7)"; g.lineWidth = 9; fn(); g.restore();
+    g.save(); g.translate(0.8, 3.0); g.strokeStyle = "rgba(255,248,228,0.60)"; g.fillStyle = "rgba(255,248,228,0.5)"; g.lineWidth = 8; fn(); g.restore();
   };
   const rr = (x, y, w, h, r) => {
     g.beginPath();
@@ -951,59 +951,51 @@ function obeliskAtlas() {
     g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
     g.closePath();
   };
-  const water = (y) => { g.beginPath(); for (let i = 0; i <= 7; i += 1) { const x = 30 + (196 * i) / 7; const yy = y + (i % 2 ? -7 : 7); if (i) g.lineTo(x, yy); else g.moveTo(x, yy); } g.stroke(); };
+  const water = (y) => { g.beginPath(); for (let i = 0; i <= 5; i += 1) { const x = 26 + (204 * i) / 5; const yy = y + (i % 2 ? -13 : 13); if (i) g.lineTo(x, yy); else g.moveTo(x, yy); } g.stroke(); };
   const eye = (cx, cy) => {
-    g.beginPath(); g.moveTo(cx - 36, cy); g.quadraticCurveTo(cx, cy - 26, cx + 36, cy); g.quadraticCurveTo(cx, cy + 17, cx - 36, cy); g.closePath(); g.stroke();
-    g.beginPath(); g.arc(cx + 3, cy - 1, 7, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx - 40, cy - 17); g.quadraticCurveTo(cx, cy - 32, cx + 42, cy - 15); g.stroke();
-    g.beginPath(); g.moveTo(cx + 11, cy + 9); g.lineTo(cx + 13, cy + 33); g.stroke();
-    g.beginPath(); g.moveTo(cx + 13, cy + 33); g.quadraticCurveTo(cx + 33, cy + 39, cx + 29, cy + 21); g.stroke();
+    g.beginPath(); g.moveTo(cx - 52, cy); g.quadraticCurveTo(cx, cy - 38, cx + 52, cy); g.quadraticCurveTo(cx, cy + 25, cx - 52, cy); g.closePath(); g.stroke();
+    g.beginPath(); g.arc(cx + 4, cy - 2, 11, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(cx - 56, cy - 25); g.quadraticCurveTo(cx, cy - 46, cx + 58, cy - 22); g.stroke();
+    g.beginPath(); g.moveTo(cx + 16, cy + 13); g.lineTo(cx + 19, cy + 48); g.stroke();
+    g.beginPath(); g.moveTo(cx + 19, cy + 48); g.quadraticCurveTo(cx + 47, cy + 56, cx + 41, cy + 30); g.stroke();
   };
   const scarab = (cx, cy) => {
-    g.beginPath(); g.ellipse(cx, cy, 21, 29, 0, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.ellipse(cx, cy - 32, 13, 9, 0, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx, cy - 22); g.lineTo(cx, cy + 28); g.stroke();
+    g.beginPath(); g.ellipse(cx, cy, 30, 42, 0, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.ellipse(cx, cy - 46, 19, 13, 0, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(cx, cy - 32); g.lineTo(cx, cy + 40); g.stroke();
     for (const k of [-1, 1]) for (let i = 0; i < 3; i += 1) {
-      const yy = cy - 12 + i * 15;
-      g.beginPath(); g.moveTo(cx + k * 19, yy); g.quadraticCurveTo(cx + k * 35, yy - 7, cx + k * 33, yy + 12); g.stroke();
+      const yy = cy - 18 + i * 22;
+      g.beginPath(); g.moveTo(cx + k * 27, yy); g.quadraticCurveTo(cx + k * 50, yy - 10, cx + k * 47, yy + 17); g.stroke();
     }
   };
   const falcon = (cx, cy) => {
-    g.beginPath(); g.arc(cx, cy, 15, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx + 13, cy - 3); g.quadraticCurveTo(cx + 33, cy + 1, cx + 15, cy + 10); g.stroke();
-    g.beginPath(); g.moveTo(cx - 13, cy - 8); g.quadraticCurveTo(cx - 29, cy - 25, cx - 39, cy - 7); g.stroke();
-    g.beginPath(); g.arc(cx - 2, cy - 4, 3.4, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx, cy + 15); g.quadraticCurveTo(cx - 23, cy + 46, cx + 3, cy + 68); g.stroke();
-    g.beginPath(); g.moveTo(cx + 2, cy + 23); g.quadraticCurveTo(cx + 25, cy + 44, cx + 5, cy + 64); g.stroke();
-  };
-  const ankh = (cx, cy) => {
-    g.beginPath(); g.ellipse(cx, cy - 18, 10, 13, 0, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx - 18, cy); g.lineTo(cx + 18, cy); g.stroke();
-    g.beginPath(); g.moveTo(cx, cy - 4); g.lineTo(cx, cy + 34); g.stroke();
+    g.beginPath(); g.arc(cx, cy, 22, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(cx + 19, cy - 4); g.quadraticCurveTo(cx + 48, cy + 2, cx + 22, cy + 15); g.stroke();
+    g.beginPath(); g.moveTo(cx - 19, cy - 12); g.quadraticCurveTo(cx - 42, cy - 36, cx - 57, cy - 10); g.stroke();
+    g.beginPath(); g.arc(cx - 3, cy - 6, 5, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(cx, cy + 22); g.quadraticCurveTo(cx - 34, cy + 66, cx + 4, cy + 98); g.stroke();
+    g.beginPath(); g.moveTo(cx + 3, cy + 33); g.quadraticCurveTo(cx + 36, cy + 64, cx + 7, cy + 92); g.stroke();
   };
   const cartouche = (cx, cy, w, h) => {
-    rr(cx - w / 2, cy - h / 2, w, h, 16); g.stroke();
-    g.beginPath(); g.moveTo(cx - w / 2, cy + h / 2 - 12); g.lineTo(cx + w / 2, cy + h / 2 - 12); g.stroke();
+    rr(cx - w / 2, cy - h / 2, w, h, 22); g.stroke();
+    g.beginPath(); g.moveTo(cx - w / 2, cy + h / 2 - 20); g.lineTo(cx + w / 2, cy + h / 2 - 20); g.stroke();
     for (let i = 0; i < 3; i += 1) {
-      const yy = cy - h / 2 + 30 + i * 42;
-      g.beginPath(); g.moveTo(cx - 22, yy); g.lineTo(cx + 22, yy); g.stroke();
-      g.beginPath(); g.arc(cx + 14, yy + 16, 5, 0, Math.PI * 2); g.stroke();
+      const yy = cy - h / 2 + 46 + i * 56;
+      g.beginPath(); g.moveTo(cx - 34, yy); g.lineTo(cx + 34, yy); g.stroke();
+      g.beginPath(); g.arc(cx + 22, yy + 22, 8, 0, Math.PI * 2); g.stroke();
     }
   };
   const column = (ox) => {
     g.save(); g.translate(ox, 0);
-    carve(() => { g.beginPath(); g.moveTo(16, 34); g.lineTo(16, 1010); g.stroke(); });
-    carve(() => { g.beginPath(); g.moveTo(240, 34); g.lineTo(240, 1010); g.stroke(); });
-    carve(() => water(58));
-    carve(() => eye(128, 148));
-    carve(() => water(232));
-    carve(() => cartouche(128, 330, 132, 150));
-    carve(() => scarab(128, 540));
-    carve(() => water(636));
-    carve(() => falcon(128, 730));
-    carve(() => water(838));
-    carve(() => ankh(128, 930));
-    carve(() => water(1002));
+    carve(() => { g.beginPath(); g.moveTo(22, 34); g.lineTo(22, 1010); g.stroke(); });
+    carve(() => { g.beginPath(); g.moveTo(234, 34); g.lineTo(234, 1010); g.stroke(); });
+    carve(() => water(66));
+    carve(() => eye(128, 176));
+    carve(() => cartouche(128, 400, 176, 230));
+    carve(() => scarab(128, 640));
+    carve(() => water(752));
+    carve(() => falcon(128, 850));
+    carve(() => water(986));
     g.restore();
   };
   column(0); column(PW);
