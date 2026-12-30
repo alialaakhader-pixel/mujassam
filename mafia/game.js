@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0403';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0403';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0403';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0403';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0403';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0403';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0403';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0403';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0404';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0404';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0404';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0404';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0404';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0404';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0404';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0404';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1322,7 +1322,11 @@ function layoutLog() {
 function phaseChip() {
   const el = $('phaseChip');
   const night = S.phase === 'night';
-  el.innerHTML = night ? `${ic('moon')} <b>الليل</b> — الليلة ${S.night}` : `${ic('sun')} <b>النهار</b> — اليوم ${S.day}`;
+  // أرضية صلبة: الليلة واليوم مابيبدأوش من صفر أبدًا مهما حصل
+  const nightNo = Math.max(1, Math.round(S.night || 1));
+  const dayNo = Math.max(1, Math.round(S.day || 1));
+  S.night = nightNo; S.day = dayNo;
+  el.innerHTML = night ? `${ic('moon')} <b>الليل</b> — الليلة ${nightNo}` : `${ic('sun')} <b>النهار</b> — اليوم ${dayNo}`;
   el.className = 'chip ' + (night ? 'phase-night' : 'phase-day');
 }
 function aliveChip() {
