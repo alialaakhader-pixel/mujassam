@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0306';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0306';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0306';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0306';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0306';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0306';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0306';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0306';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0308';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0308';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0308';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0308';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0308';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0308';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0308';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0308';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1608,6 +1608,7 @@ function startDay() {
   eyesDay();
   S.phase = 'day';
   phaseChip();
+  S.discussing = false; S.votingNow = false;
   judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
   if (!JUDGE.on) phaseBanner('النهار — اليوم ' + S.day, 1800);
   S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
@@ -1647,6 +1648,8 @@ function say(p, text) {
 }
 
 function discussion() {
+  if (S.discussing) return;          // ممنوع النقاش يتشغّل مرتين — كان بيضاعف التصويت واليوم
+  S.discussing = true;
   const alive = alivePlayers().filter(p => !p.isHuman);
   const muted = S.mutedToday;
   const speakers = shuffle(alive.slice()).slice(0, Math.min(5, alive.length));
@@ -1694,6 +1697,8 @@ function accusePick() {
 }
 
 function voting() {
+  if (S.votingNow) return;           // تصويت واحد بس في اليوم
+  S.votingNow = true;
   judgeSay('التصويت بدأ. كل واحد يقول مين يشك فيه.');
   try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
@@ -1725,7 +1730,10 @@ function voting() {
     } else {
       const cands = alive.filter(q => q.id !== p.id);
       if (!cands.length) return;                      // مفيش حد يتصوّت عليه
-      const scored = cands.map(c => ({ c, s: (p.suspicion[c.id] ?? 0.3) + (c.heat || 0) * 0.06 + Math.random() * 0.25 }));
+      // «القطيع»: الصالحين بيميلوا يمشوا مع اللي صوته بيكسب، زي اللعب الحقيقي
+      const lead = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+      const leadId = lead && lead[1] >= 2 ? +lead[0] : -1;
+      const scored = cands.map(c => ({ c, s: (p.suspicion[c.id] ?? 0.3) + (c.heat || 0) * 0.12 + (c.id === leadId ? 0.22 : 0) + Math.random() * 0.15 }));
       scored.sort((a, b) => b.s - a.s);
       target = scored[0].c;
     }
@@ -1799,6 +1807,7 @@ function endDayNoExecution(msg) {
 }
 
 function nextNight() {
+  S.discussing = false; S.votingNow = false;   // يوم جديد: نفتح النقاش والتصويت من جديد
   S.day++; S.night++;
   setActions([]);
   hint('الليل رجع تاني…');
