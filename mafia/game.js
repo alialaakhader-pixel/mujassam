@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1342';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1342';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1342';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1342';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1342';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1342';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1342';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1342';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1349';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1349';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1349';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1349';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1349';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1349';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1349';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1349';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -1582,7 +1582,7 @@ function sitAll(done) {
       if (k < 1) finished = false;
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       o.model.position.lerpVectors(from[i], to[i], e);
-      o.label.position.set(o.model.position.x, 1.98 - 0.44 * e, o.model.position.z);
+      o.label.position.set(o.model.position.x, 1.50 - 0.26 * e, o.model.position.z);
       if (o.label.userData.home) o.label.userData.home.set(o.model.position.x, 0, o.model.position.z);
     });
     if (!finished) requestAnimationFrame(step);
