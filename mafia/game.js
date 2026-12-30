@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0254';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0254';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0254';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0254';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0254';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0254';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0254';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0254';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0306';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0306';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0306';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0306';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0306';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0306';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0306';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0306';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1842,7 +1842,7 @@ function endGame(team) {
   card.innerHTML = `<h2>${team === 'mafia' ? 'المافيا كسبت' : 'الصالحون كسبوا'}</h2>
     <p>${iWin ? 'ومبروك عليك، انت في الفريق الكسبان.' : 'الفريق التاني خد الجولة دي.'}</p>
     <p class="muted">${S.day} يوم · ${mafiaCount} مافيا من ${S.players.length} · ★ = الفريق الكسبان</p>
-    <div class="list" style="max-height:58vh;overflow:auto">${rows}</div>
+    <div class="list res-list">${rows}</div>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="endRules">القوانين</button>
       <button class="primary" id="endAgain">جولة جديدة</button>
