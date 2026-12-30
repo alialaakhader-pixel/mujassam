@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0616';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0616';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0616';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0616';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0616';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0616';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0616';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0616';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0736';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0736';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0736';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0736';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0736';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0736';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0736';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0736';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -3004,7 +3004,7 @@ window.__hostEngineStart = (n, role, seats) => {
   try {
     const k = Math.max(5, Math.min(20, +n || 8));
     SETTINGS.n = k;
-    S.N = k;                                   // عدد الكراسي = عدد لاعبي الغرفة، مفيش بوتس
+    S.N = k; S.nightStarted = false;           // عدد الكراسي = عدد لاعبي الغرفة، مفيش بوتس
     buildCast(Math.floor(Math.random() * 8));
     const list = Array.isArray(seats) && seats.length >= 5 ? seats.slice(0, k) : null;
     NET_SEATS = list;
@@ -3024,6 +3024,8 @@ window.__hostEngineStart = (n, role, seats) => {
         if (swap) { swap.role = hp.role; hp.role = role; }
       }
       applyRoleFlag(); refreshVisuals(); aliveChip(); phaseChip();
+      // الجولة بتبدأ فورًا: مفيش كارت دور محلي في الغرفة الأونلاين
+      try { if (S.players.length && S.phase === 'night' && !S.nightStarted) { S.nightStarted = true; startNight(); } } catch (e) { window.__startErr = String(e && e.message); }
     }
     return { n: k, myRole: S.players[hostIdx] && S.players[hostIdx].role, seats: S.players.map(p => ({ name: p.name, role: p.role, peer: p.peerId || null })) };
   } catch (e) { return 'ERR ' + e.message; }
