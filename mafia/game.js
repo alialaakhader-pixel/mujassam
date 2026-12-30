@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0511';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0511';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0511';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0511';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0511';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0511';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0511';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0511';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0517';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0517';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0517';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0517';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0517';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0517';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0517';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0517';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1269,6 +1269,7 @@ function phaseBanner(text, hold = 1800) {
   el.style.display = 'block';
   el.textContent = text;
   el.classList.add('on');
+  judgeSpeak(text);            // «النهار — اليوم ٣» بتتقال بصوت الحكم كمان
   clearTimeout(el._t);
   el._t = setTimeout(() => {
     el.classList.remove('on');
@@ -2595,14 +2596,22 @@ function judgeSayNow(text) {
       JUDGE._at = setTimeout(() => { try { a.fadeOut(0.4); if (JUDGE.idleAct) JUDGE.idleAct.fadeIn(0.4).play(); } catch (e) {} }, 1800);
     } catch (e) {}
   }
+  judgeSpeak(text);
+}
+// الحكم بيتكلم: أي نص بيعلنه بصوت عربي، وبيتوقف لو الكتم شغال
+function judgeSpeak(text) {
   if (!JUDGE.voice) return;
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ').trim();
+  if (!clean) return;
   try {
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(clean);
     u.lang = 'ar-EG';
     const v = pickArVoice(); if (v) u.voice = v;
     u.rate = 0.95; u.pitch = 0.92;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
+    JUDGE.spoken = (JUDGE.spoken || 0) + 1;
+    JUDGE.lastSpoken = clean;
   } catch (e) {}
 }
 if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { JUDGE._v = pickArVoice(); };
