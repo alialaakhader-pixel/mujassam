@@ -474,11 +474,8 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       { y: yTop, rx: w * 0.05, rz: D * 0.12 },                         // crown, closed to a point
       // so the loft's top cap is a 2 cm disc instead of a lid that shows through
     ], 30);
-    // lid lip, a hair proud of the widest ring
-    b.loft([
-      { y: 0.16, rx: w * 0.585, rz: D * 1.17 },
-      { y: 0.20, rx: w * 0.585, rz: D * 1.17 },
-    ], 30);
+    // (no separate lid lip: a two-ring b.loft caps both ends and rendered as a
+    //  hat brim around the middle of the case)
     // the collar and the face are carried by the photo itself. A separate band
     // here rendered as open white ribbons (loft caps), so the case is one clean loft.
   } else if (type === "shoe") {
