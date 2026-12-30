@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=194";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=194";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=194";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=194";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=194";
+import { buildMesh, depthMask } from "./mesh-core.js?v=195";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=195";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=195";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=195";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=195";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=194", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=195", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1223,23 +1223,23 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
   for (let i = 0; i < 3; i += 1) {
     wallBase[i] = Math.max(0, Math.min(255, Math.round(wallBase[i] * nrm)));
   }
-  // v193: the wall reads as glass, not as a bucket. The wall column is cut
-  // out of the opaque base and repainted semi-transparent, with a darker
-  // base and much brighter specular columns so the reflection carries it.
-  ag.clearRect(WX, 0, WW, AT);
+  // v195: transparency was tried and reverted. With nothing behind the cup a
+  // BLEND wall just renders dark, which reads as a black bucket - worse than
+  // the flat wall it replaced. The wall stays opaque; the glass has to come
+  // from contrast and reflection inside the texture, not from alpha.
   for (let i = 0; i < WW; i += 1) {
     const u = i / (WW - 1);
     // two specular columns, mirrored at the seam so the wall never shows a line
-    const hi = 1.30 * Math.exp(-Math.pow((u - 0.25) / 0.075, 2))
-      + 0.62 * Math.exp(-Math.pow((u - 0.75) / 0.12, 2));
-    const k = 0.34 + hi;
-    ag.fillStyle = `rgba(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k))},${Math.min(255, Math.round(wallBase[2] * k))},0.62)`;
+    const hi = 1.05 * Math.exp(-Math.pow((u - 0.25) / 0.07, 2))
+      + 0.48 * Math.exp(-Math.pow((u - 0.75) / 0.11, 2));
+    const k = 0.52 + hi;
+    ag.fillStyle = `rgb(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k))},${Math.min(255, Math.round(wallBase[2] * k))})`;
     ag.fillRect(WX + i, 0, 1, AT);
   }
   const grad = ag.createLinearGradient(0, 0, 0, AT);
-  grad.addColorStop(0, "rgba(255,255,255,0.22)");
+  grad.addColorStop(0, "rgba(255,255,255,0.18)");
   grad.addColorStop(0.5, "rgba(0,0,0,0)");
-  grad.addColorStop(1, "rgba(0,0,0,0.34)");
+  grad.addColorStop(1, "rgba(0,0,0,0.28)");
   ag.fillStyle = grad;
   ag.fillRect(WX, 0, WW, AT);
   const S = 96;
@@ -1309,7 +1309,7 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
   }
   if (!indices.length) return null;
   return {
-    mesh: { positions, uvs: new Float32Array(uv), indices, normals, closed: true, template: "cup", glass: true },
+    mesh: { positions, uvs: new Float32Array(uv), indices, normals, closed: true, template: "cup" },
     texCanvas: at,
     plan: true,
     hollow: { openingRadius: +(rTop * 0.92).toFixed(3), outerTopRadius: rTop, wall: 0.04, innerFloorY: 0.02 },
