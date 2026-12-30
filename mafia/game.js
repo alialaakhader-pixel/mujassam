@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0612';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0612';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0612';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0612';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0612';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0612';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0612';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0612';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0616';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0616';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0616';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0616';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0616';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0616';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0616';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0616';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1644,6 +1644,17 @@ function askTarget(title, desc, filter, onPick, opts = {}) {
 function mafiaStep(next) {
   const mafia = mafiaAlive();
   const human = mafia.find(p => p.isHuman);
+  const remoteLeader = mafia.find(p => p.role === 'leader' && isRemoteSeat(p));
+  if (remoteLeader) {
+    const good = goodAlive();
+    askRemoteSeat(remoteLeader, 'kill', 'المافيا تصحى', 'اختار ضحية الليلة.', good).then((id) => {
+      const t = id != null ? byId(id) : null;
+      S.kill = t ? t.id : (good.length ? good[Math.floor(Math.random() * good.length)].id : null);
+      log('الحكم: المافيا اختارت ضحيتها في السر.', 'ليل');
+      next();
+    });
+    return;
+  }
   if (human && human.role === 'leader') {
     Promise.resolve(eyesWakeFor(human)).then(() => {
       setTimeout(() => enterFP(human, (t) => {
@@ -1693,6 +1704,15 @@ function doctorStep(next) {
     return;
   }
   const cands = alivePlayers().filter(p => p.id !== S.protectPrev && (SETTINGS.doctorSelf || p.id !== doc.id));
+  if (isRemoteSeat(doc)) {
+    askRemoteSeat(doc, 'protect', 'دورك — الطبيب', 'اختار لاعب تحميه الليلة.', cands).then((id) => {
+      const t = id != null ? byId(id) : null;
+      S.protect = t ? t.id : (cands.length ? cands[Math.floor(Math.random() * cands.length)].id : null);
+      log('الحكم: الطبيب فتح عينه واختار.', 'ليل');
+      next();
+    });
+    return;
+  }
   const t = pickAITarget(doc, cands);
   S.protect = t ? t.id : null;
   setTimeout(next, 350);
@@ -1706,6 +1726,16 @@ function silencerStep(next) {
     hint('انت مسكّت المافيا — اختار مين يمنع من الكلام بكرة');
     askTarget('المسكّت', 'اللاعب ده مش هيتكلم ولا يدافع في نهار بكرة.', p => p.id !== s.id, (t) => {
       S.mute = t ? t.id : null;
+      log('الحكم: المسكّت اختار ضحيته.', 'ليل');
+      next();
+    });
+    return;
+  }
+  const silCands = alivePlayers().filter(p => p.id !== s.id && ROLES[p.role].team === 'good');
+  if (isRemoteSeat(s)) {
+    askRemoteSeat(s, 'mute', 'دورك — مسكّت المافيا', 'اختار مين يتسكّت بكرة.', silCands).then((id) => {
+      const t2 = id != null ? byId(id) : null;
+      S.mute = t2 ? t2.id : (silCands.length ? silCands[0].id : null);
       log('الحكم: المسكّت اختار ضحيته.', 'ليل');
       next();
     });
@@ -1732,6 +1762,21 @@ function detectiveStep(next) {
     });
     return;
   }
+  if (isRemoteSeat(d)) {
+    const cands0 = alivePlayers().filter(p => p.id !== d.id && !(S.checkLog || []).some(c => c.id === p.id));
+    askRemoteSeat(d, 'check', 'دورك — المحقق', 'اختار لاعب تفحصه وتعرف سره.', cands0).then((id) => {
+      const t2 = id != null ? byId(id) : null;
+      if (t2) {
+        const isM = ROLES[t2.role].team === 'mafia';
+        S.checkLog.push({ id: t2.id, isMafia: isM });
+        d.checks = d.checks || {}; d.checks[t2.id] = isM;
+        if (window.__netTell && d.peerId) window.__netTell(d.peerId, `${t2.name}: ${isM ? 'من المافيا' : 'صالح'}`);
+        log('الحكم: المحقق فحص لاعب وخلّص.', 'ليل');
+      }
+      next();
+    });
+    return;
+  }
   const checked = new Set(S.checkLog.map(c => c.id));
   const cands = alivePlayers().filter(p => p.id !== d.id && !checked.has(p.id));
   const t = cands[Math.floor(Math.random() * cands.length)];
@@ -1753,6 +1798,15 @@ function sniperStep(next) {
       if (t) { S.shot = t.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', 'طلقة'); }
       next();
     }, 'kill'), 260));
+    return;
+  }
+  if (isRemoteSeat(s)) {
+    const cands = alivePlayers().filter(p => p.id !== s.id);
+    askRemoteSeat(s, 'shot', 'دورك — القناص', 'طلقة واحدة. اختار مين تصيبه.', cands).then((id) => {
+      const t2 = id != null ? byId(id) : null;
+      if (t2) { S.shot = t2.id; S.sniperUsed = true; log('الحكم: طلقة واحدة كسرت سكون الليل.', 'طلقة'); }
+      next();
+    });
     return;
   }
   setTimeout(next, 250);
@@ -2171,6 +2225,17 @@ function showDefense(target) {
 
 let NET_SEATS = null;   // كراسي الغرفة الأونلاين: [{id, name, role}]
 const NETVOTES = {};   // أصوات اللاعبين الأونلاين (بتوصل من المضيف)
+// كرسي أونلاين ليه جهاز؟ بنسأله هو بدل ما البوت يلعب بداله
+function isRemoteSeat(p) { return !!(p && p.peerId && !p.isHuman); }
+function askRemoteSeat(p, kind, label, desc, list) {
+  return new Promise((resolve) => {
+    try {
+      if (!p || !p.peerId || !window.__netAsk) return resolve(null);
+      const options = (list || []).map(q => ({ id: q.id, name: q.name }));
+      window.__netAsk(p.peerId, { kind, label, desc, options }).then(v => resolve(v == null ? null : +v)).catch(() => resolve(null));
+    } catch (e) { resolve(null); }
+  });
+}
 let defTimerId = null;
 function clearDefTimer() {
   if (defTimerId) { clearTimeout(defTimerId); defTimerId = null; }
@@ -2931,6 +2996,8 @@ window.__netVote = (from, id, name) => {
   try { if (id == null || !byId(+id)) return false; NETVOTES[from] = { id: +id, name: name || '' }; return true; } catch (e) { return false; }
 };
 window.__netVotes = () => ({ ...NETVOTES });
+window.__seats = () => (S.players || []).map(p => ({ name: p.name, role: p.role, peer: p.peerId || null, alive: p.alive }));
+window.__nightState = () => ({ kill: S.kill, protect: S.protect, mute: S.mute, shot: S.shot });
 window.__openVoting = () => { try { S.votingNow = false; voting(); return true; } catch (e) { return 'ERR ' + e.message; } };
 // المضيف بيبدأ المحرك بعد ما الغرفة تبدأ: نفس عدد اللاعبين، ودور المضيف زي ما الغرفة وزّعته
 window.__hostEngineStart = (n, role, seats) => {

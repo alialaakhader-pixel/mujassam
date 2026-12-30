@@ -299,6 +299,7 @@ function hostOnData(c, d) {
   }
   if (d.t === 'chat') broadcastAll({ t: 'chat', from: d.from, text: String(d.text).slice(0, 200) });
   if (d.t === 'vote') { try { window.__netVote && window.__netVote(d.from, d.id, d.name); } catch (e) {} }
+  if (d.t === 'answer') { const r = pendingAsks.get(d.id); if (r) { pendingAsks.delete(d.id); r(d.v); } }
 }
 
 function broadcastRoster() {
@@ -312,6 +313,8 @@ function broadcastAll(msg) {
 
 /* ---------- مزامنة الجولة ---------- */
 let netActive = false, lastState = null, syncTimer = null, myVoteId = null, myVoteName = '';
+const pendingAsks = new Map();      // askId -> resolve (على المضيف)
+let askSeq = 0, pendingAsk = null, netNote = '';   // pendingAsk على الضيف
 function startStateSync() {
   netActive = true;
   try { window.__netActive = true; } catch (e) {}
@@ -349,6 +352,22 @@ function renderNet() {
   const phase = s.phase === 'night' ? `الليل — الليلة ${s.night || 1}` : `النهار — اليوم ${s.day || 1}`;
   const out = (s.out || []).map(o => o.name + (o.role ? ` (${o.role})` : '')).join(' · ') || '—';
   const log = (s.log || []).map(l => `<div style="font-size:12px;color:#cbbfa6;line-height:1.5">${l}</div>`).join('');
+  if (pendingAsk) {
+    const a = pendingAsk;
+    el.innerHTML = `<div style="font-size:14px;font-weight:800;color:#e3c47b">${a.label || 'دورك'}</div>` +
+      (a.desc ? `<div style="font-size:12px;color:#cbbfa6">${a.desc}</div>` : '') +
+      `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">` + (a.options || []).map(o =>
+        `<button data-ask="${a.id}" data-id="${o.id}" style="font-family:inherit;font-size:12.5px;font-weight:700;padding:10px 12px;border-radius:10px;` +
+        `border:1px solid rgba(200,162,74,.6);background:rgba(20,18,14,.95);color:#f2e6c6">${o.name}</button>`).join('') + `</div>`;
+    el.querySelectorAll('[data-ask]').forEach(btn => {
+      btn.onclick = () => {
+        const aid = btn.dataset.ask, id = +btn.dataset.id;
+        try { hostConn && hostConn.send({ t: 'answer', id: aid, v: id }); } catch (e) {}
+        pendingAsk = null; netNote = 'تم الاختيار: ' + btn.textContent; renderNet();
+      };
+    });
+    return;
+  }
   const voteBtns = (s.voting && !myVoteId)
     ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">` + (s.alive || []).map(p =>
         `<button data-vote="${p.id}" data-name="${p.name}" style="font-family:inherit;font-size:12.5px;font-weight:700;padding:9px 12px;border-radius:10px;` +
@@ -357,7 +376,7 @@ function renderNet() {
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:#e3c47b">${phase}</div>` +
     `<div style="font-size:12px;color:#cbbfa6">حيّ: ${(s.alive || []).length} · خارج: ${out}</div>` +
     (s.banner ? `<div style="font-size:13px;font-weight:700;color:#f3e6c8">${s.banner}</div>` : '') +
-    log + voteBtns;
+    log + (netNote ? `<div style="font-size:12.5px;color:#e3c47b">${netNote}</div>` : '') + voteBtns;
   el.querySelectorAll('[data-vote]').forEach(b => {
     b.onclick = () => {
       const id = +b.dataset.vote, name = b.dataset.name;
@@ -367,6 +386,22 @@ function renderNet() {
     };
   });
 }
+
+// المضيف بيسأل لاعب على جهازه ويستنى رده
+function netAsk(peerId, payload) {
+  return new Promise((resolve) => {
+    const conn = conns.get(peerId);
+    if (!conn) return resolve(null);
+    const id = 'ask' + (++askSeq);
+    pendingAsks.set(id, resolve);
+    try { conn.send({ t: 'ask', id, ...payload }); } catch (e) { pendingAsks.delete(id); return resolve(null); }
+    setTimeout(() => { if (pendingAsks.has(id)) { pendingAsks.delete(id); resolve(null); } }, 30000);
+  });
+}
+function netTell(peerId, text) {
+  try { const c = conns.get(peerId); if (c) c.send({ t: 'tell', text }); } catch (e) {}
+}
+try { window.__netAsk = netAsk; window.__netTell = netTell; } catch (e) {}
 
 function startGame(force) {
   const need = roomSize;
@@ -426,6 +461,8 @@ function guestOnData(d) {
   if (d.t === 'role') { myRole = d.role; }
   if (d.t === 'started') { try { showRoleCard(myRole, false); } catch (e) {} showNetPanel(); }
   if (d.t === 'state') { lastState = d.s; renderNet(); }
+  if (d.t === 'ask') { pendingAsk = d; netNote = ''; showNetPanel(); }
+  if (d.t === 'tell') { netNote = d.text; renderNet(); }
   if (d.t === 'chat') { appendChat(d.from, d.text); }
 }
 
