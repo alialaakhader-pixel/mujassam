@@ -458,7 +458,7 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     // Egyptian mummy case, standing. Real proportions: 1.9 m tall, 0.72 wide, 0.42 deep,
     // so the case is w = 0.38 of its own height, with a real mummy-case silhouette:
     // narrow feet, waist, wide shoulders, then a head that tapers into a crown.
-    const w = 0.40, D = 0.26;
+    const w = 0.52, D = 0.32;
     const yBase = -0.48, yTop = 0.47;
     b.box(0, yBase + 0.025, 0, w * 1.10, 0.05, D * 2.30);              // plinth
     b.loft([
