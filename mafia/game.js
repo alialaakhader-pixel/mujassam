@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0203';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0203';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0203';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0203';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0203';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0203';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0203';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0203';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0208';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0208';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0208';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0208';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0208';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0208';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0208';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0208';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -71,7 +71,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = !LITE;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 0.95;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -816,16 +816,21 @@ let builtN = 0;
 function dressJudge(rig) {
   try {
   const black = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.78, metalness: 0.08, emissive: 0x0a0806, emissiveIntensity: 0.12, side: THREE.DoubleSide });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xC9A227, roughness: 0.45, metalness: 0.35, emissive: 0x3a2c08, emissiveIntensity: 0.15 });
-  const red = new THREE.MeshStandardMaterial({ color: 0x7a1220, roughness: 0.7, metalness: 0.05, emissive: 0x2a060a, emissiveIntensity: 0.15 });
-  const add = (geo, mat, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(0, y, z || 0); m.castShadow = false; m.receiveShadow = false; rig.add(m); return m; };
+  const gold = new THREE.MeshStandardMaterial({ color: 0xC9A227, roughness: 0.42, metalness: 0.3, emissive: 0x8a6a1e, emissiveIntensity: 0.55 });
+  const red = new THREE.MeshStandardMaterial({ color: 0x9b1526, roughness: 0.68, metalness: 0.05, emissive: 0x4a0a12, emissiveIntensity: 0.45 });
+  // الموديل متسكّل بـ0.01 غالبًا (سم)، فبنلف اللبس في جروب بمقياس معاكس عشان يطلع بمقاسه الحقيقي
+  const wrap = new THREE.Group();
+  const rs = rig.scale.y || 1;
+  wrap.scale.setScalar(1 / rs);
+  rig.add(wrap);
+  const add = (geo, mat, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(0, y, z || 0); m.castShadow = false; m.receiveShadow = false; wrap.add(m); return m; };
   // عباية
   add(new THREE.CylinderGeometry(0.26, 0.52, 1.18, 24, 1, true), black, 0.62);
   // ياقة + تطريز دهبي على الأطراف
-  add(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 24, 1, true), gold, 1.20);
-  add(new THREE.CylinderGeometry(0.52, 0.52, 0.05, 24, 1, true), gold, 0.04);
+  add(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 24, 1, true), gold, 1.19);
+  add(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 24, 1, true), gold, 0.05);
   // وشاح أحمر على الصدر
-  add(new THREE.CylinderGeometry(0.28, 0.30, 0.10, 24, 1, true), red, 1.02);
+  add(new THREE.CylinderGeometry(0.35, 0.37, 0.12, 24, 1, true), red, 1.00);
   // كتفين وأكمام
   const sh = new THREE.MeshStandardMaterial({ color: 0x16130f, roughness: 0.85, emissive: 0x0b0806, emissiveIntensity: 0.45 });
   add(new THREE.SphereGeometry(0.17, 16, 12), sh, 1.36);
@@ -834,7 +839,7 @@ function dressJudge(rig) {
   // غطا راس (طاقية الحكم)
   add(new THREE.CylinderGeometry(0.15, 0.19, 0.16, 18), black, 1.70);
   add(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 18), gold, 1.62);
-  console.log('JUDGE dressed');
+  console.log('JUDGE dressed scale=' + rs.toFixed(3) + ' robe=' + black.color.getHexString() + ' gold=' + gold.color.getHexString() + ' sash=' + red.color.getHexString());
   } catch (e) { console.warn('dressJudge:', e && e.message); }
 }
 
