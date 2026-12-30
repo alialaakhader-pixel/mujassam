@@ -510,7 +510,7 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
       // Mirror wrap: the whole photo across the front 180 degrees, mirrored onto
       // the back. A plain 360 wrap leaves the photo's dark edge as a black stripe
       // down the side of the case at some camera angles.
-      const t = Math.atan2(P[v3], P[v3 + 2]);
+      const t = Math.atan2(-P[v3], -P[v3 + 2]); // the viewer's front is the mesh's -z
       const a = Math.abs(t), H = Math.PI * 0.5;
       const u = a <= H
         ? 0.5 + 0.5 * (t / H)                                  // front: photo left to right
