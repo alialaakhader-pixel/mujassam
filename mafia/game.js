@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1054';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1054';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1054';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1054';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1054';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1054';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1054';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1054';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1129';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1129';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1129';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1129';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1129';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1129';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1129';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1129';
 
 /* ============================== AUDIO (Muse) ============================== */
+import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
 const SFX = createMafiaAudio();
 addEventListener('pointerdown', () => SFX.mountMuteButton(document.body), { once: true });
 
@@ -181,7 +182,7 @@ for (let i = 0; i < 9; i++) {
 }
 
 /* ============================== MATERIALS ============================== */
-const loader = new GLTFLoader();
+const loader = withMeshopt(new GLTFLoader());
 const texLoader = new THREE.TextureLoader();
 function tex(name, rep = 1) {
   const t = texLoader.load('./assets/tex/' + name);
@@ -319,7 +320,7 @@ function normalizeBoneNames(root) {
 async function setupHand() {
   if (HIDE_HAND) { console.log('hand skipped on mobile'); return; }
   let src;
-  try { src = (await new GLTFLoader().loadAsync('./assets/hand/scene.gltf')).scene; }
+  try { src = (await withMeshopt(new GLTFLoader()).loadAsync('./assets/hand/scene.gltf')).scene; }
   catch (e) { console.warn('hand: load failed', e.message); return; }
 
   // The arm is a skinned mesh whose vertices follow its bones in world space, so moving a
@@ -564,9 +565,15 @@ function aimAtTableCentre(self) {
   const c = new THREE.Vector3();
   list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 0.58, o.model.position.z)));
   c.multiplyScalar(1 / list.length);
-  const d = c.clone().sub(camera.position);
+  // نصوّب على نقطة بين الطاولة والحكم عشان الاتنين يبانوا في الكادر
+  const aim = c.clone();
+  if (JUDGE && JUDGE.obj) {
+    const jp = new THREE.Vector3(JUDGE.x, (JUDGE.topY || 1.82) * 0.62, JUDGE.z);
+    aim.lerp(jp, 0.42);
+  }
+  const d = aim.clone().sub(camera.position);
   FP.yaw = Math.atan2(-d.x, -d.z);
-  FP.pitch = Math.max(-0.5, Math.min(0.12, Math.atan2(d.y, Math.hypot(d.x, d.z))));
+  FP.pitch = Math.max(-0.5, Math.min(0.3, Math.atan2(d.y, Math.hypot(d.x, d.z))));
   camera.rotation.set(FP.pitch, FP.yaw, 0);
   camera.updateMatrixWorld();
   // لو نص اللاعبين مش في الكادر، نوسّع الزاوية
@@ -580,24 +587,6 @@ function aimAtTableCentre(self) {
     });
     if (inside >= Math.max(4, Math.ceil(list.length * 0.35))) break;
   }
-}
-
-function shooterTeam() {
-  const meP = S.players[S.myId];
-  return meP && ROLES[meP.role] ? ROLES[meP.role].team : null;
-}
-function fpSelectable() {
-  const team = shooterTeam();
-  const seen = new Set();
-  return charObjs.filter(o => {
-    const p = o.model && S.players[o.pid];
-    if (!p || !p.alive) return false;
-    if (FP.mode === 'kill' && team && ROLES[p.role].team === team) return false;  // ممنوع تقتل من فريقك
-    if (p.id === S.myId && FP.mode !== 'avenger') return false;
-    if (seen.has(p.id)) return false;   // ممنوع تكرار نفس اللاعب
-    seen.add(p.id);
-    return true;
-  });
 }
 
 function fpAimTarget() {
@@ -616,131 +605,7 @@ function fpAimTarget() {
   });
   return best;
 }
-function fpConfirm() {
-  if (!FP.active || FP.confirmT) return;
-  try { fpPickBtn(false); fpFallbackListHide(); } catch (e) {}
-  const hit = FP.target;
-  FP.confirmT = performance.now();
-  if (FP.anim) FP.anim.fist();
-  setTimeout(() => { if (FP.anim) FP.anim.lower(); }, 550);
-  setTimeout(() => {
-    FP.show = false;
-    FP.active = false;
-    camera.fov = 42; camera.updateProjectionMatrix();
-    controls.enabled = true;
-    camera.rotation.order = 'XYZ';
-    const cb = FP.onPick; FP.onPick = null;
-    cameraTo([0, 3.9, 8.4], [0, 1.05, 0], 900);
-    if (cb) cb(hit ? hit.p : null);
-  }, 1100);
-}
 
-/* first-person look + tap-to-pick */
-let fpDrag = null;
-canvas.addEventListener('pointerdown', (e) => { if (FP.active) fpDrag = { x: e.clientX, y: e.clientY }; });
-canvas.addEventListener('pointermove', (e) => {
-  if (!FP.active || !fpDrag) return;
-  const dx = (e.clientX - fpDrag.x) / innerWidth;
-  const dy = (e.clientY - fpDrag.y) / innerHeight;
-  fpDrag = { x: e.clientX, y: e.clientY };
-  FP.yaw -= dx * 2.2;
-  FP.pitch = Math.max(-0.6, Math.min(0.35, FP.pitch - dy * 1.6));
-});
-canvas.addEventListener('pointerup', () => { fpDrag = null; });   // الضغط على الحيطة مش اختيار
-
-function fpHitLayer() {
-  if (!FP.hits) {
-    const el = document.createElement('div');
-    el.id = 'fpHits';
-    el.style.cssText = 'position:fixed;inset:0;z-index:60;pointer-events:none';
-    document.body.appendChild(el);
-    FP.hits = el;
-  }
-  return FP.hits;
-}
-function fpHitBoxes() {
-  const layer = fpHitLayer();
-  const list = fpSelectable();
-  const v = new THREE.Vector3();
-  list.forEach((o, k) => {
-    let b = layer.children[k];
-    if (!b) {
-      b = document.createElement('div');
-      b.className = 'fp-hit';
-      b.style.cssText = 'position:fixed;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation;' +
-        'border:1px solid rgba(200,162,74,.5);border-radius:12px;background:rgba(10,9,8,.82);' +
-        'display:flex;align-items:center;justify-content:center;padding:0 12px;' +
-        'font-family:Cairo,sans-serif;font-size:12.5px;font-weight:800;color:#f2e6c6;text-align:center;white-space:nowrap;' +
-        'height:44px;min-width:44px;box-sizing:border-box;z-index:61;cursor:pointer';
-      const sp = document.createElement('span');
-      sp.style.cssText = 'white-space:nowrap';
-      const tri = document.createElement('i');
-      tri.style.cssText = 'position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);' +
-        'width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:6px solid rgba(200,162,74,.75)';
-      b.appendChild(sp); b.appendChild(tri);
-      b._name = sp;
-      layer.appendChild(b);
-    }
-    const W = innerWidth, H = innerHeight;
-    const hy0 = Number.isFinite(o.headY) ? o.headY : (o.model.position.y + 1.55);
-    const head = new THREE.Vector3(o.model.position.x, hy0, o.model.position.z).project(camera);
-    const feet = new THREE.Vector3(o.model.position.x, Math.max(o.footY, o.model.position.y + 0.15), o.model.position.z).project(camera);
-    const on = Number.isFinite(head.x) && Number.isFinite(head.y) && head.z < 1 &&
-      Math.abs(head.x) < 1.7 && Math.abs(head.y) < 1.7;
-    if (!on) { b.style.display = 'none'; return; }
-    const hy = (-head.y * 0.5 + 0.5) * H;
-    const p = S.players[o.pid];
-    const nm = p ? p.name : '';
-    const ww = Math.max(72, nm.length * 7.6 + 26);   // مساحة لمس مريحة للأصابع
-    const hh = 44;
-    const cx = (head.x * 0.5 + 0.5) * W;
-    const clampX = v2 => Math.max(v2 / 2 + 2, Math.min(W - v2 / 2 - 2, cx));
-    const sel = !!(FP.target && p && FP.target.p && FP.target.p.id === p.id);
-    b.style.display = 'flex';
-    b.style.width = ww.toFixed(0) + 'px';
-    b.style.height = hh + 'px';
-    b.style.left = clampX(ww).toFixed(0) + 'px';
-    const topRaw = hy - 6 - hh / 2;
-    b.style.top = Math.max(74, Math.min(H - 152, topRaw)).toFixed(0) + 'px';   // ممنوع شيب تحت الشاشة أو فوق الشيبس
-    b.style.borderColor = sel ? 'rgba(232,205,140,.95)' : 'rgba(200,162,74,.45)';
-    b.style.background = sel ? 'rgba(200,162,74,.35)' : 'rgba(10,9,8,.72)';
-    b.style.boxShadow = sel ? '0 0 16px rgba(200,162,74,.6)' : 'none';
-    if (b._name) b._name.textContent = nm; else b.textContent = nm;
-    // لمس أسرع وأضمن من click (ومايتأثرش بالسحب)
-    b.onpointerdown = (ev) => {
-      if (ev && ev.preventDefault) ev.preventDefault();
-      if (ev && ev.stopPropagation) ev.stopPropagation();
-      fpPickPlayer(o);
-    };
-    b.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); fpPickPlayer(o); };
-    b.dataset.pid = String(o.pid);
-  });
-  for (let k = list.length; k < layer.children.length; k++) layer.children[k].style.display = 'none';
-  // منع تراكب البوكسات: أي بوكس بيتقاطع مع اللي قبله بيطلع سطر لفوق
-  const shown = [...layer.children].filter(b => b.style.display !== 'none')
-    .map(b => ({ b, x: parseFloat(b.style.left), y: parseFloat(b.style.top), w: parseFloat(b.style.width), h: parseFloat(b.style.height) }))
-    .sort((a, c) => a.x - c.x);
-  const visCount = [...layer.children].filter(b => b.style.display !== 'none').length;
-  if (FP.active && !FP.confirmT && !visCount && performance.now() - (FP.startedAt || 0) > 400) {
-    if (!FP.aimTried) { FP.aimTried = true; if (fpAimNearest()) return; }
-    fpFallbackList();
-  } else if (visCount) {
-    fpFallbackListHide();
-  }
-  for (let i = 1; i < shown.length; i++) {
-    for (let pass = 0; pass < 4; pass++) {
-      let moved = false;
-      for (let j = 0; j < i; j++) {
-        const A = shown[j], B = shown[i];
-        const overlapX = Math.abs(A.x - B.x) < (A.w + B.w) / 2 - 4;
-        const overlapY = Math.abs(A.y - B.y) < (A.h + B.h) / 2 - 4;
-        if (overlapX && overlapY) { B.y = A.y - (A.h + B.h) / 2 + 2; moved = true; }
-      }
-      if (!moved) break;
-    }
-    shown[i].b.style.top = shown[i].y.toFixed(0) + 'px';
-  }
-}
 function fpClearHitBoxes() { if (FP.hits) { FP.hits.remove(); FP.hits = null; } fpFallbackListHide(); }
 
 // لو مفيش هدف في الكادر: نلف الكاميرا لأقرب لاعب متاح
@@ -859,14 +724,11 @@ addAsset('./assets/decor-glb/Chandelier_01.glb');
 const CHAR_DEFERRED = ROSTER.slice(1).map(r => './assets/chars-opt/' + r.slug + '.glb');
 const DEFERRED = [
   ...(HIDE_HAND ? [] : ['./assets/hand/scene.gltf']),
-  ...CHAR_DEFERRED,
-  './assets/decor-glb/brass_candleholders.glb',
   './assets/decor-glb/wine_bottles_01.glb',
   './assets/decor-glb/wooden_bookshelf_worn.glb',
   './assets/decor-glb/vintage_grandfather_clock_01.glb',
   './assets/decor-glb/wine_barrel_01.glb',
   './assets/decor-glb/wooden_crate_01.glb',
-  './assets/decor-glb/vintage_cabinet_01.glb',
   './assets/decor-glb/hanging_picture_frame_01.glb',
   './assets/decor-glb/hanging_picture_frame_02.glb',
 ];
@@ -884,6 +746,26 @@ function tick() {
 }
 
 // موديل شخصية وصل متأخر؟ بنركّبه في كرسيه بدل الموديل المؤقت
+// تحميل موديل شخصية عند الحاجة بس (الكرسي اللي محتاجه)
+const charLoading = new Set();
+function ensureCharLoaded(slug, idx) {
+  // قبل بدء الجولة بنحمّل أول ٦ بس (اللي بيبانوا في الكادر) — الباقي وقت اللعب
+  if (!S.started && typeof idx === 'number' && idx >= 6) return;
+  const path = './assets/chars-opt/' + slug + '.glb';
+  if (loaded[path] || charLoading.has(path)) return;
+  charLoading.add(path);
+  loader.load(path, (g) => { loaded[path] = g.scene; charLoading.delete(path); try { swapSeatModel(path); } catch (e) {} },
+    undefined, () => charLoading.delete(path));
+}
+
+// بعد أي تحميل: نعيد محاولة تبديل الموديلات في كراسيها (كان بيحصل قبل بناء الكراسي فيضيع)
+function scheduleSwaps() {
+  [300, 1200, 3000, 6000, 10000].forEach(ms => setTimeout(() => {
+    if (!S.cast) return;
+    S.cast.forEach((c) => { const p = './assets/chars-opt/' + c.slug + '.glb'; if (loaded[p]) { try { swapSeatModel(p); } catch (e) {} } });
+  }, ms));
+}
+
 function swapSeatModel(path) {
   const slug = String(path).split('/').pop().replace(/\.glb$/i, '');
   if (!S.cast || !S.cast.length || !charObjs.length) return;
@@ -945,6 +827,10 @@ function prepModel(obj, { shadows = true } = {}) {
   return obj;
 }
 
+function withMeshopt(loader) {
+  try { loader.setMeshoptDecoder(MeshoptDecoder); } catch (e) { console.warn('meshopt:', e && e.message); }
+  return loader;
+}
 function cloneModel(path) {
   const src = loaded[path];
   if (!src) return null;
@@ -1103,6 +989,11 @@ function buildTableAndSeats() {
     });
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
+    // ضوء خفيف على الحكم عشان يبان في المشهد الليلي
+    const jGlow = new THREE.PointLight(0xffe6c0, 14, 6, 1.8);
+    jGlow.position.set(JUDGE.x + 0.3, (ji.size.y || 1.8) + 0.5, JUDGE.z + 0.7);
+    charGroup.add(jGlow);
+    JUDGE.glow = jGlow;
     JUDGE.base = { x: JUDGE.x, y: -ji.bottom, z: JUDGE.z, ry: 0 };
     (JUDGE.statics = JUDGE.statics || []).push(judgeModel);
     if (JUDGE.rigReady) judgeModel.visible = false;   // فيه ريج شغال: الستاتيك يتخفي خالص
@@ -1153,6 +1044,7 @@ function buildTableAndSeats() {
       chair.rotation.y = seat.rot + Math.PI;   // الكرسي يبقى ضهره بره والقعدة قصاد الطاولة
       tableGroup.add(chair);
     }
+    ensureCharLoaded(c.slug, i);   // بينزل في الخلفية وبيتبدّل في الكرسي أول ما يوصل
     const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb') || fallbackCharModel(i);
     if (model) {
       const info = fitHeight(model, 1.74);
@@ -1173,6 +1065,8 @@ function buildTableAndSeats() {
         baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, -info.bottom, outZ) });
     }
   });
+
+  try { scheduleSwaps(); } catch (e) {}
 
   // chandelier
   if (chandelierObj) scene.remove(chandelierObj);
@@ -1629,6 +1523,9 @@ function eyesDay() {
 }
 
 function startNight() {
+  S.started = true;   // الجولة بدأت: نحمّل كل موديلات الكراسي
+  try { S.cast.forEach((c, i) => ensureCharLoaded(c.slug, i)); } catch (e) {}
+  try { scheduleSwaps(); } catch (e) {}
   applyRoleFlag();
   try { SFX.startNight(); } catch (e) {}
   S.phase = 'night';
@@ -1696,6 +1593,7 @@ function mafiaStep(next) {
     askRemoteSeat(remoteLeader, 'kill', 'المافيا تصحى', 'اختار ضحية الليلة.', good).then((id) => {
       const t = id != null ? byId(id) : null;
       S.kill = t ? t.id : (good.length ? good[Math.floor(Math.random() * good.length)].id : null);
+      try { SFX.kill(); } catch (e) {}
       log('الحكم: المافيا اختارت ضحيتها في السر.', 'ليل');
       next();
     });
@@ -1705,6 +1603,7 @@ function mafiaStep(next) {
     Promise.resolve(eyesWakeFor(human)).then(() => {
       setTimeout(() => enterFP(human, (t) => {
         S.kill = t ? t.id : null;
+        try { SFX.kill(); } catch (e) {}
         log('الحكم: المافيا اختارت ضحيتها.', 'ليل');
         next();
       }, 'kill'), 260);
@@ -1772,6 +1671,7 @@ function silencerStep(next) {
     hint('انت مسكّت المافيا — اختار مين يمنع من الكلام بكرة');
     askTarget('المسكّت', 'اللاعب ده مش هيتكلم ولا يدافع في نهار بكرة.', p => p.id !== s.id, (t) => {
       S.mute = t ? t.id : null;
+      try { SFX.silence(); } catch (e) {}
       log('الحكم: المسكّت اختار ضحيته.', 'ليل');
       next();
     });
@@ -2192,6 +2092,7 @@ function bumpSuspicion(from, targetId, amount) {
 }
 
 function accusePick() {
+  try { SFX.accuse(); } catch (e) {}
   if (me() && ROLES[me().role] && ROLES[me().role].team === 'judge') { voting(); return; }   // الحكم مايتهمش
   askTarget('اتهام', 'اختار مين تشك فيه قدام المجلس.', p => p.id !== S.myId && p.alive, (t) => {
     if (t) {
@@ -2324,6 +2225,7 @@ function finishVote(tally) {
 }
 
 function showDefense(target) {
+  try { SFX.accuse(); } catch (e) {}
   clearDefTimer();
   const card = $('modalCard');
   card.innerHTML = `<h2>دفاع أخير: ${target.name}</h2>
@@ -2444,6 +2346,7 @@ function checkWin() {
 }
 
 function endGame(team) {
+  try { SFX.reveal(); } catch (e) {}
   judgeSay(team === 'mafia' ? 'المافيا كسبت. اللعبة خلصت.' : 'الصالحون كسبوا. اللعبة خلصت.');
   S.over = true;
   setActions([]);
@@ -2707,7 +2610,7 @@ function judgeTick() {
 
 /* ============================== الحكم ============================== */
 function loadJudgeRig() {
-  const L2 = new GLTFLoader();
+  const L2 = withMeshopt(new GLTFLoader());
   L2.load('./assets/rig/character.glb', (g) => {
     const rig = g.scene;
     L2.load('./assets/rig/ual1.glb', (ua) => {
@@ -2810,6 +2713,7 @@ function judgeSay(text, ms, opts) {
   }, ms || 2600);
 }
 function judgeSayNow(text) {
+  try { SFX.banner(); } catch (e) {}
   judgeAnnounceAnim(2400);
   const el = judgeBannerEl();
   el.textContent = text;
@@ -2972,10 +2876,29 @@ function refreshPickAvail() {
   grid.querySelectorAll('.pick').forEach(d => { if (taken.has(d.dataset.slug)) d.remove(); });
 }
 
+// تصنيف الشكل عشان الكراسي المتجاورة تبقى مختلفة (بدل ما يطلع ٦ رجالة بنفس البدلة)
+function lookGroup(slug) {
+  if (/priest|judge|pharaoh|anime/.test(slug)) return 'robe';
+  if (/sheikh|galabeya|afghan/.test(slug)) return 'traditional';
+  if (/businesswoman/.test(slug)) return 'woman';
+  if (/detective|barber|butcher|punk|blonde|young|old|sitting/.test(slug)) return 'char';
+  return 'suit';
+}
 function buildCast(chosenIdx) {
   const chosen = ROSTER[chosenIdx] || ROSTER[0];
   const rest = ROSTER.filter((_, k) => k !== chosenIdx);
-  S.cast = [chosen, ...rest].slice(0, S.N).map(r => ({ ...r }));   // نفس الشخصية مرة واحدة بس
+  // توزيع بالتبادل بين المجموعات: suit → robe → traditional → char → woman → suit …
+  const buckets = {};
+  rest.forEach(r => { (buckets[lookGroup(r.slug)] = buckets[lookGroup(r.slug)] || []).push(r); });
+  const order = ['suit', 'robe', 'traditional', 'char', 'woman'];
+  const mixed = [];
+  let guard = 0;
+  while (mixed.length < rest.length && guard++ < 200) {
+    let added = false;
+    order.forEach(g => { const b = buckets[g]; if (b && b.length) { mixed.push(b.shift()); added = true; } });
+    if (!added) break;
+  }
+  S.cast = [chosen, ...mixed].slice(0, S.N).map(r => ({ ...r }));   // نفس الشخصية مرة واحدة بس
 }
 
 function wireUI() {
@@ -3147,6 +3070,16 @@ window.__netVote = (from, id, name) => {
 window.__netVotes = () => ({ ...NETVOTES });
 window.__seats = () => (S.players || []).map(p => ({ name: p.name, role: p.role, peer: p.peerId || null, alive: p.alive }));
 window.__nightState = () => ({ kill: S.kill, protect: S.protect, mute: S.mute, shot: S.shot });
+window.__chars = () => charObjs.map(o => ({ pid: o.pid, swapped: !!o.swapped, slug: S.cast && S.cast[o.pid] ? S.cast[o.pid].slug : null,
+  meshes: (() => { let n = 0; o.model.traverse(x => { if (x.isMesh) n++; }); return n; })(),
+  tex: (() => { let t = false; o.model.traverse(x => { if (x.isMesh && x.material && x.material.map) t = true; }); return t; })() }));
+window.__judgeProj = () => {
+  try {
+    if (!JUDGE || !JUDGE.obj) return { inScene: false };
+    const v = new THREE.Vector3(JUDGE.x, (JUDGE.topY || 1.82) * 0.92, JUDGE.z).project(camera);
+    return { inScene: true, x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), visible: JUDGE.obj.visible, fov: camera.fov };
+  } catch (e) { return { err: e.message }; }
+};
 window.__openVoting = () => { try { S.votingNow = false; voting(); return true; } catch (e) { return 'ERR ' + e.message; } };
 // المضيف بيبدأ المحرك بعد ما الغرفة تبدأ: نفس عدد اللاعبين، ودور المضيف زي ما الغرفة وزّعته
 window.__hostEngineStart = (n, role, seats) => {

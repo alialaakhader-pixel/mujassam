@@ -143,6 +143,25 @@ export function createMafiaAudio(opts = {}) {
       tone({ freq: 180, freqEnd: 120, type: 'triangle', dur: 0.12, vol: 0.35 });
       tone({ freq: 880, type: 'sine', at: 0.12, dur: 0.25, vol: 0.15 });
     },
+    kill() { // ضربة المافيا: طعنة حادة + همسة نازلة
+      noise({ dur: 0.09, vol: 0.45, filterFreq: 3200, filterEnd: 500, q: 1.2 });
+      tone({ freq: 320, freqEnd: 70, type: 'sawtooth', dur: 0.35, vol: 0.3 });
+      tone({ freq: 62, type: 'sine', at: 0.06, dur: 0.5, vol: 0.35 });
+    },
+    silence() { // مسكّت: صوت مكتوم + «شششش»
+      noise({ dur: 0.5, vol: 0.3, filterFreq: 2200, filterEnd: 400, q: 0.8 });
+      tone({ freq: 220, freqEnd: 110, type: 'sine', dur: 0.6, vol: 0.18 });
+    },
+    accuse() { // اتهام: توتر صاعد
+      tone({ freq: 196, freqEnd: 392, type: 'triangle', dur: 0.35, vol: 0.22 });
+      tone({ freq: 294, freqEnd: 587, type: 'sine', at: 0.05, dur: 0.3, vol: 0.12 });
+    },
+    reveal() { // كشف دور: رنة كريستال
+      [1046.5, 1318.5, 1568].forEach((f, i) => tone({ freq: f, type: 'sine', at: i * 0.07, dur: 0.5, vol: 0.13 }));
+    },
+    banner() { // بانر الحكم: هوشة هوائية خفيفة
+      noise({ dur: 0.35, vol: 0.12, filterFreq: 600, filterEnd: 2400, type: 'highpass' });
+    },
     eliminate() { // خروج لاعب: ضربة درامية نازلة
       tone({ freq: 196, freqEnd: 49, type: 'sawtooth', dur: 0.9, vol: 0.16 });
       noise({ dur: 0.5, vol: 0.2, filterFreq: 800, filterEnd: 150, type: 'lowpass' });
