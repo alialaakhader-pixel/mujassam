@@ -93,7 +93,13 @@
   .toast{position:fixed;left:50%;bottom:118px;top:auto;transform:translateX(-50%);background:rgba(20,18,14,.95);
     border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;z-index:10060;opacity:0;transition:.3s;pointer-events:none}
   .toast.on{opacity:1}
-  @media(max-width:520px){ .log{width:min(210px,54vw);max-height:32vh;font-size:11px;padding:6px 8px} .card{padding:16px 14px} }
+  @media(max-width:520px){ .log{width:min(210px,54vw);max-height:32vh;font-size:11px;padding:6px 8px} .card{padding:16px 14px}
+    /* الشيبس كانت بتركب على بعضها على 390px */
+    .topbar{flex-wrap:wrap;gap:6px;padding:8px 10px;row-gap:6px}
+    .chip{font-size:11px;padding:5px 8px;gap:5px}
+    .chip b{font-size:11px}
+    .mute-chip{font-size:13px;padding:4px 7px}
+    .log{top:104px} }
   /* شاشة النتيجة: صفوف مضغوطة على الموبايل عشان كل اللاعبين يبانوا مرة واحدة */
   .list.res-list{max-height:58vh;overflow:auto}
   @media(max-width:520px){
@@ -214,8 +220,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-0312","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-0336","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-0312"></script>
+<script type="module" src="./game.js?v=20261230-0336"></script>
 </body>
 </html>

@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0312';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0312';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0312';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0312';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0312';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0312';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0312';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0312';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0336';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0336';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0336';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0336';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0336';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0336';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0336';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0336';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -524,10 +524,12 @@ function enterFP(player, onPick, mode) {
   FP.pitch = -0.10;
   camera.rotation.order = 'YXZ';
   camera.rotation.set(FP.pitch, FP.yaw, 0);
-  camera.fov = mode === 'kill' || mode === 'avenger' ? 82 : 70; camera.updateProjectionMatrix();
+  camera.fov = mode === 'kill' || mode === 'avenger' ? 92 : 70; camera.updateProjectionMatrix();
   FP.startedAt = performance.now();
+  FP.aimTried = false;
   if (mode === 'kill' || mode === 'avenger') {
-    camera.position.set(pos.x * 1.20, 2.55, pos.z * 1.20);
+    // أعلى وأقرب للمركز: الترابيزة كلها تبان
+    camera.position.set(pos.x * 1.04, 3.15, pos.z * 1.04);
     aimAtTableCentre(player);
   }
   if (FP.anim) FP.anim.point();
@@ -546,7 +548,7 @@ function aimAtTableCentre(self) {
   camera.updateMatrixWorld();
   // لو نص اللاعبين مش في الكادر، نوسّع الزاوية
   const v = new THREE.Vector3();
-  for (let fov = 82; fov <= 90; fov += 2) {
+  for (let fov = 92; fov <= 108; fov += 4) {
     camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     let inside = 0;
     list.forEach(o => {
@@ -646,14 +648,21 @@ function fpHitBoxes() {
         'display:flex;align-items:center;justify-content:center;padding:0 8px;' +
         'font-family:Cairo,sans-serif;font-size:11.5px;font-weight:700;color:#f2e6c6;text-align:center;white-space:nowrap;' +
         'height:32px;box-sizing:border-box';
-      b.innerHTML = '<span style="white-space:nowrap"></span><i style="position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);' +
-        'width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:6px solid rgba(200,162,74,.75)"></i>';
+      const sp = document.createElement('span');
+      sp.style.cssText = 'white-space:nowrap';
+      const tri = document.createElement('i');
+      tri.style.cssText = 'position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);' +
+        'width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:6px solid rgba(200,162,74,.75)';
+      b.appendChild(sp); b.appendChild(tri);
+      b._name = sp;
       layer.appendChild(b);
     }
     const W = innerWidth, H = innerHeight;
-    const head = new THREE.Vector3(o.model.position.x, o.headY, o.model.position.z).project(camera);
+    const hy0 = Number.isFinite(o.headY) ? o.headY : (o.model.position.y + 1.55);
+    const head = new THREE.Vector3(o.model.position.x, hy0, o.model.position.z).project(camera);
     const feet = new THREE.Vector3(o.model.position.x, Math.max(o.footY, o.model.position.y + 0.15), o.model.position.z).project(camera);
-    const on = head.z < 1 && feet.z < 1 && Math.abs(head.x) < 1.15 && Math.abs(head.y) < 1.2;
+    const on = Number.isFinite(head.x) && Number.isFinite(head.y) && head.z < 1 &&
+      Math.abs(head.x) < 1.25 && Math.abs(head.y) < 1.3;
     if (!on) { b.style.display = 'none'; return; }
     const hy = (-head.y * 0.5 + 0.5) * H;
     const p = S.players[o.pid];
@@ -671,7 +680,7 @@ function fpHitBoxes() {
     b.style.borderColor = sel ? 'rgba(232,205,140,.95)' : 'rgba(200,162,74,.45)';
     b.style.background = sel ? 'rgba(200,162,74,.35)' : 'rgba(10,9,8,.72)';
     b.style.boxShadow = sel ? '0 0 16px rgba(200,162,74,.6)' : 'none';
-    b.firstChild.textContent = nm;
+    if (b._name) b._name.textContent = nm; else b.textContent = nm;
     b.onclick = (ev) => { ev.stopPropagation(); fpPickPlayer(o); };
     b.dataset.pid = String(o.pid);
   });
@@ -680,6 +689,13 @@ function fpHitBoxes() {
   const shown = [...layer.children].filter(b => b.style.display !== 'none')
     .map(b => ({ b, x: parseFloat(b.style.left), y: parseFloat(b.style.top), w: parseFloat(b.style.width), h: parseFloat(b.style.height) }))
     .sort((a, c) => a.x - c.x);
+  const visCount = [...layer.children].filter(b => b.style.display !== 'none').length;
+  if (FP.active && !FP.confirmT && !visCount && performance.now() - (FP.startedAt || 0) > 400) {
+    if (!FP.aimTried) { FP.aimTried = true; if (fpAimNearest()) return; }
+    fpFallbackList();
+  } else if (visCount) {
+    fpFallbackListHide();
+  }
   for (let i = 1; i < shown.length; i++) {
     for (let pass = 0; pass < 4; pass++) {
       let moved = false;
@@ -694,9 +710,73 @@ function fpHitBoxes() {
     shown[i].b.style.top = shown[i].y.toFixed(0) + 'px';
   }
 }
-function fpClearHitBoxes() { if (FP.hits) { FP.hits.remove(); FP.hits = null; } }
+function fpClearHitBoxes() { if (FP.hits) { FP.hits.remove(); FP.hits = null; } fpFallbackListHide(); }
+
+// لو مفيش هدف في الكادر: نلف الكاميرا لأقرب لاعب متاح
+function fpAimNearest() {
+  const list = fpSelectable();
+  if (!list.length) return false;
+  let best = null, bestD = Infinity;
+  list.forEach(o => {
+    const d = camera.position.distanceTo(o.model.position);
+    if (d < bestD) { bestD = d; best = o; }
+  });
+  if (!best) return false;
+  const hy = Number.isFinite(best.headY) ? best.headY : best.model.position.y + 1.5;
+  const target = new THREE.Vector3(best.model.position.x, hy, best.model.position.z);
+  const d = target.clone().sub(camera.position);
+  FP.yaw = Math.atan2(-d.x, -d.z);
+  FP.pitch = Math.max(-0.7, Math.min(0.2, Math.atan2(d.y, Math.hypot(d.x, d.z))));
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(FP.pitch, FP.yaw, 0);
+  camera.updateMatrixWorld();
+  return true;
+}
+
+// خطة إنقاذ أخيرة: قائمة أسماء — اللاعب عمره ما يتزنق من غير طريقة يقتل
+function fpFallbackList() {
+  if (!FP.active || FP.confirmT) return;
+  let el = document.getElementById('fpFallback');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'fpFallback';
+    el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:96px;z-index:41;background:rgba(10,9,8,.94);' +
+      'border:1px solid rgba(200,162,74,.45);border-radius:14px;padding:10px;max-height:46vh;overflow:auto;' +
+      'font-family:Cairo,sans-serif;color:#f2e6c6;pointer-events:auto';
+    document.body.appendChild(el);
+  }
+  const list = fpSelectable();
+  el.innerHTML = '';
+  const tip = document.createElement('div');
+  tip.style.cssText = 'font-size:12px;opacity:.85;margin-bottom:8px';
+  tip.textContent = 'اختار ضحيتك من الأسماء (مفيش حد في الكادر)';
+  el.appendChild(tip);
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
+  el.appendChild(wrap);
+  list.forEach(o => {
+    const p = S.players[o.pid];
+    const btn = document.createElement('button');
+    btn.textContent = p ? p.name : '';
+    btn.dataset.pid = String(o.pid);
+    btn.style.cssText = 'background:rgba(20,19,16,.9);border:1px solid rgba(200,162,74,.5);border-radius:10px;' +
+      'color:#f2e6c6;font-family:inherit;font-size:13px;font-weight:700;padding:9px 12px';
+    btn.onclick = (ev) => {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      const o2 = charObjs.find(x => x.pid === +btn.dataset.pid);
+      if (o2) fpPickPlayer(o2);
+    };
+    wrap.appendChild(btn);
+  });
+  el.style.display = 'block';
+}
+function fpFallbackListHide() {
+  const el = document.getElementById('fpFallback');
+  if (el) el.style.display = 'none';
+}
 function fpPickPlayer(o) {
   if (!FP.active || FP.confirmT) return;
+  fpFallbackListHide();
   const p = S.players[o.pid];
   if (!p) return;
   FP.target = { p, head: new THREE.Vector3(o.model.position.x, o.model.position.y + 1.5, o.model.position.z) };
@@ -1205,6 +1285,13 @@ function showScreen(id, on = true) {
     if (on) setActions([]);
   }
 }
+// اللوج لازم يتحرك تحت الشيبس — الشيبس بتلتف على الموبايل فطولها بيتغير
+function layoutLog() {
+  try {
+    const tb = document.querySelector('.topbar');
+    if (tb && logEl) logEl.style.top = Math.round(tb.getBoundingClientRect().bottom + 4) + 'px';
+  } catch (e) {}
+}
 function phaseChip() {
   const el = $('phaseChip');
   const night = S.phase === 'night';
@@ -1212,6 +1299,7 @@ function phaseChip() {
   el.className = 'chip ' + (night ? 'phase-night' : 'phase-day');
 }
 function aliveChip() {
+  setTimeout(layoutLog, 0);
   const alive = S.players.filter(p => p.alive).length;
   $('aliveChip').innerHTML = `👥 <b>${alive}</b> حي`;
 }
@@ -2293,9 +2381,9 @@ function syncSize() {
   renderer.setPixelRatio(QUALITY);
   renderer.setSize(innerWidth, innerHeight, true);
 }
-addEventListener('resize', syncSize);
+addEventListener('resize', () => { syncSize(); layoutLog(); });
 addEventListener('orientationchange', () => setTimeout(syncSize, 300));
-if (window.visualViewport) visualViewport.addEventListener('resize', syncSize);
+if (window.visualViewport) visualViewport.addEventListener('resize', () => { syncSize(); layoutLog(); });
 
 window.__endGame = (t) => endGame(t || 'mafia');
 window.__judgeSay = (t) => judgeSay(t || 'الليل وقع… والمافيا تصحى.');
@@ -2599,5 +2687,33 @@ if (new URLSearchParams(location.search).get('testhook') === '1') {
       return false;
     },
     modalOpen() { const e = $('modal'); return !!(e && e.classList.contains('on')); },
+    /* ---- اختبار مسار القتل بالمنظور الأول ---- */
+    fpKill(id, cb) {
+      if (!FP.scene) FP.scene = { fake: true };      // اختبار: من غير موديل الإيد
+      enterFP(S.players[id], cb, 'kill');
+      return !!FP.active;
+    },
+    fpTick() { fpHitBoxes(); },
+    fpVis() { const l = FP.hits; return l ? [...l.children].filter(b => b.style.display !== 'none').length : 0; },
+    fpFallbackOpen() { const el = document.getElementById('fpFallback'); return !!(el && el.style.display !== 'none'); },
+    fpFallbackButtons() { const el = document.getElementById('fpFallback'); return el ? el.querySelectorAll('button').length : 0; },
+    fpFallbackClick(i) { const el = document.getElementById('fpFallback'); const btns = el ? el.querySelectorAll('button') : []; if (btns[i]) btns[i].click(); },
+    fpActive() { return !!FP.active; },
+    fpAge(ms) { FP.startedAt = performance.now() - (ms || 1000); },
+    fpForceList() { FP.aimTried = true; FP.yaw += Math.PI; camera.rotation.set(0.5, FP.yaw, 0); camera.updateMatrixWorld(); },
+    fpLookAway() {                       // اختبار: نلف الكاميرا بعيد عن الترابيزة
+      FP.yaw += Math.PI;
+      camera.rotation.set(0.5, FP.yaw, 0);
+      camera.updateMatrixWorld();
+    },
+    fpChipClick(i) {
+      const l = FP.hits;
+      if (!l) return false;
+      const vis = [...l.children].filter(b => b.style.display !== 'none');
+      const b = vis[i] || vis[0];
+      if (!b) return false;
+      b.click();
+      return true;
+    },
   };
 }
