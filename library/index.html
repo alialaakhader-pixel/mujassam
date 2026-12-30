@@ -104,7 +104,7 @@ footer a{color:#9DB4FF}
 .ours-head h3{font-size:15px;margin:0;font-weight:800}
 .ours-head small{color:var(--mut);font-size:11.5px;font-weight:600}
 .ours-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
-.ours-row .feat{grid-column:1/-1}
+.feat-wrap{grid-column:1/-1}
 .feat{display:grid;grid-template-columns:260px 1fr;border:1px solid rgba(233,196,106,.34);border-radius:18px;overflow:hidden;background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card));text-decoration:none;color:inherit}
 .feat-img{display:block;background:#0c1020}
 .feat-img img{display:block;width:100%;height:100%;object-fit:contain;min-height:200px}
@@ -252,6 +252,7 @@ function renderOurs() {
   if (!list.length) { row.replaceChildren(); return; }
   row.replaceChildren(...list.map((it) => {
     const el = document.createElement('div');
+    el.className = 'feat-wrap';
     el.innerHTML = `<a class="feat" href="${it.href}">
         <span class="feat-img"><img decoding="async" alt="${it.n}" src="${it.t}" /></span>
         <span class="feat-body">
