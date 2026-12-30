@@ -119,9 +119,11 @@ function micUI() {
   micBtn = document.createElement('button');
   micBtn.id = 'olMic';
   micBtn.textContent = 'المايك';
+  // مقاس ثابت عشان النص ما يكبّرش الزرار ولا يركب على حاجة
   micBtn.style.cssText = 'position:fixed;left:10px;bottom:14px;z-index:70;font-family:Cairo,sans-serif;font-weight:700;' +
-    'font-size:13px;border-radius:999px;padding:10px 16px;border:1px solid rgba(200,162,74,.55);' +
-    'background:rgba(16,14,12,.92);color:#f0e6d2;min-height:44px';
+    'font-size:12px;line-height:1.15;border-radius:14px;padding:4px 8px;border:1px solid rgba(200,162,74,.55);' +
+    'background:rgba(16,14,12,.92);color:#f0e6d2;width:118px;height:46px;box-sizing:border-box;' +
+    'display:flex;align-items:center;justify-content:center;text-align:center;white-space:normal;overflow:hidden';
   micBtn.onclick = toggleMic;
   document.body.appendChild(micBtn);
   speakBox = document.createElement('div');
@@ -180,7 +182,7 @@ async function toggleMic() {
       localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
     } catch (e) {
       const name = (e && e.name) || '';
-      micBtn.textContent = 'المايك مقفول — جرّب تاني';
+      micBtn.textContent = 'المايك مقفول';
       micBtn.style.borderColor = '#a52a2a';
       micDeniedPanel(name === 'NotFoundError' || name === 'DevicesNotFoundError' ? 'nodevice' : 'denied');
       return;                                  // اللعبة تكمل عادي من غير صوت

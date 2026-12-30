@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0346';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0346';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0346';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0346';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0346';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0346';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0346';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0346';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0403';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0403';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0403';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0403';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0403';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0403';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0403';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0403';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1236,6 +1236,7 @@ function thunder(dur = 2.4) {
   const g = ctx.createGain(); g.gain.value = 0.5;
   src.connect(lp); lp.connect(g); g.connect(ctx.destination); src.start();
 }
+function phaseBannerQueued(text, hold) { bannerQueue(() => phaseBanner(text, hold), (hold || 1800) + 100); }
 function phaseBanner(text, hold = 1800) {
   let el = document.getElementById('trialBanner');
   if (!el) {
@@ -1248,7 +1249,7 @@ function phaseBanner(text, hold = 1800) {
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('on'), hold);
 }
-function trialBanner(hold = 2600) { phaseBanner('بدأت المحاكمة', hold); }
+function trialBanner(hold = 2600) { phaseBannerQueued('بدأت المحاكمة', hold); }
 function speakTrial() {
   let spoken = false;
   try {
@@ -1500,7 +1501,7 @@ function startNight() {
   try { SFX.startNight(); } catch (e) {}
   S.phase = 'night';
   phaseChip();
-  if (!JUDGE.on) phaseBanner('الليل بدأ — الليلة ' + (S.night || 1), 1800);   // تأكيد بصري مع صوت الحكم
+  if (!JUDGE.on) phaseBannerQueued('الليل بدأ — الليلة ' + (S.night || 1), 1800);   // تأكيد بصري مع صوت الحكم
   S.kill = null; S.protect = null; S.mute = null; S.check = null; S.shot = null;
   S.mutedToday = null;
   setNightMood(true);
@@ -1735,7 +1736,7 @@ function startDay() {
   phaseChip();
   S.discussing = false; S.votingNow = false; S.publicAccused = null;
   judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
-  if (!JUDGE.on) phaseBanner('النهار — اليوم ' + S.day, 1800);
+  if (!JUDGE.on) phaseBannerQueued('النهار — اليوم ' + S.day, 1800);
   S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
   const alive = alivePlayers();
   const humanMuted = S.mutedToday === S.myId && me().alive;
@@ -2206,16 +2207,35 @@ function loadJudgeRig() {
 }
 const JUDGE = { on: false, voice: true };
 
+/* طابور البانرات: بانر واحد بس في أي لحظة */
+const BQ = [];
+let BQbusy = false;
+function bannerQueue(fn, ms) { BQ.push({ fn, ms: ms || 2200 }); bannerPump(); }
+function bannerPump() {
+  if (BQbusy || !BQ.length) return;
+  BQbusy = true;
+  const job = BQ.shift();
+  try { job.fn(); } catch (e) {}
+  try { document.body.classList.add('banner-on'); } catch (e) {}
+  setTimeout(() => {
+    try { document.body.classList.remove('banner-on'); } catch (e) {}
+    BQbusy = false;
+    setTimeout(bannerPump, 120);
+  }, job.ms);
+}
+
 function judgeBannerEl() {
   let el = document.getElementById('judgeBanner');
   if (!el) {
     el = document.createElement('div');
     el.id = 'judgeBanner';
-    el.style.cssText = 'position:fixed;top:36%;left:50%;transform:translate(-50%,-50%);z-index:39;max-width:90vw;' +
-      'background:linear-gradient(180deg,rgba(20,16,12,.96),rgba(10,9,8,.97));border:1px solid rgba(200,162,74,.6);' +
-      'border-radius:16px;padding:14px 22px;color:#f6ecd4;font-family:Cairo,sans-serif;font-weight:800;' +
-      'font-size:clamp(15px,4.4vw,21px);line-height:1.5;text-align:center;min-width:min(320px,78vw);opacity:0;transition:opacity .3s,transform .3s;' +
-      'pointer-events:none;box-shadow:0 16px 44px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.4) inset';
+    el.style.cssText = 'position:fixed;top:34%;left:50%;transform:translate(-50%,-50%);z-index:39;' +
+      'max-width:calc(100vw - 32px);min-width:min(320px,calc(100vw - 32px));box-sizing:border-box;height:auto;' +
+      'background:linear-gradient(180deg,rgba(20,16,12,.97),rgba(10,9,8,.98));border:1px solid rgba(200,162,74,.6);' +
+      'border-radius:16px;padding:12px 16px;color:#f6ecd4;font-family:Cairo,sans-serif;font-weight:800;' +
+      'font-size:18px;line-height:1.45;text-align:center;white-space:normal;overflow-wrap:anywhere;word-break:break-word;' +
+      'opacity:0;transition:opacity .3s;pointer-events:none;' +
+      'box-shadow:0 16px 44px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.4) inset';
     document.body.appendChild(el);
   }
   return el;
@@ -2227,12 +2247,18 @@ function pickArVoice() {
   } catch (e) { return null; }
 }
 function judgeSay(text) {
+  bannerQueue(() => judgeSayNow(text), 2600);
+}
+function judgeSayNow(text) {
   judgeAnnounceAnim(2400);
   const el = judgeBannerEl();
   el.textContent = text;
+  // خط أصغر تلقائيًا لو النص طويل عشان مايطلعش بره الصندوق
+  const len = String(text || '').length;
+  el.style.fontSize = len > 110 ? '15px' : len > 70 ? '16.5px' : '18px';
   el.style.opacity = '1';
   clearTimeout(JUDGE._bt);
-  JUDGE._bt = setTimeout(() => { el.style.opacity = '0'; }, 4200);
+  JUDGE._bt = setTimeout(() => { el.style.opacity = '0'; }, 2400);
   if (JUDGE.mixer && JUDGE.actClip) {
     try {
       const a = JUDGE.mixer.clipAction(JUDGE.actClip);
