@@ -220,7 +220,8 @@ function buildRoom() {
 
   const wallMat = new THREE.MeshStandardMaterial({
     map: tex('walls_Diffuse.jpg', 1), normalMap: texData('walls_nor_gl.jpg', 1),
-    roughnessMap: texData('walls_Rough.jpg', 1), roughness: 0.82, metalness: 0.02, color: 0x402c1f,
+    roughnessMap: texData('walls_Rough.jpg', 1), roughness: 0.97, metalness: 0.0, color: 0x402c1f,
+    envMapIntensity: 0.18,
   });
   const wallGeo = new THREE.PlaneGeometry(ROOM.w, ROOM.h);
   const back = new THREE.Mesh(wallGeo, wallMat);
@@ -236,14 +237,61 @@ function buildRoom() {
   });
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ceilMat);
   ceil.rotation.x = Math.PI / 2; ceil.position.y = ROOM.h; room.add(ceil);
+  // غطا صلب فوق السقف + حوائط علوية: يقفل الفراغ اللي كان بيبان من أي زاوية عالية
+  const lidMat = new THREE.MeshStandardMaterial({ color: 0x1a120c, roughness: 1.0, metalness: 0.0 });
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w + 1.2, 0.5, ROOM.d + 1.2), lidMat);
+  lid.position.y = ROOM.h + 0.3; room.add(lid);
+  const capGeo = new THREE.BoxGeometry(ROOM.w + 1.2, 0.9, 0.25);
+  const capB = new THREE.Mesh(capGeo, lidMat); capB.position.set(0, ROOM.h + 0.35, -ROOM.d / 2 - 0.1); room.add(capB);
+  const capF = new THREE.Mesh(capGeo, lidMat); capF.position.set(0, ROOM.h + 0.35, ROOM.d / 2 + 0.1); room.add(capF);
+  const capSideGeo = new THREE.BoxGeometry(ROOM.d + 1.2, 0.9, 0.25);
+  const capL = new THREE.Mesh(capSideGeo, lidMat); capL.position.set(-ROOM.w / 2 - 0.1, ROOM.h + 0.35, 0); capL.rotation.y = Math.PI / 2; room.add(capL);
+  const capR = new THREE.Mesh(capSideGeo, lidMat); capR.position.set(ROOM.w / 2 + 0.1, ROOM.h + 0.35, 0); capR.rotation.y = Math.PI / 2; room.add(capR);
 
-  // baseboard + beams
-  const woodDark = new THREE.MeshStandardMaterial({ color: 0x101013, roughness: 0.55, metalness: 0.35 });
+  // baseboard + beams — خشب مطفي، مش معدن لامع (كان بيعمل شريط فاتح بيلمع في نص الحيطة)
+  const woodDark = new THREE.MeshStandardMaterial({ color: 0x241a12, roughness: 0.94, metalness: 0.0 });
+  const woodTrim = new THREE.MeshStandardMaterial({ color: 0x1b130d, roughness: 0.9, metalness: 0.0 });
   const beamGeo = new THREE.BoxGeometry(ROOM.w, 0.22, 0.22);
   for (let i = -2; i <= 2; i++) {
     const b = new THREE.Mesh(beamGeo, woodDark);
     b.position.set(0, ROOM.h - 0.12, i * 2.6); room.add(b);
   }
+  // حواف السقف على الأربع حوائط (بتقفل الفراغ اللي كان باين حوالين النجفة)
+  const corniceGeo = new THREE.BoxGeometry(ROOM.w, 0.26, 0.16);
+  const corniceB = new THREE.Mesh(corniceGeo, woodTrim);
+  corniceB.position.set(0, ROOM.h - 0.16, -ROOM.d / 2 + 0.09); room.add(corniceB);
+  const corniceF = new THREE.Mesh(corniceGeo, woodTrim);
+  corniceF.position.set(0, ROOM.h - 0.16, ROOM.d / 2 - 0.09); room.add(corniceF);
+  const corniceSideGeo = new THREE.BoxGeometry(ROOM.d, 0.26, 0.16);
+  const corniceL = new THREE.Mesh(corniceSideGeo, woodTrim);
+  corniceL.position.set(-ROOM.w / 2 + 0.09, ROOM.h - 0.16, 0); corniceL.rotation.y = Math.PI / 2; room.add(corniceL);
+  const corniceR = new THREE.Mesh(corniceSideGeo, woodTrim);
+  corniceR.position.set(ROOM.w / 2 - 0.09, ROOM.h - 0.16, 0); corniceR.rotation.y = Math.PI / 2; room.add(corniceR);
+
+  // إزار خشب (wainscot) بارتفاع متر — طابع كلاسيكي بدل الحيطة السادة
+  const wainsH = 1.05;
+  const wainsMat = new THREE.MeshStandardMaterial({ color: 0x2b1e15, roughness: 0.9, metalness: 0.0 });
+  const wB = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, wainsH, 0.06), wainsMat);
+  wB.position.set(0, wainsH / 2, -ROOM.d / 2 + 0.04); room.add(wB);
+  const wF = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, wainsH, 0.06), wainsMat);
+  wF.position.set(0, wainsH / 2, ROOM.d / 2 - 0.04); room.add(wF);
+  const wSide = new THREE.BoxGeometry(ROOM.d - 0.02, wainsH, 0.06);
+  const wL = new THREE.Mesh(wSide, wainsMat);
+  wL.position.set(-ROOM.w / 2 + 0.04, wainsH / 2, 0); wL.rotation.y = Math.PI / 2; room.add(wL);
+  const wR = new THREE.Mesh(wSide, wainsMat);
+  wR.position.set(ROOM.w / 2 - 0.04, wainsH / 2, 0); wR.rotation.y = Math.PI / 2; room.add(wR);
+  // شريط الإزار العلوي (خط الخشب اللي بيقفل الإزار)
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 0.85, metalness: 0.0 });
+  const railB = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, 0.09, 0.09), railMat);
+  railB.position.set(0, wainsH + 0.03, -ROOM.d / 2 + 0.05); room.add(railB);
+  const railF = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, 0.09, 0.09), railMat);
+  railF.position.set(0, wainsH + 0.03, ROOM.d / 2 - 0.05); room.add(railF);
+  const railSideGeo = new THREE.BoxGeometry(ROOM.d - 0.02, 0.09, 0.09);
+  const railL = new THREE.Mesh(railSideGeo, railMat);
+  railL.position.set(-ROOM.w / 2 + 0.05, wainsH + 0.03, 0); railL.rotation.y = Math.PI / 2; room.add(railL);
+  const railR = new THREE.Mesh(railSideGeo, railMat);
+  railR.position.set(ROOM.w / 2 - 0.05, wainsH + 0.03, 0); railR.rotation.y = Math.PI / 2; room.add(railR);
+
   const skirting = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w, 0.3, 0.1), woodDark);
   skirting.position.set(0, 0.15, -ROOM.d / 2 + 0.05); room.add(skirting);
 }
@@ -1341,30 +1389,7 @@ function buildProps() {
   place('./assets/decor-glb/vintage_grandfather_clock_01.glb', -ROOM.w / 2 + 0.45, 2.6, Math.PI / 2, 2.35);
   place('./assets/decor-glb/wine_barrel_01.glb', ROOM.w / 2 - 0.8, 2.9, -Math.PI / 2, 1.0);
   place('./assets/decor-glb/wooden_crate_01.glb', ROOM.w / 2 - 0.9, 4.2, -0.4, 0.8);
-  // البراويز: الكانفس الفاضي الفاتح بيتغطى بلون لوحة غامق (كان بيبان كلوح رمادي فاضي)
-  const darkenFrame = (o) => {
-    if (!o) return o;
-    o.traverse(m => {
-      if (!m.isMesh || !m.material) return;
-      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mm => {
-        try {
-          const c = mm.color;
-          if (c && (c.r + c.g + c.b) / 3 > 0.3) {
-            mm.color.set(0x3a2a1c);
-            mm.map = null;
-            if ('roughness' in mm) mm.roughness = 0.85;
-            if ('metalness' in mm) mm.metalness = 0.05;
-            mm.needsUpdate = true;
-          }
-        } catch (e) {}
-      });
-    });
-    return o;
-  };
-  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, -ROOM.d / 2 + 0.08, 0, 1.25));
-  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_02.glb', -3.4, -ROOM.d / 2 + 0.08, 0, 1.05));
-  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_02.glb', 3.4, -ROOM.d / 2 + 0.08, 0, 1.05));
-  darkenFrame(place('./assets/decor-glb/hanging_picture_frame_01.glb', 0, ROOM.d / 2 - 0.08, Math.PI, 1.15));
+  // البراويز الفاضية اتشالت — كانت بتتقري كألواح رمادية عايمة على الحيطة
 
   // wall sconces
   [[-ROOM.w / 2 + 0.25, -0.6], [-ROOM.w / 2 + 0.25, 1.9]].forEach(([x, z]) => {
