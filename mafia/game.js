@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0208';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0208';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0208';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0208';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0208';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0208';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0208';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0208';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0217';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0217';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0217';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0217';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0217';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0217';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0217';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0217';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -815,24 +815,25 @@ let builtN = 0;
 // لبس الحكم على الريج: عباية سودا + وشاح أحمر + تطريز دهبي (جيومتري بسيط مربوط بالجسم)
 function dressJudge(rig) {
   try {
-  const black = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.78, metalness: 0.08, emissive: 0x0a0806, emissiveIntensity: 0.12, side: THREE.DoubleSide });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xC9A227, roughness: 0.42, metalness: 0.3, emissive: 0x8a6a1e, emissiveIntensity: 0.55 });
-  const red = new THREE.MeshStandardMaterial({ color: 0x9b1526, roughness: 0.68, metalness: 0.05, emissive: 0x4a0a12, emissiveIntensity: 0.45 });
+  const black = new THREE.MeshBasicMaterial({ color: 0x0d0d0f, side: THREE.DoubleSide });
+  const gold = new THREE.MeshBasicMaterial({ color: 0xC9A227, side: THREE.DoubleSide });
+  const red = new THREE.MeshBasicMaterial({ color: 0x9b1526, side: THREE.DoubleSide });
   // الموديل متسكّل بـ0.01 غالبًا (سم)، فبنلف اللبس في جروب بمقياس معاكس عشان يطلع بمقاسه الحقيقي
   const wrap = new THREE.Group();
   const rs = rig.scale.y || 1;
   wrap.scale.setScalar(1 / rs);
   rig.add(wrap);
-  const add = (geo, mat, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(0, y, z || 0); m.castShadow = false; m.receiveShadow = false; wrap.add(m); return m; };
+  let __i = 0;
+  const add = (geo, mat, y, z, nm) => { const m = new THREE.Mesh(geo, mat); m.name = nm || ('judgePart' + (++__i)); m.position.set(0, y, z || 0); m.castShadow = false; m.receiveShadow = false; wrap.add(m); return m; };
   // عباية
-  add(new THREE.CylinderGeometry(0.26, 0.52, 1.18, 24, 1, true), black, 0.62);
+  const robe = add(new THREE.CylinderGeometry(0.26, 0.52, 1.18, 24, 1, true), black, 0.62, 0, 'robe');
   // ياقة + تطريز دهبي على الأطراف
   add(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 24, 1, true), gold, 1.19);
   add(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 24, 1, true), gold, 0.05);
   // وشاح أحمر على الصدر
   add(new THREE.CylinderGeometry(0.35, 0.37, 0.12, 24, 1, true), red, 1.00);
   // كتفين وأكمام
-  const sh = new THREE.MeshStandardMaterial({ color: 0x16130f, roughness: 0.85, emissive: 0x0b0806, emissiveIntensity: 0.45 });
+  const sh = new THREE.MeshBasicMaterial({ color: 0x16130f, side: THREE.DoubleSide });
   add(new THREE.SphereGeometry(0.17, 16, 12), sh, 1.36);
   add(new THREE.CylinderGeometry(0.10, 0.13, 0.62, 14, 1, true), sh, 1.10, 0.30);
   add(new THREE.CylinderGeometry(0.10, 0.13, 0.62, 14, 1, true), sh, 1.10, -0.30);
@@ -840,6 +841,9 @@ function dressJudge(rig) {
   add(new THREE.CylinderGeometry(0.15, 0.19, 0.16, 18), black, 1.70);
   add(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 18), gold, 1.62);
   console.log('JUDGE dressed scale=' + rs.toFixed(3) + ' robe=' + black.color.getHexString() + ' gold=' + gold.color.getHexString() + ' sash=' + red.color.getHexString());
+  console.log('JUDGE parts=' + wrap.children.length + ' robeMesh=' + robe.name + ' mat=' + robe.material.type + ' color=' + robe.material.color.getHexString() + ' parent=' + (robe.parent && robe.parent.parent ? 'rig' : '?'));
+  let __n = 0; rig.parent && rig.parent.traverse(o => { if (o.name && o.name.indexOf('judgePart') === 0) __n++; });
+  console.log('JUDGE judgePartsInScene=' + __n + ' statics=' + ((JUDGE.statics || []).length));
   } catch (e) { console.warn('dressJudge:', e && e.message); }
 }
 
@@ -848,16 +852,9 @@ function judgeMaterial() {
     return new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.6, vertexColors: false });
   }
   // اللون صريح وبيتضاعف مع التكستشر (مش يلغيها)
-  if (JUDGE.texture) {
-    return new THREE.MeshStandardMaterial({
-      map: JUDGE.texture, color: 0x2a2622, emissive: 0x241a08, emissiveIntensity: 0.15,
-      roughness: 0.75, metalness: 0.1, side: THREE.DoubleSide, vertexColors: false
-    });
-  }
-  return new THREE.MeshStandardMaterial({
-    color: 0x0d0d0f, emissive: 0x241a08, emissiveIntensity: 0.18,
-    roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide, vertexColors: false
-  });
+  // الستاتيك: مادة مش متأثرة بالإضاءة، لون غامق × التكستشر — مستحيل تطلع بيضا
+  if (JUDGE.texture) return new THREE.MeshBasicMaterial({ map: JUDGE.texture, color: 0x3a3430, side: THREE.DoubleSide });
+  return new THREE.MeshBasicMaterial({ color: 0x0d0d0f, side: THREE.DoubleSide });
 }
 
 function fallbackCharModel() {
@@ -943,6 +940,8 @@ function buildTableAndSeats() {
     });
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
+    (JUDGE.statics = JUDGE.statics || []).push(judgeModel);
+    if (JUDGE.rigReady) judgeModel.visible = false;   // فيه ريج شغال: الستاتيك يتخفي خالص
     (function judgeDiag() {
       let n = 0, info = [];
       judgeModel.traverse(o => {
@@ -1827,7 +1826,10 @@ function loadJudgeRig() {
     L2.load('./assets/rig/ual1.glb', (ua) => {
       try {
         const clips = ua.animations || [];
+        (JUDGE.statics || []).forEach(m => { try { m.visible = false; if (m.parent) m.parent.remove(m); } catch (e) {} });
+        JUDGE.statics = [];
         if (JUDGE.obj && JUDGE.obj.parent) JUDGE.obj.parent.remove(JUDGE.obj);
+        JUDGE.rigReady = true;
         const ri = fitHeight(rig, 1.82);
         dressJudge(rig);
         console.log('JUDGE rig size', ri.size.x.toFixed(2), ri.size.y.toFixed(2), ri.size.z.toFixed(2));
