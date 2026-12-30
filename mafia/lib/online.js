@@ -266,7 +266,13 @@ async function hostRoom(name) {
   myId = 'host';
   roster = [{ id: 'host', name, host: true, ready: true }];
   peer = new window.Peer('el6-mafia-' + roomCode, { debug: 1 });
-  peer.on('open', () => { logEvent('host-open', { roomCode }); wireVoice(); showLobby(); });
+  peer.on('open', () => {
+    logEvent('host-open', { roomCode }); wireVoice(); showLobby();
+    setTimeout(() => {
+      if (conns.size > 0) return;
+      netFail('مفيش حد دخل الغرفة لسه — ابعت الكود (' + roomCode + ') لأصحابك واستنى.', null);
+    }, 40000);
+  });
   peer.on('error', (e) => {
     logEvent('host-error', { type: e.type });
     if (e.type === 'unavailable-id') {
@@ -443,7 +449,13 @@ async function joinRoom(code, name) {
   peer.on('open', (id) => {
     myId = id;
     hostConn = peer.connect('el6-mafia-' + roomCode, { reliable: true });
-    hostConn.on('open', () => hostConn.send({ t: 'hello', name }));
+    let joined = false;
+    hostConn.on('open', () => { joined = true; hostConn.send({ t: 'hello', name }); });
+    // مفيش فشل صامت: لو القناة مافتحتش في ١٠ ثواني، رسالة واضحة وزرار محاولة تانية
+    setTimeout(() => {
+      if (joined) return;
+      netFail('مش قادر أوصل للغرفة — اتأكد من الكود والنت، وجرب تاني', () => joinRoom(roomCode, myName));
+    }, 10000);
     hostConn.on('data', guestOnData);
     wireVoice();
     hostConn.on('close', () => olError('الاتصال بالغرفة اتقطع'));
@@ -495,6 +507,34 @@ function makeCode() {
   let s = '';
   for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)];
   return s;
+}
+
+// رسالة فشل واضحة + زرار «حاول تاني» — مفيش فشل صامت
+function netFail(msg, onRetry, retryLabel) {
+  let el = document.getElementById('olFail');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'olFail';
+    el.style.cssText = 'position:fixed;inset:0;z-index:10005;display:flex;align-items:center;justify-content:center;' +
+      'background:rgba(4,4,8,.86);padding:20px;font-family:Cairo,system-ui,sans-serif';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div style="max-width:340px;width:100%;background:rgba(16,14,12,.98);border:1px solid rgba(200,162,74,.45);` +
+    `border-radius:16px;padding:18px;text-align:center;color:#efe7d6">` +
+    `<div style="font-size:15px;font-weight:800;line-height:1.7;color:#f0e2bd">${msg}</div>` +
+    `<div id="olFailRow" style="display:flex;gap:8px;margin-top:14px;justify-content:center;flex-wrap:wrap"></div></div>`;
+  const row = el.querySelector('#olFailRow');
+  const close = document.createElement('button');
+  close.className = 'ol-btn g'; close.textContent = 'حسنًا'; close.style.minWidth = '110px';
+  close.onclick = () => el.remove();
+  if (onRetry) {
+    const r = document.createElement('button');
+    r.className = 'ol-btn p'; r.textContent = retryLabel || 'حاول تاني'; r.style.minWidth = '130px';
+    r.onclick = () => { el.remove(); onRetry(); };
+    row.appendChild(r);
+  }
+  row.appendChild(close);
+  logEvent('ui-fail', { msg });
 }
 
 function olError(msg) {

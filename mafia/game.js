@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0738';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0738';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0738';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0738';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0738';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0738';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0738';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0738';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0751';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0751';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0751';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0751';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0751';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0751';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0751';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0751';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1642,8 +1642,11 @@ function askTarget(title, desc, filter, onPick, opts = {}) {
   list.forEach(p => {
     const d = document.createElement('div');
     d.className = 'pick';
+    d.setAttribute('role', 'button');
+    d.setAttribute('tabindex', '0');
     d.innerHTML = `<span class="n">${p.id + 1}</span><span class="nm">${p.name}</span>`;
     d.onclick = () => decide(p);
+    d.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); decide(p); } };
     grid.appendChild(d);
   });
   card.querySelector('#tgtSkip').onclick = () => decide(null);
