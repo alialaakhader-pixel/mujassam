@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1635';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1635';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1635';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1635';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1635';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1635';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1635';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1635';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1636';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1636';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1636';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1636';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1636';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1636';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1636';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1636';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -2630,7 +2630,7 @@ function finishVote(tally) {
       log(`الحكم: تعادل — والعمدة <b>${mayor.name}</b> بيختار مين يدخل الدفاع.`, 'تصويت');
       askTarget('العمدة يكسر التعادل', 'اختار مين يدخل الدفاع.', p2 => tied.some(e => e.id === p2.id), (t2) => {
         const chosen = t2 || byId(tied[0].id);
-        if (chosen) showDefense(chosen);
+        if (chosen) showDefense(chosen, pt('tieDefend'));
         else endDayNoExecution('محدش دخل الدفاع.');
       }, { skipLabel: 'الأول في التعادل' });
       return;
@@ -2658,19 +2658,19 @@ function finishVote(tally) {
   showDefense(target);
 }
 
-function showDefense(target) {
+function showDefense(target, secs) {
   try { SFX.accuse(); } catch (e) {}
   clearDefTimer();
   const card = $('modalCard');
   card.innerHTML = `<h2>دفاع أخير: ${target.name}</h2>
     <p id="defLine" class="muted">…</p>
     <div class="defbar"><span id="defBar"></span></div>
-    <p id="defClock" class="muted defclock">متبقي ${pt('defend')} ثانية للدفاع</p>
+    <p id="defClock" class="muted defclock">متبقي ${secs || pt('defend')} ثانية للدفاع</p>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="defKeep">خلّص الدفاع — للتصويت النهائي</button>
     </div>`;
   showScreen('modal');
-  startDefTimer(card);
+  startDefTimer(card, secs);
   const others = alivePlayers().filter(q => q.id !== target.id);
   const b = others[Math.floor(Math.random() * others.length)];
   // المسكّت مش بيدافع عن نفسه (زي الدليل: يمنع من الكلام والدفاع)
@@ -2762,12 +2762,12 @@ let defTimerId = null;
 function clearDefTimer() {
   if (defTimerId) { clearTimeout(defTimerId); defTimerId = null; }
 }
-function startDefTimer(card) {
+function startDefTimer(card, secs) {
   clearDefTimer();
   const bar = card.querySelector('#defBar');
   const clock = card.querySelector('#defClock');
   const keep = card.querySelector('#defKeep');
-  const total = Math.max(1, pt('defend')) * 1000;   // ms — كان بيعد بالملي ثانية فكان بيخلص فورًا
+  const total = Math.max(1, secs || pt('defend')) * 1000;   // ms — كان بيعد بالملي ثانية فكان بيخلص فورًا
   const stepMs = FAST_TIMERS ? 1 : 200;
   const deadline = Date.now() + total;
   let left = total, done = false;
