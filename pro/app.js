@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=195";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=195";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=195";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=195";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=195";
+import { buildMesh, depthMask } from "./mesh-core.js?v=196";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=196";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=196";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=196";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=196";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=195", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=196", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1229,13 +1229,26 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
   // from contrast and reflection inside the texture, not from alpha.
   for (let i = 0; i < WW; i += 1) {
     const u = i / (WW - 1);
-    // two specular columns, mirrored at the seam so the wall never shows a line
-    const hi = 1.05 * Math.exp(-Math.pow((u - 0.25) / 0.07, 2))
-      + 0.48 * Math.exp(-Math.pow((u - 0.75) / 0.11, 2));
-    const k = 0.52 + hi;
-    ag.fillStyle = `rgb(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k))},${Math.min(255, Math.round(wallBase[2] * k))})`;
+    // v196: glass is painted, not blended. ONE sharp specular on one side only
+    // (two made it look like a painted drum), and a cool tint where the wall
+    // falls into shadow, because a warm grey wall reads as a bucket.
+    const hi = 1.55 * Math.exp(-Math.pow((u - 0.27) / 0.055, 2))
+      + 0.22 * Math.exp(-Math.pow((u - 0.62) / 0.16, 2));
+    const k = 0.46 + hi;
+    const cool = Math.max(0, 1 - hi) * 12;
+    ag.fillStyle = `rgb(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k + cool * 0.35))},${Math.min(255, Math.round(wallBase[2] * k + cool))})`;
     ag.fillRect(WX + i, 0, 1, AT);
   }
+  // a thin bright rim at the very top of the wall: the cut edge of the glass
+  ag.fillStyle = "rgba(248,252,255,0.92)";
+  ag.fillRect(WX, AT * 0.055, WW, AT * 0.022);
+  ag.fillStyle = "rgba(210,224,236,0.55)";
+  ag.fillRect(WX, AT * 0.078, WW, AT * 0.012);
+  // a thick dark line at the base: a glass bottom is thicker and darker
+  ag.fillStyle = "rgba(38,44,52,0.78)";
+  ag.fillRect(WX, AT * 0.905, WW, AT * 0.032);
+  ag.fillStyle = "rgba(120,134,148,0.45)";
+  ag.fillRect(WX, AT * 0.885, WW, AT * 0.018);
   const grad = ag.createLinearGradient(0, 0, 0, AT);
   grad.addColorStop(0, "rgba(255,255,255,0.18)");
   grad.addColorStop(0.5, "rgba(0,0,0,0)");
