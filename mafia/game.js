@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1349';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1349';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1349';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1349';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1349';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1349';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1349';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1349';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1512';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1512';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1512';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1512';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1512';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1512';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1512';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1512';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -81,6 +81,10 @@ const canvas = document.getElementById('c');
 const LITE = new URLSearchParams(location.search).has('lite');
 const NOEYES = new URLSearchParams(location.search).has('noeyes');   // مشهد العين من Muse ثقيل — مفتاح للتحقق وللأجهزة الضعيفة
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// الموديلات ستاتيك (مفيش عظام) — فبنقصّ الجسم عند مستوى القعدة عشان يبان قاعد على الكرسي
+renderer.localClippingEnabled = true;
+const SEAT_TOP = 0.41;   // القص تحت مستوى القعدة بـ٥ سم — الرجلين مش متقطوعة من فوق الكرسي
+const SEAT_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT_TOP);
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
 const DEVICE_DPR = window.devicePixelRatio || 1;
 const WEAK = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
@@ -904,7 +908,11 @@ function swapSeatModel(path) {
     m.rotation.copy(o.model.rotation);
     m.scale.copy(o.model.scale);
     m.visible = o.model.visible;
-    m.traverse(x => { if (x.isMesh) x.castShadow = false; });
+    m.traverse(x => {
+      if (!x.isMesh) return;
+      x.castShadow = false;
+      if (x.material) { x.material.clippingPlanes = [SEAT_PLANE]; x.material.clipShadows = false; x.material.needsUpdate = true; }
+    });
     charGroup.add(m);
     charGroup.remove(o.model);
     o.model = m; o.swapped = true;
@@ -1168,6 +1176,7 @@ function buildTableAndSeats() {
       chair.position.set(seat.x, -b.min.y, seat.z);
       chair.rotation.y = seat.rot + Math.PI;   // الكرسي يبقى ضهره بره والقعدة قصاد الطاولة
       tableGroup.add(chair);
+      var __chairRef = chair;
     }
     ensureCharLoaded(c.slug, i);   // بينزل في الخلفية وبيتبدّل في الكرسي أول ما يوصل
     const model = cloneModel('./assets/chars-opt/' + c.slug + '.glb') || fallbackCharModel(i);
@@ -1178,8 +1187,19 @@ function buildTableAndSeats() {
       const wv = 0.96 + ((i * 3) % 4) * 0.03;          // عرض
       model.scale.set(model.scale.x * wv, model.scale.y * hv, model.scale.z * wv);
       const outX = seat.x, outZ = seat.z;   // نفس مكان الكرسي بالظبط
-      model.position.set(outX, -info.bottom - 0.62, outZ);
-      model.traverse(o => { if (o.isMesh) o.castShadow = false; });
+      // بيبدأوا واقفين ورا الكرسي وبعدين يقعدوا (انيميشن الجلوس)
+      const rOut = Math.hypot(outX, outZ) || 1;
+      const standX = outX + (outX / rOut) * 0.85, standZ = outZ + (outZ / rOut) * 0.85;
+      model.position.set(standX, -info.bottom, standZ);
+      model.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = false;
+        if (o.material) {
+          o.material.clippingPlanes = [SEAT_PLANE];
+          o.material.clipShadows = false;
+          o.material.needsUpdate = true;
+        }
+      });
       model.rotation.y = Math.atan2(-outX, -outZ);
       charGroup.add(model);
       const label = makeLabel(c.name);
@@ -1187,7 +1207,7 @@ function buildTableAndSeats() {
       label.userData.home = new THREE.Vector3(outX, 0, outZ);
       charGroup.add(label);
       const bb = new THREE.Box3().setFromObject(model);
-      charObjs.push({ model, label, seat, pid: i, headY: bb.max.y, footY: bb.min.y,
+      charObjs.push({ model, label, seat, pid: i, headY: bb.max.y, footY: bb.min.y, standY: -info.bottom, chair: __chairRef,
         baseRot: model.rotation.y, basePos: new THREE.Vector3(outX, -info.bottom, outZ) });
     }
   });
@@ -1336,6 +1356,29 @@ function phaseBanner(text, hold = 1800) {
   }, hold);
 }
 function trialBanner(hold = 2600) { phaseBannerQueued('بدأت المحاكمة', hold); }
+/* ---------- كت سين «بدأت المحاكمة»: صوت مرعب (WebAudio) + كاميرا واسعة بتتحرك ---------- */
+let trialSceneDone = false;
+function trialCutscene() {
+  if (trialSceneDone) return;
+  trialSceneDone = true;
+  try { SFX.scare(); } catch (e) {}
+  try {
+    if (!document.getElementById('cineFix')) {          // تنسيق الكت سين (طبقة الربط بس)
+      const st = document.createElement('style'); st.id = 'cineFix';
+      st.textContent = 'body.cine #log{display:none!important}' +
+                       'body.cine .trial-banner{top:9%!important;left:50%!important;right:auto!important;' +
+                       'transform:translateX(-50%)!important;width:86%!important;text-align:center!important;z-index:10060!important}';
+      document.head.appendChild(st);
+    }
+    document.body.classList.add('cine');
+    setTimeout(() => document.body.classList.remove('cine'), 5400);
+  } catch (e) {}
+  try { phaseBanner('بدأت المحاكمة', 3200); } catch (e) {}   // مباشرة مش من الطابور — عشان تظهر في لحظتها
+  try { cameraTo([-2.4, 5.0, 8.2], [0, 0.9, 0], 2600); } catch (e) {}
+  setTimeout(() => { try { cameraTo([1.6, 3.4, 7.0], [0, 1.05, 0], 1900); } catch (e) {} }, 2300);
+  setTimeout(() => { try { speakTrial(); } catch (e) {} }, 900);
+}
+
 function speakTrial() {
   let spoken = false;
   try {
@@ -1355,7 +1398,7 @@ function speakTrial() {
   } catch (e) { spoken = false; }
   thunder();
   try { judgeDealCards(8); } catch (e) {}      // الحكم بيوزّع الكروت
-  trialBanner(spoken ? 2200 : 3200);
+  if (!trialSceneDone) trialBanner(spoken ? 2200 : 3200);   // الكت سين بيعرضها بنفسه
   return spoken;
 }
 
@@ -1564,24 +1607,29 @@ function goodAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 
 
 /* ---------- everyone takes their chair when the session starts ---------- */
 let seated = false;
+const SIT_DROP = 0.41;      // قد إيه المجسم ينزل عشان الحوض يقع على القعدة (مش يتخرم فيها)
 function sitAll(done) {
   if (seated) return done && done();
   seated = true;
-  const DUR = 1500, t0 = performance.now();
+  const DUR = 1700, t0 = performance.now();
   charObjs.forEach((o, i) => { o.sitStart = t0 + i * 55; });
   const from = charObjs.map(o => o.model.position.clone());
   const to = charObjs.map(o => {
     const dx = o.seat.x, dz = o.seat.z, L = Math.hypot(dx, dz) || 1;
-    return new THREE.Vector3(dx - (dx / L) * 0.06, o.model.position.y + 0.02, dz - (dz / L) * 0.06);
+    const sy = (o.standY != null ? o.standY : o.model.position.y);
+    // قاعد: متقدّم شوية ناحية الطاولة (ضهره على الضهر) ونازل لمستوى القعدة
+    return new THREE.Vector3(dx - (dx / L) * 0.10, sy - SIT_DROP, dz - (dz / L) * 0.10);
   });
   function step() {
     const now = performance.now();
     let finished = true;
     charObjs.forEach((o, i) => {
+      if (!o || !o.model) return;
       const k = Math.max(0, Math.min(1, (now - o.sitStart) / DUR));
       if (k < 1) finished = false;
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       o.model.position.lerpVectors(from[i], to[i], e);
+      o.baseY = o.model.position.y;
       o.label.position.set(o.model.position.x, 1.50 - 0.26 * e, o.model.position.z);
       if (o.label.userData.home) o.label.userData.home.set(o.model.position.x, 0, o.model.position.z);
     });
@@ -1601,6 +1649,8 @@ function refreshVisuals() {
         if (m.isMesh && m.material) {
           m.material.transparent = !alive;
           m.material.opacity = alive ? 1 : 0.34;
+          const wantClip = alive ? [SEAT_PLANE] : null;
+          if (m.material.clippingPlanes !== wantClip) { m.material.clippingPlanes = wantClip; m.material.needsUpdate = true; }
         }
       });
       o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
@@ -2745,11 +2795,12 @@ function charTick() {
     // خارج من اللعبة: يميل وينزل
     const dead = !!(p && !p.alive);
     o._deadK = Math.max(0, Math.min(1, (o._deadK || 0) + (dead ? 0.02 : -0.04)));
+    const by = (o.baseY != null) ? o.baseY : o._base.y;   // مستوى القاعدة — بيتغيّر لما الشخصية تقعد
     if (o._deadK > 0) {
       rx += o._deadK * 0.85;
-      m.position.y = o._base.y - o._deadK * 0.28;
+      m.position.y = by - o._deadK * 0.28;
     } else {
-      m.position.y = o._base.y;
+      m.position.y = by;
     }
     m.rotation.x = o._base.rx + rx;
     m.rotation.z = rz;
@@ -3284,15 +3335,17 @@ function wireUI() {
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
-    sitAll(() => setTimeout(() => speakTrial(), 400));
+    sitAll();
+    setTimeout(() => trialCutscene(), 2900);   // بعد ما الكل يقعد (١.٧ث + تدرّج) */
+
     if (JUDGE.on) {
-      setTimeout(() => { judgeCamera(); judgeRender(); }, 2200);
-      setTimeout(() => startNight(), 2600);
+      setTimeout(() => { judgeCamera(); judgeRender(); }, 7000);
+      setTimeout(() => startNight(), 7600);
       setInterval(() => { if (JUDGE.on) judgeRender(); }, 2500);
       return;
     }
-    setTimeout(() => { if (!NOEYES && !eyeEnter()) console.warn('eye: no seat'); }, 2200);
-    setTimeout(() => startNight(), 2600);
+    setTimeout(() => { if (!NOEYES && !eyeEnter()) console.warn('eye: no seat'); }, 7000);
+    setTimeout(() => startNight(), 7600);
   };
 }
 
@@ -3445,6 +3498,57 @@ window.__judgeDemo = () => {
   JUDGE.on = true;
   judgeRender();
 };
+window.__charBones = () => {
+  const o = charObjs[0];
+  if (!o || !o.model) return null;
+  const bones = [];
+  let skinned = 0;
+  o.model.traverse(x => {
+    if (x.isSkinnedMesh) skinned++;
+    if (x.isBone) bones.push(x.name);
+  });
+  const bb = new THREE.Box3().setFromObject(o.model);
+  return { skinned, bones: bones.slice(0, 60), nBones: bones.length,
+    y: +o.model.position.y.toFixed(2), top: +bb.max.y.toFixed(2), bottom: +bb.min.y.toFixed(2),
+    seat: o.seat ? { x: +o.seat.x.toFixed(2), z: +o.seat.z.toFixed(2) } : null, standY: o.standY };
+};
+window.__clipInfo = (idx) => {
+  const o = charObjs[idx || 0];
+  if (!o) return null;
+  const mats = {}; let meshes = 0, clipOn = 0;
+  o.model.traverse(m => {
+    if (!m.isMesh) return; meshes++;
+    const arr = Array.isArray(m.material) ? m.material : [m.material];
+    arr.forEach(x => {
+      if (!x) return;
+      mats[x.type] = (mats[x.type] || 0) + 1;
+      if (x.clippingPlanes && x.clippingPlanes.length) clipOn++;
+    });
+  });
+  const bb = new THREE.Box3().setFromObject(o.model);
+  return { rendererClip: renderer.localClippingEnabled, meshes, clipOn, mats,
+    bboxY: [+bb.min.y.toFixed(2), +bb.max.y.toFixed(2)],
+    pos: o.model.position.toArray().map(n => +n.toFixed(2)), seatTop: SEAT_TOP };
+};
+
+window.__sitState = () => ({ seated, list: charObjs.slice(0, 4).map(o => ({
+  y: +o.model.position.y.toFixed(2), x: +o.model.position.x.toFixed(2), z: +o.model.position.z.toFixed(2),
+  seat: [+o.seat.x.toFixed(2), +o.seat.z.toFixed(2)], standY: o.standY != null ? +o.standY.toFixed(2) : null,
+  chair: o.chair ? { x: +o.chair.position.x.toFixed(2), y: +o.chair.position.y.toFixed(2), z: +o.chair.position.z.toFixed(2), gy: +o.chair.parent.position.y.toFixed(2) } : null })) });
+window.__camSeat = (idx, side) => {
+  const o = charObjs[idx || 0];
+  if (!o) return null;
+  const c = o.seat;
+  const L = Math.hypot(c.x, c.z) || 1;
+  const tx = c.x / L, tz = c.z / L;         // اتجاه من المركز للكرسي
+  const px = -tz, pz = tx;                   // عمودي عليه
+  const y = 1.15;
+  if (side) camera.position.set(c.x + px * 3.2 - tx * 0.6, 1.5, c.z + pz * 3.2 - tz * 0.6);
+  else camera.position.set(c.x - tx * 3.8, 1.6, c.z - tz * 3.8);
+  camera.lookAt(c.x, 0.8, c.z);
+  camera.updateMatrixWorld();
+  return { pos: camera.position.toArray().map(n => +n.toFixed(2)), seat: [+c.x.toFixed(2), +c.z.toFixed(2)] };
+};
 window.__judgeOff = () => { try { JUDGE.on = false; judgeRender(); return true; } catch (e) { return 'ERR ' + e.message; } };
 window.__labelX = () => charObjs.filter(o => o.label && o.label.visible).map(o => {
   const v = new THREE.Vector3().copy(o.label.position).project(camera);
@@ -3503,7 +3607,7 @@ function animate() {
   qualityTick(1 / 60);
   if (FP.active) {
     charObjs.forEach(o => { if (o.label) o.label.visible = false; });
-    camera.rotation.set(FP.pitch, FP.yaw, 0);
+    if (!window.__freezeCam) camera.rotation.set(FP.pitch, FP.yaw, 0);
     if (FP.handRig) {
       camera.updateMatrixWorld();
       FP.handRig.position.set(0.22, -0.28, -0.55).applyQuaternion(camera.quaternion).add(camera.position);
@@ -3566,7 +3670,7 @@ function animate() {
       });
     }
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
-    if (EYE.on) eyeUpdate(); else controls.update();
+    if (EYE.on) eyeUpdate(); else if (!window.__freezeCam) controls.update();
   }
   const t = performance.now() * 0.001;
   if (JUDGE.mixer) { try { JUDGE.mixer.update(1 / 60); } catch (e) {} }

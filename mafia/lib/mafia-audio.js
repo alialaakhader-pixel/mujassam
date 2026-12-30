@@ -148,6 +148,15 @@ export function createMafiaAudio(opts = {}) {
       tone({ freq: 320, freqEnd: 70, type: 'sawtooth', dur: 0.35, vol: 0.3 });
       tone({ freq: 62, type: 'sine', at: 0.06, dur: 0.5, vol: 0.35 });
     },
+    scare() { // كت سين «بدأت المحاكمة»: دقّة عميقة + رعدة + نَفَس صاعد + جرس بعيد
+      tone({ freq: 55, freqEnd: 30, type: 'sine', dur: 1.7, vol: 0.55 });
+      tone({ freq: 110, freqEnd: 68, type: 'triangle', at: 0.02, dur: 1.2, vol: 0.22 });
+      noise({ at: 0, dur: 2.4, vol: 0.3, filterFreq: 240, filterEnd: 80, type: 'lowpass', q: 0.7 });
+      noise({ at: 0.45, dur: 1.5, vol: 0.16, filterFreq: 600, filterEnd: 2600, type: 'bandpass', q: 1.1 });
+      tone({ freq: 880, type: 'sine', at: 1.0, dur: 2.6, vol: 0.1 });
+      tone({ freq: 60, type: 'sine', at: 1.9, dur: 0.22, vol: 0.42 });
+      tone({ freq: 60, type: 'sine', at: 2.35, dur: 0.2, vol: 0.32 });
+    },
     silence() { // مسكّت: صوت مكتوم + «شششش»
       noise({ dur: 0.5, vol: 0.3, filterFreq: 2200, filterEnd: 400, q: 0.8 });
       tone({ freq: 220, freqEnd: 110, type: 'sine', dur: 0.6, vol: 0.18 });
