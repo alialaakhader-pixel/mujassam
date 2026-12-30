@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1551';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1551';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1551';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1551';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1551';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1551';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1551';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1551';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1628';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1628';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1628';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1628';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1628';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1628';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1628';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1628';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -1773,7 +1773,7 @@ function startNight() {
   S.mutedToday = null;
   setNightMood(true);
   log('الحكم: الليل بدأ. كل واحد يغمض عينه، والمافيا تصحى.', 'ليل');
-  judgeSay('الليل جه… وواحد فيكم مش هيفتح عينه.');
+  judgeSay('على الجميع إغماض أعينهم… بدأ الليل.', 2600);
   if (!JUDGE.on) eyesClose();
   const steps = [];
   if (mafiaAlive().length) steps.push(mafiaStep);
@@ -1787,12 +1787,28 @@ function startNight() {
 function runSteps(steps, done) {
   if (!steps.length) return done();
   const step = steps.shift();
+  const nm = step.name || '';
+  let moved = false;
+  const next = () => {
+    if (moved) return; moved = true;
+    clearTimeout(hardT);
+    try { turnClockEnd(); } catch (e) {}
+    const gap = Math.max(1, pt('nightGap')) * 1000;
+    try { judgeSay('شكراً… أغمضوا أعينكم.', Math.min(1800, gap)); } catch (e) {}
+    setTimeout(() => runSteps(steps, done), gap + 250);
+  };
+  // لو اللاعب ما اختارش قبل الوقت: تخطي (مش اختيار عشوائي)
+  const dur = Math.max(2, pt(STEP_TIME[nm] || 'mafia')) * 1000;
+  const hardT = setTimeout(() => {
+    try { log('الحكم: انتهى الوقت — تخطي الاختيار.', 'تنبيه'); } catch (e) {}
+    try { fpClearHitBoxes(); } catch (e) {}
+    next();
+  }, dur);
   try {
-    step(() => runSteps(steps, done));
+    step(next);
   } catch (e) {
-    // خطوة وقعت ما توقفش الليل كله
-    try { window.__stepErr = (step.name || '?') + ': ' + (e && e.message); } catch (_) {}
-    runSteps(steps, done);
+    try { window.__stepErr = (nm || '?') + ': ' + (e && e.message); } catch (_) {}
+    next();
   }
 }
 
@@ -1904,7 +1920,7 @@ function pickAITarget(actor, candidates, teammates = []) {
 }
 
 function doctorStep(next) {
-  judgeSay('الطبيب… يختار مين يفضل عايش الليلة.', 1300, { night: true });
+  judgeSay('ليستيقظ الطبيب… اختر الشخص الذي تريد حمايته.', 2400, { night: true });
   const doc = alivePlayers().find(p => p.role === 'doctor');
   if (!doc) return next();
   if (doc.isHuman) {
@@ -1935,7 +1951,7 @@ function doctorStep(next) {
 }
 
 function silencerStep(next) {
-  judgeSay('المافيا… عايزة حد يسكت… اختاروا.', 1300, { night: true });
+  judgeSay('لتستيقظ مافيا التسكيت… اختاروا اللاعب الذي لن يستطيع الكلام غداً.', 2600, { night: true });
   const s = alivePlayers().find(p => p.role === 'silencer');
   if (!s) return next();
   if (s.isHuman) {
@@ -1964,7 +1980,7 @@ function silencerStep(next) {
 }
 
 function detectiveStep(next) {
-  judgeSay('المحقق… شوف مين بيخبي.', 1300, { night: true });
+  judgeSay('ليستيقظ المحقق… اختر الشخص الذي تريد فحصه.', 2400, { night: true });
   const d = alivePlayers().find(p => p.role === 'detective');
   if (!d) return next();
   if (d.isHuman) {
@@ -2030,7 +2046,7 @@ function sniperStep(next) {
 }
 
 function resolveNight() {
-  judgeSay('النهار طلع… عدّوا اللي فاضل.');
+  judgeSay('صباح الخير… لكن يبدو أن الليل لم يمر بسلام.', 2400);
   const deaths = [];
   if (S.kill != null && S.kill !== S.protect) deaths.push({ id: S.kill, cause: 'مافيا' });
   if (S.shot != null && S.shot !== S.protect && !deaths.some(d => d.id === S.shot)) deaths.push({ id: S.shot, cause: 'قناص' });
@@ -2129,7 +2145,7 @@ function startDayInner() {
   S.discussing = false; S.votingNow = false; S.publicAccused = null; S.revoted = false;
   bannerFlush();                       // مفيش بانر ليل بيتسرّب للنهار
   try { judgeHud(); } catch (e) {}
-  judgeSay('النهار طلع. عدّوا اللي فاضل.');
+  judgeSay('انتهى الليل… على الجميع فتح أعينهم.', 2400);
   if (!JUDGE.on) phaseBannerQueued('النهار — اليوم ' + S.day, 1800);
   try { logToggle(false); } catch (e) {}      // النهار: السجل مطوي افتراضيًا
   S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
@@ -2261,6 +2277,17 @@ const FAST_TIMERS = typeof globalThis !== 'undefined' && !!globalThis.__MAFIA_FA
 const TURN_MS_AI = FAST_TIMERS ? 2 : 2200;
 const TURN_MS_HUMAN = FAST_TIMERS ? 2 : 60000;
 const TURN_MS_DEF = FAST_TIMERS ? 2 : 45000;
+/* مدة كل مرحلة (ثانية) — من دليل التشغيل الرسمي. SETTINGS.times بيعدّلها */
+const PHASE_TIMES = { intro: 15, discussion: 150, accuse: 30, reply: 15, nominate: 10, defend: 20,
+  vote: 10, tieDefend: 15, tieVote: 10, mafia: 15, doctor: 10, detective: 10, sniper: 12,
+  sniperConfirm: 5, silencer: 10, avenger: 10, nightGap: 2, dawn: 3 };
+function pt(name) {
+  const o = (typeof SETTINGS !== 'undefined' && SETTINGS && SETTINGS.times) || {};
+  const v = o[name];
+  return (typeof v === 'number' && v > 0) ? v : (PHASE_TIMES[name] || 10);
+}
+const STEP_TIME = { mafiaStep: 'mafia', doctorStep: 'doctor', detectiveStep: 'detective',
+  sniperStep: 'sniper', silencerStep: 'silencer', avengerStep: 'avenger' };
 let turnId = null, turnTickId = null;
 function turnClockEnd() {
   if (turnId) { clearTimeout(turnId); turnId = null; }
@@ -2268,7 +2295,8 @@ function turnClockEnd() {
   const el = $('turn');
   if (el) { el.classList.remove('on'); el.style.display = 'none'; el.classList.remove('warn'); }
 }
-function turnClock(label, ms, onDone) {
+const TURN = { paused: false, deadline: 0, total: 0, onDone: null, label: '' };
+function turnClock(label, ms, onDone, opts) {
   turnClockEnd();
   const el = $('turn'), who = $('turnWho'), tt = $('turnT'), bar = $('turnBar');
   if (!el) { if (onDone) setTimeout(onDone, ms); return; }
@@ -2276,21 +2304,44 @@ function turnClock(label, ms, onDone) {
   if (who) who.textContent = label;
   const total = Math.max(1, Math.round(ms));
   const stepMs = FAST_TIMERS ? 1 : 200;
-  const deadline = Date.now() + total;
-  let left = total;
+  TURN.total = total; TURN.deadline = Date.now() + total; TURN.onDone = onDone || null;
+  TURN.paused = false; TURN.label = label || '';
   const paint = () => {
-    left = Math.max(0, deadline - Date.now());
+    const left = Math.max(0, TURN.deadline - Date.now());
     if (tt) tt.textContent = Math.ceil(left / 1000) + ' ث';
-    if (bar) bar.style.width = Math.max(0, Math.min(100, (left / total) * 100)).toFixed(1) + '%';
-    if (el) el.classList.toggle('warn', left <= 10000);
+    if (bar) bar.style.width = Math.max(0, Math.min(100, (left / TURN.total) * 100)).toFixed(1) + '%';
+    if (el) {
+      el.classList.toggle('warn', left <= 10000 && left > 5000);   // تنبيه ١٠ ث
+      el.classList.toggle('warn2', left <= 5000);                  // تنبيه ٥ ث
+    }
+    return left;
   };
   paint();
   const tickFn = () => {
-    if (Date.now() >= deadline) { turnClockEnd(); if (onDone) onDone(); return; }
-    paint();
+    if (TURN.paused) { turnTickId = setTimeout(tickFn, stepMs); return; }
+    const left = paint();
+    if (left <= 0) { const cb = TURN.onDone; turnClockEnd(); if (cb) cb('timeout'); return; }
     turnTickId = setTimeout(tickFn, stepMs);
   };
   turnTickId = setTimeout(tickFn, stepMs);
+}
+function turnPause() {
+  if (TURN.paused || !turnTickId) return false;
+  TURN.paused = true; TURN.leftAtPause = Math.max(0, TURN.deadline - Date.now());
+  try { hint('الجولة متوقفة مؤقتًا'); } catch (e) {}
+  return true;
+}
+function turnResume() {
+  if (!TURN.paused) return false;
+  TURN.paused = false; TURN.deadline = Date.now() + (TURN.leftAtPause || 0);
+  try { hint('كمّلنا'); } catch (e) {}
+  return true;
+}
+/* الحكم يقول الجملة الأول، والمؤقت يبدأ بعد ما تخلص */
+function judgeThenClock(line, label, durSec, onDone, opts) {
+  const ms = (opts && opts.sayMs) || Math.min(4200, 1100 + String(line || '').length * 55);
+  try { judgeSay(line, ms, opts); } catch (e) {}
+  setTimeout(() => { try { turnClock(label, Math.max(2, durSec) * 1000, onDone); } catch (e) {} }, ms + 180);
 }
 
 function discussion() {
@@ -2369,7 +2420,7 @@ function humanTurn() {
     hint('انت مسكّت النهاردة — تقدر تسمع بس');
     return;
   }
-  turnClock('دورك — دقيقة', TURN_MS_HUMAN, () => { hint('خلص وقتك، للتصويت'); voting(); });
+  turnClock('دورك — ' + Math.round(pt('discussion')) + ' ث', pt('discussion') * 1000, () => { hint('خلص وقتك، للتصويت'); voting(); });
   setActions([
     { label: 'اتهم حد', cls: 'primary', onClick: () => { turnClockEnd(); accusePick(); } },
     { label: 'اسكت واسمع', cls: 'ghost', onClick: () => { turnClockEnd(); voting(); } },
@@ -2401,7 +2452,7 @@ function voting(onlyIds) {
   S.votingNow = true;
   turnClockEnd();
   const allowed = onlyIds && onlyIds.length ? new Set(onlyIds) : null;   // إعادة تصويت: المتعادلين بس
-  judgeSay('اتكلموا… بس كل كلمة بتتحسب.');
+  judgeSay('حان وقت التصويت… اختاروا الآن.', 2000);
   try { $('log').classList.remove('on'); } catch (e) {}   // اللوج يتطوى وقت التصويت
   const alive = alivePlayers();
   const tally = {};
@@ -2537,7 +2588,7 @@ function showDefense(target) {
   card.innerHTML = `<h2>دفاع أخير: ${target.name}</h2>
     <p id="defLine" class="muted">…</p>
     <div class="defbar"><span id="defBar"></span></div>
-    <p id="defClock" class="muted defclock">متبقي ${Math.round(TURN_MS_DEF / 1000)} ثانية للتصويت</p>
+    <p id="defClock" class="muted defclock">متبقي ${Math.round(pt('vote'))} ثانية للتصويت</p>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="defKeep">خلّص الدفاع — للتصويت النهائي</button>
     </div>`;
@@ -2639,7 +2690,7 @@ function startDefTimer(card) {
   const bar = card.querySelector('#defBar');
   const clock = card.querySelector('#defClock');
   const keep = card.querySelector('#defKeep');
-  const total = Math.max(1, Math.round(TURN_MS_DEF));
+  const total = Math.max(1, Math.round(pt('vote')));
   const stepMs = FAST_TIMERS ? 1 : 200;
   const deadline = Date.now() + total;
   let left = total, done = false;
@@ -2695,7 +2746,7 @@ function endGame(team) {
   try { const hud = document.getElementById('judgeHud'); if (hud) hud.style.display = 'none'; } catch (e) {}
   try { const jb = document.getElementById('judgeBanner'); if (jb) { jb.style.display = 'none'; jb.style.opacity = '0'; } } catch (e) {}
   try { SFX.reveal(); } catch (e) {}
-  judgeSay(team === 'mafia' ? 'المافيا كسبت. اللعبة خلصت.' : 'الصالحون كسبوا. اللعبة خلصت.');
+  judgeSay(team === 'mafia' ? 'انتصرت المافيا.' : 'انتصر الصالحون.', 2200);
   S.over = true;
   setActions([]);
   // شاشة النتيجة لازم تبان فوق مشهد العين — ننضّف الـoverlay الأول
@@ -3415,6 +3466,38 @@ function wireUI() {
     showScreen('roleScreen');
     cameraTo([0, 3.5, 7.4], [0, 1.15, 0], 1600);
   };
+  // لوحة توقيتات الجولة — قابلة للتعديل قبل البدء (دليل التشغيل، قسم ٤)
+  try {
+    const host = document.getElementById('startScreen');
+    if (host && !document.getElementById('timesPanel')) {
+      const box = document.createElement('div');
+      box.id = 'timesPanel'; box.className = 'card'; box.style.marginTop = '10px'; box.style.padding = '10px 12px';
+      const ttl = document.createElement('div');
+      ttl.className = 'muted'; ttl.style.marginBottom = '6px'; ttl.textContent = 'توقيتات الجولة (ثانية)';
+      box.appendChild(ttl);
+      const grid = document.createElement('div');
+      grid.className = 'row'; grid.style.flexWrap = 'wrap'; grid.style.gap = '8px';
+      const F = [['discussion', 'النقاش'], ['accuse', 'التبرير'], ['reply', 'التعقيب'], ['nominate', 'الترشيح'],
+                 ['defend', 'الدفاع'], ['vote', 'التصويت'], ['mafia', 'المافيا'], ['doctor', 'الطبيب'],
+                 ['detective', 'المحقق'], ['sniper', 'القناص'], ['silencer', 'التسكيت']];
+      SETTINGS.times = SETTINGS.times || {};
+      F.forEach(([k, label]) => {
+        const w = document.createElement('label');
+        w.className = 'muted'; w.style.fontSize = '12px'; w.style.display = 'inline-flex'; w.style.alignItems = 'center'; w.style.gap = '4px';
+        w.textContent = label;
+        const inp = document.createElement('input');
+        inp.type = 'number'; inp.min = '2'; inp.max = '300'; inp.value = pt(k);
+        inp.style.width = '60px'; inp.style.padding = '4px 6px';
+        inp.onchange = () => {
+          const v = Math.max(2, Math.min(300, +inp.value || pt(k)));
+          SETTINGS.times[k] = v; inp.value = v;
+        };
+        w.appendChild(inp); grid.appendChild(w);
+      });
+      box.appendChild(grid); host.appendChild(box);
+    }
+  } catch (e) { try { console.error('timesPanel', e && e.message); } catch (_) {} }
+
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
@@ -3455,6 +3538,11 @@ window.__setPhase = (night) => {
 };
 window.__charTick = () => { try { charTick(); return true; } catch (e) { return false; } };
 window.__startDay = () => { try { startDay(); return true; } catch (e) { return 'ERR ' + e.message; } };
+window.__pauseRound = () => turnPause();
+window.__resumeRound = () => turnResume();
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !e.target.closest('input,textarea')) { e.preventDefault(); (TURN.paused ? turnResume() : turnPause()); }
+});
 window.__turnDemo = (label, ms) => { try { turnClock(label || 'دورك — دقيقة', ms || TURN_MS_HUMAN, () => {}); return true; } catch (e) { return 'ERR ' + e.message; } };
 window.__defDemo = () => { try { const t = alivePlayers().find(p => p.alive && !p.isHuman) || alivePlayers()[0]; if (!t) return 'no players'; showDefense(t); return t.name; } catch (e) { return 'ERR ' + e.message; } };
 window.__agreeOpen = () => { try { openAgreement(); return true; } catch (e) { return 'ERR ' + e.message; } };
