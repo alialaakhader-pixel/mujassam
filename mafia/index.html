@@ -153,7 +153,7 @@
   /* بانر شغال = شرائح الأسماء وقائمة الأسماء مستخبية عشان مفيش نص فوق نص */
   body.banner-on #fpHits, body.banner-on #fpFallback{visibility:hidden!important}
   body.banner-on #judgeBanner{z-index:39}
-  .trial-banner{font-size:clamp(22px,7vw,52px);padding-top:56px}   /* النص تحت الهيدر مش فوقه */
+  .trial-banner{font-size:clamp(22px,7vw,52px);box-sizing:border-box;padding:104px 18px 152px;text-align:center;overflow-wrap:anywhere}   /* النص تحت الهيدر وفوق الأزرار */
 
   /* مؤقت الدور */
   .turn{position:fixed;right:10px;top:96px;z-index:10062;display:none;align-items:center;gap:8px;
@@ -281,8 +281,8 @@
 
 
 <script type="importmap">
-{"imports":{"three":"./lib/three.module.js?v=20261230-1148","three/addons/":"./lib/"}}
+{"imports":{"three":"./lib/three.module.js?v=20261230-1204","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261230-1148"></script>
+<script type="module" src="./game.js?v=20261230-1204"></script>
 </body>
 </html>

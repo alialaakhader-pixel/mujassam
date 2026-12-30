@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1148';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1148';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1148';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1148';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1148';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1148';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1148';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1148';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1204';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1204';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1204';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1204';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1204';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1204';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1204';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1204';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -519,6 +519,22 @@ function fpHeadPos(p) {
   const k = 0.95;
   return new THREE.Vector3(seat.x * k, 1.62, seat.z * k);
 }
+function fpAimName(txt) {
+  let el = document.getElementById('fpAimName');
+  if (!txt) { if (el) el.style.display = 'none'; return el; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'fpAimName';
+    el.style.cssText = 'position:fixed;top:56%;left:50%;transform:translateX(-50%);z-index:41;' +
+      'background:rgba(12,10,12,.9);border:1px solid rgba(212,175,55,.5);border-radius:10px;' +
+      'padding:5px 14px;color:#f6e9c8;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;' +
+      'display:none;pointer-events:none;white-space:nowrap';
+    document.body.appendChild(el);
+  }
+  el.textContent = String(txt);
+  el.style.display = 'block';
+  return el;
+}
 function fpNameEl() {
   let el = document.getElementById('fpName');
   if (!el) {
@@ -539,6 +555,7 @@ function enterFP(player, onPick, mode) {
     return;
   }
   FP.active = true; FP.onPick = onPick; FP.mode = mode || 'kill'; FP.confirmT = 0; FP.shooter = player; FP.noChips = true;
+  try { judgeHud(); } catch (e) {}
   // الحكم بيقف في الناحية المقابلة للاعب عشان يبان في الكادر
   try { placeJudgeFacing(player); } catch (e) {}
   FP.show = true;
@@ -583,7 +600,7 @@ function aimAtTableCentre(self) {
   const list = fpSelectable();
   if (!list.length) return;
   const c = new THREE.Vector3();
-  list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 1.05, o.model.position.z)));   // مستوى الوشوش
+  list.forEach(o => c.add(new THREE.Vector3(o.model.position.x, 0.95, o.model.position.z)));   // مستوى الوشوش
   c.multiplyScalar(1 / list.length);
   // نصوّب على الطاولة والوشوش، ونرفع النظرة شوية ناحية الحكم — بس من غير ما نبص للسقف
   const aim = c.clone();
@@ -593,7 +610,7 @@ function aimAtTableCentre(self) {
   }
   const d = aim.clone().sub(camera.position);
   FP.yaw = Math.atan2(-d.x, -d.z);
-  FP.pitch = Math.max(-0.42, Math.min(0.06, Math.atan2(d.y, Math.hypot(d.x, d.z))));
+  FP.pitch = Math.max(-0.88, Math.min(-0.16, Math.atan2(d.y, Math.hypot(d.x, d.z)) - 0.19));
   camera.rotation.set(FP.pitch, FP.yaw, 0);
   camera.updateMatrixWorld();
   // لو نص اللاعبين مش في الكادر، نوسّع الزاوية
@@ -1164,6 +1181,7 @@ function buildTableAndSeats() {
       charGroup.add(model);
       const label = makeLabel(c.name);
       label.position.set(outX, 1.46, outZ);
+      label.userData.home = new THREE.Vector3(outX, 0, outZ);
       charGroup.add(label);
       const bb = new THREE.Box3().setFromObject(model);
       charObjs.push({ model, label, seat, pid: i, headY: bb.max.y, footY: bb.min.y,
@@ -1562,6 +1580,7 @@ function sitAll(done) {
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       o.model.position.lerpVectors(from[i], to[i], e);
       o.label.position.set(o.model.position.x, 1.98 - 0.44 * e, o.model.position.z);
+      if (o.label.userData.home) o.label.userData.home.set(o.model.position.x, 0, o.model.position.z);
     });
     if (!finished) requestAnimationFrame(step);
     else if (done) done();
@@ -1628,6 +1647,7 @@ function eyesDay() {
 }
 
 function startNight() {
+  try { judgeHud(); } catch (e) {}
   S.started = true;   // الجولة بدأت: نحمّل كل موديلات الكراسي
   try { S.cast.forEach((c, i) => ensureCharLoaded(c.slug, i)); } catch (e) {}
   try { scheduleSwaps(); } catch (e) {}
@@ -1945,6 +1965,7 @@ function startDay() {
   phaseChip();
   S.discussing = false; S.votingNow = false; S.publicAccused = null; S.revoted = false;
   bannerFlush();                       // مفيش بانر ليل بيتسرّب للنهار
+  try { judgeHud(); } catch (e) {}
   judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
   if (!JUDGE.on) phaseBannerQueued('النهار — اليوم ' + S.day, 1800);
   try { logToggle(false); } catch (e) {}      // النهار: السجل مطوي افتراضيًا
@@ -2788,6 +2809,36 @@ function bannerPump() {
   }, job.ms);
 }
 
+// شريط الحكم: صورته واسمه وآخر سطر قاله — ثابت في كل الأوضاع
+function judgeHud() {
+  let el = document.getElementById('judgeHud');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'judgeHud';
+    el.style.cssText = 'position:fixed;left:10px;bottom:178px;z-index:10060;display:flex;gap:8px;align-items:center;' +
+      'background:rgba(14,13,11,.9);border:1px solid rgba(200,162,74,.35);border-radius:14px;padding:6px 10px;' +
+      'max-width:min(60vw,250px);backdrop-filter:blur(6px);pointer-events:none';
+    el.innerHTML = '<img src="./assets/art/roles/leader.jpg" alt="" ' +
+      'style="width:34px;height:34px;border-radius:9px;object-fit:cover;border:1px solid rgba(200,162,74,.55);flex:0 0 auto">' +
+      '<div style="min-width:0"><div id="judgeHudName" style="font-family:Cairo,sans-serif;font-size:11.5px;font-weight:800;color:#e3c47b">الحكم</div>' +
+      '<div id="judgeHudLine" style="font-family:Cairo,sans-serif;font-size:10.5px;color:#cbbfa6;line-height:1.35;' +
+      'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">—</div></div>';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function judgeHudSay(text) {
+  try {
+    const el = judgeHud();
+    const nm = document.getElementById('judgeHudName');
+    const ln = document.getElementById('judgeHudLine');
+    const who = (S && S.players && S.players.find && S.players.find(p => p.role === 'judge')) ? S.players.find(p => p.role === 'judge').name : 'الحكم';
+    if (nm) nm.textContent = who;
+    if (ln) ln.textContent = String(text || '').replace(/<[^>]+>/g, ' ').trim();
+    el.style.display = 'flex';
+  } catch (e) {}
+}
+
 function judgeBannerEl() {
   let el = document.getElementById('judgeBanner');
   if (!el) {
@@ -2819,6 +2870,7 @@ function judgeSay(text, ms, opts) {
 }
 function judgeSayNow(text) {
   try { SFX.banner(); } catch (e) {}
+  judgeHudSay(text);
   judgeAnnounceAnim(2400);
   const el = judgeBannerEl();
   el.textContent = text;
@@ -3241,6 +3293,11 @@ window.__judgeDemo = () => {
   JUDGE.on = true;
   judgeRender();
 };
+window.__judgeOff = () => { try { JUDGE.on = false; judgeRender(); return true; } catch (e) { return 'ERR ' + e.message; } };
+window.__labelX = () => charObjs.filter(o => o.label && o.label.visible).map(o => {
+  const v = new THREE.Vector3().copy(o.label.position).project(camera);
+  return { n: S.players[o.pid] ? S.players[o.pid].name : '', x: +v.x.toFixed(2), y: +v.y.toFixed(2) };
+});
 window.__forceAim = (v) => {
   EYE.forceAim = !!v;
   try { if (v) FP.anim && FP.anim.point(); else FP.anim && FP.anim.lower(); } catch (e) {}
@@ -3304,6 +3361,7 @@ function animate() {
     if (hit && FP.anim && FP.lastAim !== hit.p.id) { FP.lastAim = hit.p.id; FP.anim.point(); }
     const nameEl = fpNameEl();
     nameEl.style.display = 'none';
+    try { fpAimName(hit && hit.p ? hit.p.name : null); } catch (e) {}
     if (FP.rig) {
       const d = hit ? hit.head.clone().sub(camera.position) : new THREE.Vector3(0, 0, -1);
       const yaw = Math.atan2(-d.x, -d.z) - FP.yaw;
@@ -3328,11 +3386,27 @@ function animate() {
       ds.sort((a, b) => a.d - b.d);
       const keepN = Math.max(4, Math.ceil(charObjs.length * 0.5));
       const keep = new Set(ds.slice(0, keepN).map(x => x.o));
+      const _pv = new THREE.Vector3(), _rv = new THREE.Vector3();
       charObjs.forEach(o => {
         if (!o.label) return;
         if (!o.label.userData.bs) o.label.userData.bs = o.label.scale.clone();
         o.label.scale.copy(o.label.userData.bs).multiplyScalar(0.72);
         o.label.visible = !JUDGE.on && keep.has(o);   // في وضع الحكم الأسماء في البانل
+        // اللافتة تفضل جوه الشاشة أفقيًا (كانت بتتقص على الحواف)
+        const hm = o.label.userData.home;
+        if (hm) { o.label.position.x = hm.x; o.label.position.z = hm.z; }
+        if (o.label.visible && hm) {
+          _pv.copy(o.label.position).project(camera);
+          const LIM = 0.84;
+          if (Math.abs(_pv.x) > LIM && _pv.z < 1) {
+            const dist = Math.max(0.6, o.label.position.distanceTo(camera.position));
+            const halfW = Math.tan((camera.fov * Math.PI / 180) / 2) * camera.aspect * dist;
+            const dx = (_pv.x - Math.sign(_pv.x) * LIM) * halfW;
+            _rv.set(1, 0, 0).applyQuaternion(camera.quaternion);
+            o.label.position.x -= _rv.x * dx;
+            o.label.position.z -= _rv.z * dx;
+          }
+        }
       });
     }
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
