@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=217";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=217";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=217";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=217";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=217";
+import { buildMesh, depthMask } from "./mesh-core.js?v=218";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=218";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=218";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=218";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=218";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=217", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=218", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -2262,7 +2262,7 @@ function personMeasure(p, S) {
 
 // The user knows what the thing is; a silhouette only guesses. These are the
 // thickness-to-width ratios each kind needs, and "auto" falls back to the shape.
-const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, sarcophagus: 0.55 };
+const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35 };
 function typeChoice() {
   const el = document.getElementById("objType");
   const v = el && el.value ? el.value : "auto";
@@ -2527,7 +2527,7 @@ async function run(file, backFile) {
         }
         if (mesh) window.__m360 = { build: "113", photos: back ? 2 : 1, method: kind + "1-photo", figure: kind, picked, detected: window.__detected, maskEdits: maskEditInfo, backReal: !!back, tris: mesh.indices.length / 3 };
       }
-      if (!mesh && (picked === "chair" || picked === "bag" || picked === "shoe" || picked === "sarcophagus")) {
+      if (!mesh && (picked === "chair" || picked === "bag" || picked === "shoe")) {
         // v112 parametric template fitted to the silhouette, photo-coloured
         try {
           const tm = templateMesh(picked, silhouetteFeatures(mask, W, H), W, H);
