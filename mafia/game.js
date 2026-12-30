@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0241';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0241';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0241';
-import { THEME, logoMarkup } from './theme.js?v=20261230-0241';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0241';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0241';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0241';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0241';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-0242';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-0242';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-0242';
+import { THEME, logoMarkup } from './theme.js?v=20261230-0242';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-0242';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-0242';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-0242';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-0242';
 
 /* ============================== AUDIO (Muse) ============================== */
 const SFX = createMafiaAudio();
@@ -1131,17 +1131,19 @@ function thunder(dur = 2.4) {
   const g = ctx.createGain(); g.gain.value = 0.5;
   src.connect(lp); lp.connect(g); g.connect(ctx.destination); src.start();
 }
-function trialBanner(hold = 2600) {
+function phaseBanner(text, hold = 1800) {
   let el = document.getElementById('trialBanner');
   if (!el) {
     el = document.createElement('div'); el.id = 'trialBanner';
-    el.className = 'trial-banner'; el.textContent = 'بدأت المحاكمة';
+    el.className = 'trial-banner';
     document.body.appendChild(el);
   }
+  el.textContent = text;
   el.classList.add('on');
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('on'), hold);
 }
+function trialBanner(hold = 2600) { phaseBanner('بدأت المحاكمة', hold); }
 function speakTrial() {
   let spoken = false;
   try {
@@ -1375,6 +1377,7 @@ function startNight() {
   try { SFX.startNight(); } catch (e) {}
   S.phase = 'night';
   phaseChip();
+  if (!JUDGE.on) phaseBanner('الليل بدأ — الليلة ' + (S.night || 1), 1800);   // تأكيد بصري مع صوت الحكم
   S.kill = null; S.protect = null; S.mute = null; S.check = null; S.shot = null;
   S.mutedToday = null;
   setNightMood(true);
@@ -1597,6 +1600,7 @@ function startDay() {
   S.phase = 'day';
   phaseChip();
   judgeSay('النهار طلع. الكل يفتح عينه ويبدأ يتكلم.');
+  if (!JUDGE.on) phaseBanner('النهار — اليوم ' + S.day, 1800);
   S.players.forEach(p => { p.heat = (p.heat || 0) * 0.7; });   // الاتهامات القديمة بتبرد
   const alive = alivePlayers();
   const humanMuted = S.mutedToday === S.myId && me().alive;
