@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1211';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1211';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1211';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1211';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1211';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1211';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1211';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1211';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1212';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1212';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1212';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1212';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1212';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1212';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1212';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1212';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -2301,6 +2301,10 @@ function voting(onlyIds) {
   });
   // أصوات اللاعبين الأونلاين — المضيف بيحسبها مع باقي الأصوات
   Object.entries(NETVOTES).forEach(([from, v]) => {
+    // القاعدة: اللي خرج من اللعبة مايصوّتش — ولا المسكّت لو الورقة بتمنعه
+    const voter = S.players.find(q => q.peerId === from);
+    if (!voter || !voter.alive) return;
+    if (muteBlocksVote && voter.id === S.mutedToday) return;
     const t = byId(v.id);
     if (!t || !t.alive) return;
     if (allowed && !allowed.has(t.id)) return;
