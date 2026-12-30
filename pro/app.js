@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=186";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=186";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=186";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=186";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=186";
+import { buildMesh, depthMask } from "./mesh-core.js?v=187";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=187";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=187";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=187";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=187";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=186", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=187", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -1214,12 +1214,19 @@ function cupTemplate(px0, py0, bw, bh, canvas, mask, mw, mh) {
     Math.max(0, Math.min(255, Math.round(base[2] * 0.35 + lum0 * 1.07 * 0.65))),
   ];
   const WX = 8; const WW = 96;
+  // normalise the wall to a mid tone first, so the highlight has headroom:
+  // a near-white base clips and the wall goes flat again
+  const lumW = 0.2126 * wallBase[0] + 0.7152 * wallBase[1] + 0.0722 * wallBase[2];
+  const nrm = Math.min(1, Math.max(0.45, 168 / Math.max(1, lumW)));
+  for (let i = 0; i < 3; i += 1) {
+    wallBase[i] = Math.max(0, Math.min(255, Math.round(wallBase[i] * nrm)));
+  }
   for (let i = 0; i < WW; i += 1) {
     const u = i / (WW - 1);
     // two specular columns, mirrored at the seam so the wall never shows a line
-    const hi = 0.42 * Math.exp(-Math.pow((u - 0.25) / 0.10, 2))
-      + 0.30 * Math.exp(-Math.pow((u - 0.75) / 0.13, 2));
-    const k = 0.84 + hi;
+    const hi = 0.80 * Math.exp(-Math.pow((u - 0.25) / 0.09, 2))
+      + 0.42 * Math.exp(-Math.pow((u - 0.75) / 0.14, 2));
+    const k = 0.58 + hi;
     ag.fillStyle = `rgb(${Math.min(255, Math.round(wallBase[0] * k))},${Math.min(255, Math.round(wallBase[1] * k))},${Math.min(255, Math.round(wallBase[2] * k))})`;
     ag.fillRect(WX + i, 0, 1, AT);
   }
