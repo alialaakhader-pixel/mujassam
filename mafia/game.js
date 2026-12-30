@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1204';
-import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1204';
-import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1204';
-import { THEME, logoMarkup } from './theme.js?v=20261230-1204';
-import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1204';
-import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1204';
-import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1204';
-import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1204';
+import { GLTFLoader } from './lib/GLTFLoader.js?v=20261230-1208';
+import { OrbitControls } from './lib/OrbitControls.js?v=20261230-1208';
+import { RoomEnvironment } from './lib/RoomEnvironment.js?v=20261230-1208';
+import { THEME, logoMarkup } from './theme.js?v=20261230-1208';
+import { createHandAnimator } from './lib/hand-anim.js?v=20261230-1208';
+import { openOnlineEntry, setRoomSize } from './lib/online.js?v=20261230-1208';
+import { createMafiaAudio } from './lib/mafia-audio.js?v=20261230-1208';
+import { createEyesScene } from './lib/eyes-scene/eyes-scene.js?v=20261230-1208';
 
 /* ============================== AUDIO (Muse) ============================== */
 import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
@@ -3396,9 +3396,10 @@ function animate() {
         const hm = o.label.userData.home;
         if (hm) { o.label.position.x = hm.x; o.label.position.z = hm.z; }
         if (o.label.visible && hm) {
-          _pv.copy(o.label.position).project(camera);
-          const LIM = 0.84;
-          if (Math.abs(_pv.x) > LIM && _pv.z < 1) {
+          const LIM = 0.66;
+          for (let it = 0; it < 4; it++) {
+            _pv.copy(o.label.position).project(camera);
+            if (!(_pv.z < 1) || Math.abs(_pv.x) <= LIM) break;
             const dist = Math.max(0.6, o.label.position.distanceTo(camera.position));
             const halfW = Math.tan((camera.fov * Math.PI / 180) / 2) * camera.aspect * dist;
             const dx = (_pv.x - Math.sign(_pv.x) * LIM) * halfW;
