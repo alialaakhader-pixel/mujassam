@@ -1218,7 +1218,7 @@ function buildTableAndSeats() {
   }
 
   // chairs + characters
-  const seatR = R + 0.62 + n * 0.014;
+  const seatR = R + 0.66 + n * 0.022;
   const seats = seatPositions(n, seatR);
   S.cast.forEach((c, i) => {
     const seat = seats[i] || seats[0];
@@ -3044,6 +3044,24 @@ function labelOcclusionPass() {
       charObjs.forEach(c => { if (c && c.model && c.model !== o.model && c.model.visible) list.push(c.model); });
       if (list.length && LBL_RAY.intersectObjects(list, true).length) o.label.userData.occluded = true;
     });
+    // تفريق اللافتات المتقاربة على الشاشة: اللي فوق بعض يتزحزح لفوق ويتصغّر
+    const boxes = [];
+    charObjs.forEach(o => {
+      if (!o || !o.label || !o.label.visible) return;
+      const v = o.label.position.clone().project(camera);
+      boxes.push({ o, sx: (v.x * 0.5 + 0.5) * innerWidth, sy: (0.5 - v.y * 0.5) * innerHeight });
+    });
+    boxes.sort((a, b) => a.sy - b.sy);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = boxes[j], b = boxes[i];
+        if (Math.abs(a.sx - b.sx) < 95 && Math.abs(a.sy - b.sy) < 30) {
+          b.o.label.position.y += 0.16;
+          b.o.label.scale.multiplyScalar(0.9);
+          b.sy -= 12;
+        }
+      }
+    }
     charObjs.forEach(o => {
       if (!o || !o.label) return;
       o.label.visible = !!(S.players[o.pid] && S.players[o.pid].alive);   // اللافتة فوق صاحبها دايمًا — مفيش اخفاء بالتعارض
@@ -3921,6 +3939,55 @@ window.__perf = () => ({ frame: renderer.info.render.frame, calls: renderer.info
 window.__fpTest = () => { FP.active = true; FP.show = true; FP.confirmT = 0; FP.mode = 'kill';
   window.__picked = null; FP.onPick = (t) => { window.__picked = t ? t.name : null; }; return { active: FP.active, mode: FP.mode }; };
 window.__fpDbg = () => ({ active: !!FP.active, hasPick: !!FP.onPick, mode: FP.mode, myId: S.myId, kill: S.kill, phase: S.phase });
+window.__names = () => { const set = new Set(); scene.traverse(o => { if (o.isMesh && o.name && o.name !== '?') set.add(o.name); }); return [...set].slice(0, 80); };
+window.__mid = () => {
+  const out = [];
+  scene.traverse(o => {
+    if (!o.isMesh && !o.isSprite) return;
+    const p = new THREE.Vector3(); o.getWorldPosition(p);
+    if (p.y < 1.2 || p.y > 3.0 || Math.abs(p.z) > 3.2) return;
+    const bb = new THREE.Box3().setFromObject(o); const sz = bb.getSize(new THREE.Vector3());
+    if (sz.x < 0.35 || sz.y < 0.35) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    out.push({ t: o.type, name: o.name || '?', pos: p.toArray().map(n => +n.toFixed(2)), size: sz.toArray().map(n => +n.toFixed(2)),
+      col: m && m.color ? m.color.getHexString() : '', map: !!(m && m.map), geo: o.geometry ? o.geometry.type : '' });
+  });
+  return out.slice(0, 20);
+};
+window.__pickAt = (nx, ny) => {
+  const rc = new THREE.Raycaster();
+  rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  const hits = rc.intersectObjects(scene.children, true);
+  return hits.slice(0, 4).map(h => ({ name: h.object.name || '?', geo: h.object.geometry && h.object.geometry.type,
+    dist: +h.distance.toFixed(2), point: h.point.toArray().map(n => +n.toFixed(2)),
+    col: (h.object.material && h.object.material.color) ? h.object.material.color.getHexString() : '' }));
+};
+window.__wallStuff = () => {
+  const out = [];
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    const p = new THREE.Vector3(); o.getWorldPosition(p);
+    if (p.y < 1.0 || p.y > 3.2 || Math.abs(p.z) < 3.0) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    out.push({ name: o.name || '?', pos: p.toArray().map(n => +n.toFixed(2)),
+      col: m && m.color ? m.color.getHexString() : '', map: !!(m && m.map), geo: o.geometry ? o.geometry.type : '' });
+  });
+  return out.slice(0, 30);
+};
+window.__grey = () => {
+  const out = [];
+  scene.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    const c = m && m.color ? m.color.getHexString() : '';
+    if (m && !m.map && /^[89a-f]/.test(c) === false) return;   // مش رمادي
+    const bb = new THREE.Box3().setFromObject(o); const sz = bb.getSize(new THREE.Vector3());
+    const p = new THREE.Vector3(); o.getWorldPosition(p);
+    out.push({ name: o.name || '?', col: c, map: !!(m && m.map), pos: p.toArray().map(n => +n.toFixed(2)),
+      size: sz.toArray().map(n => +n.toFixed(2)), geo: o.geometry ? o.geometry.type : '' });
+  });
+  return out.slice(0, 24);
+};
 window.__lbl2 = () => ({ group: charGroup.position.toArray().map(n=>+n.toFixed(2)),
   list: charObjs.slice(0,3).map(o => ({ pid: o.pid, baseY: o.baseY, _baseY: o._base ? o._base.y : null,
     modelLocalY: +o.model.position.y.toFixed(2), labelLocalY: +o.label.position.y.toFixed(2), vis: o.label.visible,
