@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=230";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=230";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=230";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=230";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=230";
+import { buildMesh, depthMask } from "./mesh-core.js?v=231";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=231";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=231";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=231";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=231";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=230", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=231", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -927,7 +927,7 @@ function obeliskAtlas() {
   const c = document.createElement("canvas");
   c.width = PW * 2; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true });
-  g.fillStyle = "#a9906a"; g.fillRect(0, 0, c.width, H);
+  g.fillStyle = "#8b7451"; g.fillRect(0, 0, c.width, H);
   const id = g.getImageData(0, 0, c.width, H);
   const d = id.data;
   for (let i = 0; i < d.length; i += 4) {
@@ -936,14 +936,14 @@ function obeliskAtlas() {
   }
   g.putImageData(id, 0, 0);
   // plain patches the base and the pyramidion sample (canvas top = v 1)
-  g.fillStyle = "#a08a63"; g.fillRect(0, 0, 24, 24);
-  g.fillStyle = "#c2b189"; g.fillRect(24, 0, 24, 24);
+  g.fillStyle = "#7e6947"; g.fillRect(0, 0, 24, 24);
+  g.fillStyle = "#a3906a"; g.fillRect(24, 0, 24, 24);
   // one wide dark groove with a thin lit lower lip: a highlight as wide as the
   // groove cancels it out, and at the size the shaft is drawn on screen that
   // leaves nothing visible at all
   const carve = (fn) => {
-    g.save(); g.translate(0, -5); g.strokeStyle = "rgba(38,27,13,0.88)"; g.fillStyle = "rgba(38,27,13,0.8)"; g.lineWidth = 22; fn(); g.restore();
-    g.save(); g.translate(0, 6); g.strokeStyle = "rgba(255,246,222,0.55)"; g.fillStyle = "rgba(255,246,222,0.45)"; g.lineWidth = 7; fn(); g.restore();
+    g.save(); g.translate(0, -5); g.strokeStyle = "rgba(26,17,7,0.95)"; g.fillStyle = "rgba(26,17,7,0.9)"; g.lineWidth = 34; fn(); g.restore();
+    g.save(); g.translate(0, 6); g.strokeStyle = "rgba(255,243,214,0.5)"; g.fillStyle = "rgba(255,243,214,0.4)"; g.lineWidth = 10; fn(); g.restore();
   };
   const rr = (x, y, w, h, r) => {
     g.beginPath();
@@ -995,9 +995,7 @@ function obeliskAtlas() {
     carve(() => water(66));
     carve(() => eye(128, 176));
     carve(() => cartouche(128, 400, 176, 230));
-    carve(() => scarab(128, 640));
     carve(() => water(752));
-    carve(() => falcon(128, 850));
     carve(() => water(986));
     g.restore();
   };
