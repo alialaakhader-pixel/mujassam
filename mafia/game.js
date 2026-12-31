@@ -3865,8 +3865,12 @@ function labelOcclusionPass() {
       const __sx2 = (__v.x * 0.5 + 0.5) * innerWidth;
       const __onTable = __tb && __sx2 > __tb.x0 && __sx2 < __tb.x1 && __sy > __tb.y0 && __sy < __tb.y1;
       o.label.visible = o.label.visible && !__onTable && __sy > 70 && __v.x > -1 && __v.x < 1;
-      const __k = __sy < 170 ? 0.6 : 1;
-      o.label.scale.set(0.98 * __k, 0.245 * __k, 1);
+      // حجم ثابت على الشاشة: بنحسب ارتفاع العالم اللي بيساوي ٣٤ بكسل على مسافة اللافتة
+      const __d = camera.position.distanceTo(o.label.position) || 1;
+      const __perPx = 2 * __d * Math.tan((camera.fov * Math.PI / 180) / 2) / Math.max(1, innerHeight);
+      const __hpx = 34;                                    // ارتفاع اللافتة بالبكسل — ثابت مهما قرب اللاعب
+      const __h = __hpx * __perPx, __w = __h * 4;           // الكانفس ٤:١
+      o.label.scale.set(__w, __h, 1);
     });
   } catch (e) { try { console.error('labelOcclusion', e && e.message); } catch (_) {} }
 }
@@ -5250,8 +5254,11 @@ function animate() {
       const _pv = new THREE.Vector3(), _rv = new THREE.Vector3();
       charObjs.forEach(o => {
         if (!o.label) return;
-        if (!o.label.userData.bs) o.label.userData.bs = o.label.scale.clone();
-        o.label.scale.copy(o.label.userData.bs).multiplyScalar(0.72);
+        // حجم ثابت على الشاشة: ٣٠ بكسل ارتفاع مهما قرب أو بعد اللاعب (كان بيطلع عملاق لما يقرّب)
+        const __ld = camera.position.distanceTo(o.label.position) || 1;
+        const __ppx = 2 * __ld * Math.tan((camera.fov * Math.PI / 180) / 2) / Math.max(1, innerHeight);
+        const __lh = 30 * __ppx;
+        o.label.scale.set(__lh * 4, __lh, 1);
         o.label.visible = (S.phase === 'day') && !JUDGE.on && keep.has(o);   // في وضع الحكم الأسماء في البانل
         // اللافتة تفضل جوه الشاشة أفقيًا (كانت بتتقص على الحواف)
         const hm = o.label.userData.home;
