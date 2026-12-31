@@ -1179,9 +1179,11 @@ function swapSeatModel(path) {
       x.castShadow = false;
       if (x.material) { x.material.clippingPlanes = [SEAT_PLANE]; x.material.clipShadows = false; x.material.needsUpdate = true; }
     });
+    m.userData.pid = (o.pid != null ? o.pid : i);
     charGroup.add(m);
     charGroup.remove(o.model);
     o.model = m; o.swapped = true;
+    try { refreshVisuals(); } catch (e) {}
     const bb = new THREE.Box3().setFromObject(m);
     o.headY = bb.max.y; o.footY = bb.min.y;
   });
@@ -1566,6 +1568,7 @@ function makeWoodTexture() {
           mt.needsUpdate = true;
         });
       } catch (e) {}
+      model.userData.pid = i;
       charGroup.add(model);
       const label = makeLabel(c.name);
       label.position.set(outX, 2.02, outZ);
@@ -2223,10 +2226,51 @@ function sitAll(done) {
   step();
 }
 
+// الرمادي بيترسم على نفس مادة الميش اللي في المشهد — ومش بنعتمد على o.model لوحده
+// نسخة رمادية من تكستشر الميت (desaturate حقيقي، مش مجرد تعتيم)
+function greyTexture(tex) {
+  try {
+    if (!tex || !tex.image || !tex.image.width) return null;
+    if (tex.userData && tex.userData._grey) return tex.userData._grey;
+    const img = tex.image;
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height);
+    const p = d.data;
+    for (let i = 0; i < p.length; i += 4) {
+      const v = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+      p[i] = p[i + 1] = p[i + 2] = v;
+    }
+    g.putImageData(d, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.flipY = tex.flipY; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT;
+    t.colorSpace = tex.colorSpace;
+    if (!tex.userData) tex.userData = {};
+    tex.userData._grey = t;
+    return t;
+  } catch (e) { return null; }
+}
+function paintDead(mt, alive) {
+  try {
+    if (!mt || !mt.color) return;
+    if (!mt.userData._c0) mt.userData._c0 = mt.color.clone();
+    if (mt.userData._m0 === undefined) mt.userData._m0 = mt.map || null;
+    if (alive) {
+      if (!mt.color.equals(mt.userData._c0)) mt.color.copy(mt.userData._c0);
+      if (mt.map !== mt.userData._m0) { mt.map = mt.userData._m0; mt.needsUpdate = true; }
+    } else {
+      mt.color.copy(mt.userData._c0).multiplyScalar(0.55);
+      const g = mt.userData._m0 ? greyTexture(mt.userData._m0) : null;
+      if (g && mt.map !== g) { mt.map = g; mt.needsUpdate = true; }
+    }
+  } catch (e) {}
+}
 function refreshVisuals() {
   charObjs.forEach((o, i) => {
     try {
-      const p = S.players[i];
+      const p = (o && o.pid != null) ? S.players.find(q => q && q.id === o.pid) : null || S.players[i];
       if (!p || !o.model) return;
       const alive = p.alive;
       o.model.traverse(m => {
@@ -2238,11 +2282,7 @@ function refreshVisuals() {
           if (mt.depthWrite !== true) mt.depthWrite = true;
           if (!(mt.alphaTest > 0)) mt.alphaTest = 0.5;
           if (mt.side !== THREE.FrontSide) mt.side = THREE.FrontSide;
-          if (!mt.userData._c0 && mt.color) mt.userData._c0 = mt.color.clone();
-          if (mt.color && mt.userData._c0) {
-            if (alive) { if (!mt.color.equals(mt.userData._c0)) mt.color.copy(mt.userData._c0); }
-            else { mt.color.copy(mt.userData._c0).multiplyScalar(0.45).lerp(DEAD_GREY, 0.55); }
-          }
+          paintDead(mt, alive);
           if (mt.clippingPlanes !== SEAT_CLIP) { mt.clippingPlanes = SEAT_CLIP; mt.needsUpdate = true; }
         }
       });
@@ -5579,6 +5619,94 @@ window.__forceDay = () => { try { S.phase = 'day'; startDay(); return { phase: S
 window.__phaseNow = () => ({ phase: S.phase, day: S.day, labels: (typeof LABELS_ON !== 'undefined' ? LABELS_ON : null) });
 window.__saveNow = () => { try { saveGame(); return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
 window.__saveInfo = () => ({ day: S.day, night: S.night, phase: S.phase, over: !!S.over, started: !!S.started, myId: S.myId, players: S.players.map(p => ({ n: p.name, r: p.role, a: !!p.alive })) });
+window.__charGroupRef = charGroup;
+window.__bodyPt = (pid) => {
+  try {
+    const o = charObjs.find(c => c && c.pid === pid);
+    if (!o || !o.model) return null;
+    const w = new THREE.Vector3(); o.model.getWorldPosition(w);
+    const p = new THREE.Vector3(w.x, w.y + 1.15, w.z).project(camera);
+    return { x: Math.round((p.x * 0.5 + 0.5) * innerWidth), y: Math.round((-p.y * 0.5 + 0.5) * innerHeight), d: +camera.position.distanceTo(w).toFixed(2) };
+  } catch (e) { return 'ERR ' + e.message; }
+};
+window.__deadTest = (pid) => {
+  try {
+    const p = S.players.find(q => q && q.id === pid);
+    if (!p) return 'NOPLAYER';
+    p.alive = false;
+    refreshVisuals();
+    const o = charObjs.find(c => c && c.pid === pid);
+    let u = null, c = null;
+    if (o && o.model) o.model.traverse(m => { if (!u && m.isMesh && m.material) { u = m.material.uuid; c = m.material.color && m.material.color.getHexString(); } });
+    return { pid, uuid: u, color: c, phase: S.phase };
+  } catch (e) { return 'ERR ' + e.message; }
+};
+window.__matOf = (pid) => {
+  try {
+    const o = charObjs.find(c => c && c.pid === pid);
+    if (!o || !o.model) return null;
+    let mesh = null;
+    o.model.traverse(m => { if (!mesh && m.isMesh && m.material) mesh = m; });
+    if (!mesh) return { pid, uuid: null, color: null, visible: false };
+    return { pid, uuid: mesh.material.uuid, color: mesh.material.color ? mesh.material.color.getHexString() : null, visible: !!o.model.visible };
+  } catch (e) { return 'ERR ' + e.message; }
+};
+window.__matAll = () => charObjs.map(c => c && c.pid).filter(v => v != null).map(pid => window.__matOf(pid));
+window.__matDup = () => {
+  const m = window.__matAll(); const by = {};
+  m.forEach(x => { if (!x || !x.uuid) return; (by[x.uuid] = by[x.uuid] || []).push(x.pid); });
+  const shared = Object.keys(by).filter(u => by[u].length > 1).map(u => ({ uuid: u.slice(0, 8), pids: by[u] }));
+  return { chars: m.length, unique: Object.keys(by).length, shared };
+};
+window.__sceneAudit = () => {
+  const out = [];
+  charGroup.children.forEach((ch, idx) => {
+    let meshes = 0; const uuids = [];
+    ch.traverse(mm => { if (mm.isMesh && mm.material) { meshes++; if (uuids.length < 2) uuids.push(mm.material.uuid.slice(0, 8)); } });
+    if (meshes) out.push({ idx, pid: ch.userData && ch.userData.pid != null ? ch.userData.pid : null, meshes, uuids, vis: ch.visible });
+  });
+  return { objs: charObjs.length, children: charGroup.children.length, models: out };
+};
+window.__charBox = (pid) => {
+  try {
+    const o = charObjs.find(c => c && c.pid === pid);
+    if (!o || !o.model) return null;
+    const bb = new THREE.Box3().setFromObject(o.model);
+    const v = new THREE.Vector3(); const xs = [], ys = [];
+    [bb.min.x, bb.max.x].forEach(x => [bb.min.y, bb.max.y].forEach(y => [bb.min.z, bb.max.z].forEach(z => {
+      v.set(x, y, z).project(camera);
+      xs.push((v.x * 0.5 + 0.5) * innerWidth); ys.push((-v.y * 0.5 + 0.5) * innerHeight);
+    })));
+    return { x0: Math.round(Math.min(...xs)), x1: Math.round(Math.max(...xs)), y0: Math.round(Math.min(...ys)), y1: Math.round(Math.max(...ys)), vis: !!o.model.visible };
+  } catch (e) { return 'ERR ' + e.message; }
+};
+window.__hitInfo = (sx, sy) => {
+  try {
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(new THREE.Vector2((sx / innerWidth) * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+    const hits = rc.intersectObjects(scene.children, true);
+    return hits.slice(0, 4).map(h => {
+      const mt = h.object.material;
+      let o = h.object, out = [];
+      for (let i = 0; i < 5 && o; i++) { out.push(o.name || o.type); o = o.parent; }
+      return { d: +h.distance.toFixed(2), uuid: mt && mt.uuid, hex: mt && mt.color && mt.color.getHexString(), map: !!(mt && mt.map), anc: out.join('<') };
+    });
+  } catch (e) { return 'ERR ' + e.message; }
+};
+window.__matProbe = (pid) => {
+  try {
+    const o = charObjs.find(c => c && c.pid === pid);
+    if (!o || !o.model) return null;
+    const out = [];
+    o.model.traverse(m => {
+      if (!m.isMesh || !m.material) return;
+      const mt = m.material;
+      out.push({ uuid: mt.uuid, hex: mt.color ? mt.color.getHexString() : null, map: !!mt.map, type: mt.type });
+    });
+    const p = S.players.find(q => q && q.id === pid);
+    return { pid, alive: p ? !!p.alive : null, meshes: out };
+  } catch (e) { return 'ERR ' + e.message; }
+};
 window.__killNow = (id) => { try { killPlayer(id, () => {}); return { alive: S.players.filter(p => p.alive).length }; } catch (e) { return 'ERR ' + e.message; } };
 window.__forceNight = () => { try { S.phase = 'day'; startNight(); return { phase: S.phase }; } catch (e) { return 'ERR ' + e.message; } };
 window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filter(p => p.alive).length,
