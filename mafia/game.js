@@ -435,7 +435,7 @@ function makeLabel(text) {
   const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false });
   const s = new THREE.Sprite(m);
   s.scale.set(0.98, 0.245, 1);
-  s.renderOrder = 1000;
+  s.renderOrder = 1001;
   return s;
 }
 
@@ -1540,7 +1540,16 @@ function makeWoodTexture() {
         }
       });
       model.rotation.y = Math.atan2(-outX, -outZ);
-      try { bendLegsSeated(model); } catch (e) { try { console.error('bendLegs', e && e.message); } catch (_) {} }
+      try {
+        model.traverse(mm => {
+          if (!mm.isMesh || !mm.material) return;
+          const mt = mm.material;
+          mt.transparent = false; mt.opacity = 1; mt.depthWrite = true;
+          if (!(mt.alphaTest > 0)) mt.alphaTest = 0.5;
+          mt.side = THREE.FrontSide;
+          mt.needsUpdate = true;
+        });
+      } catch (e) {}
       charGroup.add(model);
       const label = makeLabel(c.name);
       label.position.set(outX, 2.02, outZ);
@@ -1649,6 +1658,27 @@ function cameraTo(pos, target, ms = 1200) {
     camera.position.lerpVectors(p0, p1, e);
     controls.target.lerpVectors(t0, t1, e);
     controls.update();
+    if ((window.__opq = (window.__opq || 0) + 1) % 20 === 0) {   // مسح دوري: كل شخصية معتمة ومكتوبة بالعمق
+      try {
+        for (const pid in S.players) {
+          const p = S.players[pid]; if (!p || !p.model) continue;
+          p.model.renderOrder = 0;
+          p.model.traverse(mm => {
+            if (!mm.isMesh || !mm.material) return;
+            const arr = Array.isArray(mm.material) ? mm.material : [mm.material];
+            arr.forEach(mt => {
+              if (mt.transparent !== false) mt.transparent = false;
+              if (mt.opacity !== 1) mt.opacity = 1;
+              if (mt.depthWrite !== true) mt.depthWrite = true;
+              if (mt.depthTest !== true) mt.depthTest = true;
+              if (!(mt.alphaTest > 0)) mt.alphaTest = 0.5;
+              if (mt.side !== THREE.FrontSide) mt.side = THREE.FrontSide;
+            });
+          });
+        }
+        renderer.sortObjects = true;
+      } catch (e) {}
+    }
     if (k < 1) requestAnimationFrame(step);
   }
   step();
@@ -2168,10 +2198,15 @@ function refreshVisuals() {
       const alive = p.alive;
       o.model.traverse(m => {
         if (m.isMesh && m.material) {
-          m.material.transparent = !alive;
-          m.material.opacity = alive ? 1 : 0.34;
+          const mt = m.material;
+          // ممنوع أي شفافية: الجسم معتم ١٠٠٪ — الشعر/الشنب بيتقصّوا بـalphaTest
+          if (mt.transparent !== false) mt.transparent = false;
+          if (mt.opacity !== 1) mt.opacity = 1;
+          if (mt.depthWrite !== true) mt.depthWrite = true;
+          if (!(mt.alphaTest > 0)) mt.alphaTest = 0.5;
+          if (mt.side !== THREE.FrontSide) mt.side = THREE.FrontSide;
           const wantClip = alive ? [SEAT_PLANE] : null;
-          if (m.material.clippingPlanes !== wantClip) { m.material.clippingPlanes = wantClip; m.material.needsUpdate = true; }
+          if (mt.clippingPlanes !== wantClip) { mt.clippingPlanes = wantClip; mt.needsUpdate = true; }
         }
       });
       o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
@@ -2662,6 +2697,7 @@ const CAM_CLEAR = 1.2;        // أقرب من كده = الموديل بيتش�
 function tableRadius() {
   try { const tm = tableGroup.getObjectByName('__tableTop'); return (tm && tm.geometry.parameters.radiusTop) || 1.35; } catch (e) { return 1.35; }
 }
+const SEATCAM = { until: 0, pos: null, tgt: null };
 const CAM_MAX_R = 6.5;        // أقصى بعد للكاميرا — مفيش كاميرا بعيدة مهما حصل
 /* مسار واحد لتهيئة كاميرا الجولة — بيتنادى من الجولة الجديدة ومن «كمّل الجولة» */
 function frameRoundCamera() {
@@ -2673,10 +2709,13 @@ function frameRoundCamera() {
     let px = 0, pz = rad;
     if (meO && meO.seat) {
       const L = Math.hypot(meO.seat.x, meO.seat.z) || 1;
-      const d = L + 1.5;
+      const d = L + 1.8;   // خروج متناسب مع نصف قطر الطاولة — مش رقم ثابت
       px = (meO.seat.x / L) * d; pz = (meO.seat.z / L) * d;
     }
-    camera.position.set(px, 2.0, pz);
+    camera.position.set(px, 2.2, pz);
+    SEATCAM.until = performance.now() + 5000;      // قفل ٥ ثواني: مفيش مسار تاني يحرك الكاميرا بعدنا
+    SEATCAM.pos = new THREE.Vector3(px, 2.2, pz);
+    SEATCAM.tgt = new THREE.Vector3(0, 1.1, 0);
     if (controls && controls.target) controls.target.set(0, 1.1, 0);
     camera.lookAt(0, 1.1, 0);
     try { controls.update(); } catch (e) {}
@@ -2702,9 +2741,10 @@ function camGuards() {
   // أي لاعب قريب من الكاميرا بيختفي، ولما يبعد بيرجع (الميت مش بنلمسه)
   charObjs.forEach(o => {
     if (!o) return;
-    if (o.chair) {                       // كرسي قريب من الكاميرا بيشيلها عن الكادر
+    if (o.chair) {                       // كرسي اللاعب المحلي + أي كرسي قريب بيتشال من الكادر
+      const mine = S.players[o.pid] && S.players[o.pid].isHuman;
       const cw = new THREE.Vector3(); o.chair.getWorldPosition(cw);
-      o.chair.visible = cw.distanceTo(camera.position) > 1.6;
+      o.chair.visible = !mine && cw.distanceTo(camera.position) > 1.6;
     }
     if (!o.model) return;
     const pl = S.players[o.pid];
@@ -3907,7 +3947,7 @@ function labelOcclusionPass() {
       for (let j = 0; j < i; j++) {
         const a = boxes[j], b = boxes[i];
         if (Math.abs(a.sx - b.sx) < 95 && Math.abs(a.sy - b.sy) < 30) {
-          b.o.label.position.y += 0.16;
+          b.o.label.position.y += 0.30;
           b.o.label.scale.multiplyScalar(0.9);
           b.sy -= 12;
         }
@@ -4693,7 +4733,7 @@ function wireUI() {
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
-    waitForCast(() => { sitAll(); setTimeout(() => { normalizeSeatedHeights(); try { frameRoundCamera(); } catch (e) {} }, 2200); setTimeout(() => trialCutscene(), 2900); });   // بعد ما الكل يقعد (١.٧ث + تدرّج)
+    waitForCast(() => { sitAll(() => { try { normalizeSeatedHeights(); } catch (e) {} try { frameRoundCamera(); } catch (e) {} }); setTimeout(() => trialCutscene(), 2900); });   // بعد ما الكل يقعد (١.٧ث + تدرّج)
 
     if (JUDGE.on) {
       setTimeout(() => { judgeCamera(); judgeRender(); }, 6300);
@@ -4758,6 +4798,21 @@ window.__seatDiag = () => {
       minZ: +g.boundingBox.min.z.toFixed(2), maxZ: +g.boundingBox.max.z.toFixed(2) });
   });
   return { meshes: out.length, sample: out.slice(0, 6) };
+};
+window.__frameHeads = () => {
+  const rows = [];
+  charObjs.forEach(o => {
+    if (!o || !o.model || !o.model.visible) return;
+    const bb = new THREE.Box3().setFromObject(o.model);
+    const top = bb.max.clone(), chin = bb.max.clone(); chin.y -= 0.30;   // الراس ~٣٠ سم من فوق
+    const a = top.project(camera), b = chin.project(camera);
+    if (a.z > 1 || b.z > 1) return;
+    if (Math.abs(a.x) > 0.98 || Math.abs(a.y) > 0.98) return;             // بره الكادر
+    const hpx = Math.abs((b.y - a.y)) * 0.5 * innerHeight;
+    rows.push({ pid: o.pid, frac: +(hpx / innerHeight).toFixed(3) });
+  });
+  rows.sort((x, y) => y.frac - x.frac);
+  return { max: rows.length ? rows[0].frac : null, top3: rows.slice(0, 3) };
 };
 window.__camState = () => ({ cam: camera.position.toArray().map(n => +n.toFixed(2)), tgt: controls.target.toArray().map(n => +n.toFixed(2)), r: +Math.hypot(camera.position.x, camera.position.z).toFixed(2), localVisible: charObjs.filter(o => o && o.model && S.players[o.pid] && S.players[o.pid].isHuman).map(o => o.model.visible) });
 addEventListener('keydown', (e) => {
@@ -5384,6 +5439,11 @@ function animate() {
     } catch (e) {}
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
     if (EYE.on) eyeUpdate(); else if (!window.__freezeCam) controls.update();
+    if (SEATCAM.pos && !FP.active && !window.__freezeCam && performance.now() < SEATCAM.until) {
+      camera.position.copy(SEATCAM.pos);
+      if (SEATCAM.tgt) { controls.target.copy(SEATCAM.tgt); camera.lookAt(SEATCAM.tgt); }
+      camera.updateMatrixWorld();
+    }
     // ---- كاميرا ما تدخلش جوه حد: ارتفاع أدنى + نصف قطر أدنى + إخفاء أقرب موديل ----
     try { camGuards(); } catch (e) {}
   }
