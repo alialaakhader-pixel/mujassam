@@ -89,7 +89,7 @@ const MOBILE = !!(WEAK || (window.matchMedia && window.matchMedia('(pointer: coa
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: 'high-performance' });
 // الموديلات ستاتيك (مفيش عظام) — فبنقصّ الجسم عند مستوى القعدة عشان يبان قاعد على الكرسي
 renderer.localClippingEnabled = true;
-const SEAT_TOP = 0.76;   // مستوى القص: تحت حرف الطاولة (٠.٧٨) — خط مستقيم من clipping plane ويختفي ورا الطاولة
+const SEAT_TOP = 0.45;   // مستوى القص = ارتفاع قعدة الكرسي (مش حرف الطاولة) — الجسم بيقطع عند القعدة فبيبان قاعد فعلاً
 const SEAT_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT_TOP);
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
 const DEVICE_DPR = window.devicePixelRatio || 1;
@@ -1963,7 +1963,8 @@ function saveAgreement() {
 }
 function maxMafia(n) { return Math.max(2, Math.floor(n * 0.25)); }   // ٢٥٪ بالكتير
 function rolePlan(n, mafiaWant) {
-  const mafiaCount = Math.max(2, Math.min(maxMafia(n), mafiaWant || Math.round(n / 4)));
+  const forcedN = (typeof window !== 'undefined' && window.__mafiaN) ? window.__mafiaN : 0;
+  const mafiaCount = Math.max(2, Math.min(maxMafia(n), forcedN || mafiaWant || Math.round(n * 0.19)));
   const roles = [];
   roles.push('leader');
   if (mafiaCount >= 3) roles.push('silencer');
@@ -2562,6 +2563,18 @@ function detectiveStep(next) {
     S.checkLog.push({ id: t.id, isMafia: isM, by: d.id });
     d.checks = d.checks || {};
     d.checks[t.id] = isM;
+    try {
+      log(`الحكم: <b>${d.name}</b> فحص <b>${t.name}</b> — <b>${isM ? 'من المافيا' : 'صالح'}</b>.`, 'كشف');
+      if (isM) {
+        d.revealed = true;
+        claimPush(d, t.id, true);
+        S.players.forEach(q => { if (q.id !== d.id && q.id !== t.id) q.suspicion[t.id] = Math.max(q.suspicion[t.id] || 0.3, 0.9); });
+        t.heat = (t.heat || 0) + 3;
+        S.publicAccused = t.id;
+      } else {
+        S.players.forEach(q => { if (q.id !== t.id) q.suspicion[t.id] = Math.min(q.suspicion[t.id] ?? 0.3, 0.06); });
+      }
+    } catch (e) {}
   }
   setTimeout(next, 300);
 }
@@ -3161,7 +3174,7 @@ function discussion() {
     setTimeout(() => speakOne(p, muted), Math.min(350, TURN_MS_AI * 0.2));
   };
   step();
-  // حارس وقت: مرحلة الكلام ممنوع تعلّق اللعبة — بعد المدة القصوى الحكم بيقفلها ويمشي للتصويت
+  // حارس: ممنوع مرحلة الكلام تعلّق اللعبة — بعد المدة القصوى الحكم بيقفلها ويمشي للتصويت
   const budget = (queue.length + 3) * TURN_MS_AI + 9000;
   setTimeout(() => {
     try {
@@ -3174,9 +3187,50 @@ function discussion() {
 }
 
 // كلام المتكلم الواحد — كان جوه النقاش، اتفصل عشان مؤقت الدور يلف عليه
+function claimPush(p, tid, real) {
+  S.claims = S.claims || [];
+  S.claims.push({ by: p.id, target: tid, real: !!real, day: S.day });
+  const lv = aiLv();
+  S.players.forEach(q => {
+    if (q.id === p.id || q.id === tid) return;
+    const cur = q.suspicion[tid] == null ? 0.3 : q.suspicion[tid];
+    const boost = real ? 0.80 : 0.24;                 // الادعاء الكدب بيأثر بس أضعف بكتير
+    q.suspicion[tid] = Math.max(cur, Math.min(0.95, 0.3 + boost * (0.6 + 0.4 * lv.mem)));
+  });
+  // ادعاءين متعارضين = واحد فيهم كدّاب: الشك بيرجع على المدّعيين
+  const detClaims = (S.claims || []).filter(c => c.day === S.day);
+  if (detClaims.length >= 2) {
+    const ids = [...new Set(detClaims.map(c => c.by))];
+    if (ids.length >= 2) {
+      ids.forEach(id => {
+        S.players.forEach(q => {
+          if (q.id === id || !q.alive) return;
+          const cur = q.suspicion[id] == null ? 0.3 : q.suspicion[id];
+          q.suspicion[id] = Math.min(1.6, cur + 0.30 * lv.mem);   // مدّعي متعارض = مشكوك
+        });
+      });
+      try { log('الحكم: فيه أكتر من واحد بيقول إنه المحقق — المجلس لازم يحكم بنفسه.', 'ادعاء'); } catch (e) {}
+    }
+  }
+}
 function speakOne(p, muted) {
   if (!p || !p.alive) return;
   if (p.id === muted) return;   // سطر المسكّت بيتكتب مرة واحدة الصبح (resolveNight)
+  // مافيا بتدّعي إنها المحقق (كدبة) عشان توجّه التصويت
+  try {
+    if (ROLES[p.role] && ROLES[p.role].team === 'mafia' && !p.claimedDet) {
+      const lv = aiLv();
+      const goods = alivePlayers().filter(q => q.id !== p.id && ROLES[q.role] && ROLES[q.role].team === 'good');
+      if (goods.length && Math.random() < 0.05 + 0.12 * lv.coord) {
+        const t = goods[Math.floor(Math.random() * goods.length)];
+        p.claimedDet = true;
+        say(p, `أنا المحقق، وكشفت <b>${t.name}</b> — من المافيا.`);
+        t.heat = (t.heat || 0) + 2;
+        claimPush(p, t.id, false);
+        return;
+      }
+    }
+  } catch (e) {}
   // المحقق البوت بيفضح اللي كشفه — ده اللي بيوازن اللعبة
   if (p.role === 'detective' && !p.revealed) {
     const known = Object.entries(p.checks || {}).filter(([id, isM]) => isM && byId(+id) && byId(+id).alive);
@@ -3185,6 +3239,7 @@ function speakOne(p, muted) {
       p.revealed = true;
       if (p.isHuman) { try { bumpStat('detectiveHits'); } catch (e) {} }
       say(p, `أنا المحقق، وكشفت <b>${tt.name}</b> — من المافيا.`);
+      try { claimPush(p, tid, true); } catch (e) {}
       S.players.forEach(q => {
         if (q.id !== p.id && q.id !== tid) q.suspicion[tid] = Math.max(q.suspicion[tid] || 0.3, 0.9);
       });
@@ -3213,6 +3268,25 @@ function speakOne(p, muted) {
       aiNote(p.id, t.id, 'def');
     }
   }
+  // اعتراض صريح على اللي قبله — إشارة مسجّلة قبل التصويت
+  try {
+    if (S.lastSpeakerId != null && S.lastSpeakerId !== p.id && Math.random() < 0.45) {
+      const prev = byId(S.lastSpeakerId);
+      if (prev && prev.alive) {
+        const lv = aiLv();
+        const doubt = Math.random() < 0.55;
+        if (doubt) {
+          say(p, `${prev.name}، كلامك مش مقنع.`);
+          aiNote(p.id, prev.id, 'acc');
+          S.players.forEach(q => { if (q.id !== p.id && q.id !== prev.id) q.suspicion[prev.id] = Math.min(1.6, (q.suspicion[prev.id] ?? 0.3) + 0.06 * lv.mem); });
+        } else {
+          say(p, `أنا مع كلام ${prev.name}.`);
+          aiNote(p.id, prev.id, 'def');
+        }
+      }
+    }
+  } catch (e) {}
+  S.lastSpeakerId = p.id;
   S.lastSpeaker = p.name;
 }
 
@@ -3240,7 +3314,7 @@ function humanTurn() {
 const AI_LEVELS = {
   easy:   { noise: 0.42, mem: 0.18, follow: 0.22, coord: 0.25 },
   medium: { noise: 0.22, mem: 0.38, follow: 0.55, coord: 0.65 },
-  hard:   { noise: 0.09, mem: 0.62, follow: 0.86, coord: 0.95 },
+  hard:   { noise: 0.09, mem: 0.62, follow: 0.30, coord: 0.95 },
 };
 const AI_LABEL = { easy: 'سهل', medium: 'متوسط', hard: 'صعب' };
 function aiLv() { return AI_LEVELS[SETTINGS.ai] || AI_LEVELS.medium; }
@@ -3284,13 +3358,26 @@ function aiApplyReveal(deadId, isMafia) {
   });
 }
 // درجة الاهتمام لهدف: ذاكرة + خوف من اللي بيهاجمك + كلامه النهاردة
+function aiSig(id) {
+  S.sig = S.sig || {};
+  return (S.sig[id] = S.sig[id] || { vM: 0, vG: 0, defM: 0 });
+}
 function aiScoreFor(p, c) {
   const lv = aiLv();
   let s = (p.suspicion[c.id] == null ? 0.3 : p.suspicion[c.id]);
   s += (c.heat || 0) * 0.12;
   s += aiCount(c.id, p.id, 'acc') * 0.22 * lv.mem;   // ده بيهاجمني = خطر عليّا
   s -= aiCount(c.id, p.id, 'def') * 0.10 * lv.mem;   // ده دافع عني
-  if (S.publicAccused === c.id) s += 0.2 * lv.mem;   // البلد بتمشي ورا الدليل
+  if (S.publicAccused === c.id) s += 0.35 * lv.mem;  // البلد بتمشي ورا الدليل
+  const g = S.sig && S.sig[c.id];
+  if (g) {
+    s += g.defM * 0.45 * lv.mem;                     // دافع عن مافيا اتكشفت
+    if (lv.mem >= 0.38) s += g.vG * 0.22 * lv.mem;   // صوّت على صالح اتعدم
+    if (lv.mem >= 0.60) {                            // hard بس: سجل تصويت كامل
+      s += g.vM * -0.34 * lv.mem;
+      s += g.vG * 0.26 * lv.mem;
+    }
+  }
   if (lv.mem > 0.5 && c.said === 0) s += 0.06;       // الصعب بيلاحظ الساكت
   return s;
 }
@@ -3364,7 +3451,10 @@ function voting(onlyIds) {
     goods.sort((a, b) => (avgHeat(b) + (b.heat || 0) * 0.05) - (avgHeat(a) + (a.heat || 0) * 0.05));
     bloc = goods[0] || null;
   }
-  alive.forEach(p => {
+  S.abstains = 0;
+  const order = alive.slice();
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const tt = order[i]; order[i] = order[j]; order[j] = tt; }
+  order.forEach(p => {
     let target = null;
     if (p.isHuman) return;
     if (muteBlocksVote && p.id === S.mutedToday) return;
@@ -3402,6 +3492,14 @@ function voting(onlyIds) {
       const _lv = aiLv();
       const scored = cands.map(c => ({ c, s: aiScoreFor(p, c) + (c.id === leadId ? 0.62 * _lv.follow : 0) + Math.random() * _lv.noise }));
       scored.sort((a, b) => b.s - a.s);
+      if (_lv.mem >= 0.35 && scored.length > 1) {
+        const gap = scored[0].s - scored[1].s;
+        const noInfo = (S.day === 1) && S.publicAccused == null && !(S.claims && S.claims.length);
+        if (noInfo && Math.random() < 0.55 + 0.35 * _lv.mem) { S.abstains = (S.abstains || 0) + 1; return; }   // اليوم الأول من غير دليل: امتناع
+        const sureTop = (S.publicAccused != null && scored[0].c.id === S.publicAccused) || scored[0].s > 0.62;
+        const gapT = 0.05 + 0.04 * _lv.mem, sT = 0.50 - 0.15 * _lv.mem, pA = 0.45 + 0.30 * _lv.mem;
+        if (!sureTop && gap < gapT && scored[0].s < sT && Math.random() < pA) { S.abstains = (S.abstains || 0) + 1; return; }
+      }
       target = scored[0].c;
     }
     if (!target) return;
@@ -3434,6 +3532,21 @@ function voting(onlyIds) {
 
 function finishVote(tally) {
   try { SFX.vote(); } catch (e) {}
+  try {
+    const votersN = Math.max(1, alivePlayers().length - 1);
+    if ((S.abstains || 0) * 2 > votersN) {
+      log('الحكم: أغلبية المجلس امتنعت — مفيش إعدام النهاردة.', 'تصويت');
+      endDayNoExecution('أغلبية امتنعت.');
+      return;
+    }
+  } catch (e) {}
+  try {
+    S.voteHist = S.voteHist || { t: 0, m: 0 };
+    Object.entries(S.voteMap || {}).forEach(([v, tid]) => {
+      const tt = byId(+tid); if (!tt || !ROLES[tt.role]) return;
+      S.voteHist.t++; if (ROLES[tt.role].team === 'mafia') S.voteHist.m++;
+    });
+  } catch (e) {}
   const entries = Object.entries(tally).map(([id, v]) => ({ id: +id, v })).sort((a, b) => b.v - a.v);
   if (!entries.length) { endDayNoExecution('محدش صوّت.'); return; }
   const top = entries[0];
@@ -3545,6 +3658,35 @@ function finalVote(target) {
 function executeDecision(target) {
   log(`الحكم: المجلس صوّت لإخراج <b>${target.name}</b>.`, 'تصويت');
   judgeSay(`المجلس قرر يخرّج ${target.name}.`);
+  try {
+    const wasM = !!(ROLES[target.role] && ROLES[target.role].team === 'mafia');
+    Object.entries(S.voteMap || {}).forEach(([voter, tgt]) => {
+      const v = byId(+voter); if (!v) return;
+      if (+tgt === target.id) { if (wasM) aiSig(v.id).vM++; else aiSig(v.id).vG++; }
+    });
+    if (wasM) {
+      Object.keys(S.aiMem || {}).forEach(pid => {
+        const m = S.aiMem[pid]; if (!m || !m.def) return;
+        if ((m.def[target.id] || 0) > 0) aiSig(+pid).defM += m.def[target.id];
+      });
+    }
+  } catch (e) {}
+  // ادعاء كدب اتكشف: اللي وقف ورا إعدام صالح بيتفضح
+  try {
+    const wasM2 = !!(ROLES[target.role] && ROLES[target.role].team === 'mafia');
+    if (!wasM2 && S.claims && S.claims.length) {
+      S.claims.filter(c => c.target === target.id && !c.real).forEach(c => {
+        const cl = byId(c.by);
+        if (!cl || !cl.alive) return;
+        S.players.forEach(q => {
+          if (q.id === cl.id) return;
+          q.suspicion[cl.id] = Math.max(q.suspicion[cl.id] || 0.3, 0.95);
+        });
+        cl.heat = (cl.heat || 0) + 3;
+        try { log(`الحكم: <b>${cl.name}</b> كان بيقول إنه كشف <b>${target.name}</b> — وطلع صالح.`, 'ادعاء'); } catch (e) {}
+      });
+    }
+  } catch (e) {}
   // طلع مافيا؟ اللي ما صوّتش عليه بقت مشكوك فيها
   if (ROLES[target.role] && ROLES[target.role].team === 'mafia') {
     Object.entries(S.voteMap || {}).forEach(([voter, tgt]) => {
@@ -5369,7 +5511,7 @@ window.__dbg = () => ({
   over: !!S.over,
   aim: !!FP.aim,
   fp: { active: FP.active, show: FP.show, mode: FP.mode, cam: camera.position.toArray().map(n => +n.toFixed(2)), rot: [+camera.rotation.x.toFixed(2), +camera.rotation.y.toFixed(2)], fov: camera.fov },
-  phase: S.phase, night: S.night, day: S.day, alive: S.players.filter(p => p.alive).length,
+  phase: S.phase, night: S.night, day: S.day, alive: S.players.filter(p => p.alive).length, votes: S.voteHist || { t: 0, m: 0 },
   flow: { discussing: !!S.discussing, votingNow: !!S.votingNow, muted: S.mutedToday, myAlive: !!(S.players[S.myId] && S.players[S.myId].alive),
     turnOn: !!(document.getElementById('turn') && document.getElementById('turn').classList.contains('on')),
     turnWho: (document.getElementById('turnWho') || {}).textContent || '', over: !!S.over, revoted: !!S.revoted, actions: document.querySelectorAll('#actions button').length },
