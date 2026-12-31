@@ -1995,6 +1995,7 @@ function saveGame() {
       players: S.players.map(p => ({ name: p.name, role: p.role, alive: !!p.alive, isHuman: !!p.isHuman,
         said: p.said || 0, revealed: !!p.revealed, checks: p.checks || null })),
       log: (typeof logEl !== 'undefined' && logEl) ? logEl.innerHTML : '',
+      camFrame: (function () { try { return { cam: camera.position.toArray().map(n => +n.toFixed(4)), tgt: (controls.target || new THREE.Vector3(0, 1.1, 0)).toArray().map(n => +n.toFixed(4)) }; } catch (e) { return null; } })(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   } catch (e) { try { console.warn('save', e && e.message); } catch (_) {} }
@@ -2006,6 +2007,11 @@ function readSave() {
 function showResumePrompt(sv) {
   try {
     if (sv.over) { clearSave(); return false; }
+    if (sv.camFrame && !camFrameOk(sv.camFrame)) {   // حفظ من نسخة قديمة بكاميرا بايظة
+      try { console.log('[cam] rejected-saved (out of range) on load — clearing save'); } catch (e) {}
+      clearSave();
+      sv.camFrame = null;
+    }
     const card = $('modalCard');
     card.classList.add('compact');
     const meP = (sv.players || []).find(p => p.isHuman);
@@ -2058,8 +2064,8 @@ function resumeGame(sv) {
         try { charObjs.forEach(o => { if (o && o.model && S.players[o.pid] && S.players[o.pid].isHuman) o.model.visible = false; }); } catch (e) {}
         // بنرجع لبداية المرحلة الحالية (مش في نصها) — أضمن حاجة ومفيش مؤقتات معلّقة
         if (S.phase === 'day') startDay(); else startNight();
-        try { frameRoundCamera(); } catch (e) {}
-        setTimeout(() => { try { normalizeSeatedHeights(); frameRoundCamera(); } catch (e) {} }, 1400);
+        applySavedCam(sv);
+        setTimeout(() => { try { normalizeSeatedHeights(); } catch (e) {} try { applySavedCam(sv); } catch (e) {} }, 1400);
         saveGame();
       });
     });
@@ -2682,18 +2688,53 @@ function tableRadius() {
 const SEATCAM = { until: 0, pos: null, tgt: null };
 const CAM_MAX_R = 6.5;        // أقصى بعد للكاميرا — مفيش كاميرا بعيدة مهما حصل
 /* مسار واحد لتهيئة كاميرا الجولة — بيتنادى من الجولة الجديدة ومن «كمّل الجولة» */
+function camFrameOk(f) {
+  try {
+    if (!f || !f.cam || !f.tgt) return false;
+    const R = tableRadius();
+    const rr = Math.hypot(f.cam[0], f.cam[2]);
+    const y = f.cam[1];
+    if (!(rr >= R + 0.8 - 0.02 && rr <= R + 2.5 + 0.02)) return false;
+    if (!(y >= 1.6 && y <= 2.8)) return false;
+    return true;
+  } catch (e) { return false; }
+}
+function applySavedCam(sv) {
+  try {
+    const f = sv && sv.camFrame;
+    if (!camFrameOk(f)) {                       // حفظ قديم/بايت → نرفضه ونعيد بناء الكاميرا الصح
+      try { console.log('[cam] rejected-saved (out of range) ' + JSON.stringify(f || null)); } catch (e) {}
+      frameRoundCamera();
+      return false;
+    }
+    camera.position.set(f.cam[0], f.cam[1], f.cam[2]);
+    if (controls && controls.target) controls.target.set(f.tgt[0], f.tgt[1], f.tgt[2]);
+    camera.lookAt(f.tgt[0], f.tgt[1], f.tgt[2]);
+    SEATCAM.until = performance.now() + 5000;
+    SEATCAM.pos = new THREE.Vector3(f.cam[0], f.cam[1], f.cam[2]);
+    SEATCAM.tgt = new THREE.Vector3(f.tgt[0], f.tgt[1], f.tgt[2]);
+    try { controls.update(); } catch (e) {}
+    camera.updateMatrixWorld();
+    try {
+      const now = { cam: camera.position.toArray().map(n => +n.toFixed(2)), tgt: controls.target.toArray().map(n => +n.toFixed(2)), r: +Math.hypot(camera.position.x, camera.position.z).toFixed(2) };
+      const was = { cam: f.cam.map(n => +n.toFixed(2)), tgt: f.tgt.map(n => +n.toFixed(2)), r: +Math.hypot(f.cam[0], f.cam[2]).toFixed(2) };
+      console.log('[cam] resume ' + JSON.stringify(now) + ' saved ' + JSON.stringify(was) + ' diff ' + JSON.stringify({ dcam: now.cam.map((v, i) => +(v - was.cam[i]).toFixed(2)), dr: +(now.r - was.r).toFixed(2) }));
+    } catch (e) {}
+    return true;
+  } catch (e) { try { console.error('applySavedCam', e && e.message); } catch (_) {} return false; }
+}
 function frameRoundCamera() {
   try {
-    const R = (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : tableRadius();
-    const rad = Math.max(tableRadius() + 1.0, R + 0.85);
-    // الكاميرا ورا مقعد اللاعب المحلي نفسه: من الكرسي لبره ١.٢م وعلى ارتفاع ١.٩م
-    const meO = charObjs.find(o => o && o.seat && S.players[o.pid] && S.players[o.pid].isHuman);
-    let px = 0, pz = rad;
-    if (meO && meO.seat) {
-      const L = Math.hypot(meO.seat.x, meO.seat.z) || 1;
-      const d = L + 1.8;   // خروج متناسب مع نصف قطر الطاولة — مش رقم ثابت
-      px = (meO.seat.x / L) * d; pz = (meO.seat.z / L) * d;
-    }
+    // ممنوع كاميرا تقريبية: لازم مقعد اللاعب المحلي الحقيقي، وإلا منعملش حاجة ونسيب المستدعي يعيد المحاولة بعد sitAll
+    const meO = charObjs.find(o => o && S.players[o.pid] && S.players[o.pid].isHuman);
+    if (!meO) { try { console.warn('[cam] no local seat yet — retry after sitAll'); } catch (e) {} return false; }
+    let sx = null, sz = null;
+    if (meO.seat) { sx = meO.seat.x; sz = meO.seat.z; }
+    else if (meO.model) { sx = meO.model.position.x; sz = meO.model.position.z; }
+    if (sx == null || (Math.abs(sx) < 1e-6 && Math.abs(sz) < 1e-6)) { try { console.warn('[cam] seat at origin — retry'); } catch (e) {} return false; }
+    const L = Math.hypot(sx, sz) || 1;
+    const d = L + 1.8;   // خروج متناسب مع نصف قطر الطاولة — مش رقم ثابت
+    const px = (sx / L) * d, pz = (sz / L) * d;
     camera.position.set(px, 2.2, pz);
     SEATCAM.until = performance.now() + 5000;      // قفل ٥ ثواني: مفيش مسار تاني يحرك الكاميرا بعدنا
     SEATCAM.pos = new THREE.Vector3(px, 2.2, pz);
@@ -2703,7 +2744,10 @@ function frameRoundCamera() {
     try { controls.update(); } catch (e) {}
     camera.updateMatrixWorld();
     try { camGuards(); } catch (e) {}
-  } catch (e) { try { console.error('frameRoundCamera', e && e.message); } catch (_) {} }
+    try { window.__camLast = { cam: camera.position.toArray().map(n => +n.toFixed(2)), tgt: controls.target.toArray().map(n => +n.toFixed(2)), r: +Math.hypot(camera.position.x, camera.position.z).toFixed(2) }; } catch (e) {}
+    try { console.log('[cam] frameRoundCamera ' + JSON.stringify(window.__camLast)); } catch (e) {}
+    return true;
+  } catch (e) { try { console.error('frameRoundCamera', e && e.message); } catch (_) {} return false; }
 }
 function camGuards() {
   if (FP.active) return;                 // وضع التصويب ليه كاميرته
@@ -4535,13 +4579,23 @@ function wireUI() {
       };
     }
   } catch (e) {}
-  $('btnStart').onclick = () => {
+  const startOnce = (ev) => {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (startOnce._done) return;
+    startOnce._done = true;
     try { closeOnlineEntry(); } catch (e) {}
     S.N = SETTINGS.n;
     showScreen('startScreen', false);
     buildPickGrid();
     showScreen('pickScreen');
   };
+  const bs = $('btnStart');
+  if (bs) {
+    bs.style.touchAction = 'manipulation';
+    bs.onclick = startOnce;
+    bs.addEventListener('pointerdown', startOnce, { passive: false });   // أول لمسة بتروح للهاندلر نفسه، مش للأنيميشن
+    bs.addEventListener('touchstart', startOnce, { passive: false });
+  }
   const titleEl = document.querySelector('#startScreen h1');
   const subEl = document.querySelector('#startScreen .muted');
   const setTitle = () => {
