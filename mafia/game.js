@@ -91,6 +91,8 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPref
 renderer.localClippingEnabled = true;
 const SEAT_TOP = 0.45;   // تحت سطح الطاولة (٠٫٨٠) بـ٢سم: بيقص الساعد والكف، وحرف الطاولة بيخفي خط القص من أي زاوية   // مستوى القص = ارتفاع قعدة الكرسي (مش حرف الطاولة) — الجسم بيقطع عند القعدة فبيبان قاعد فعلاً
 const SEAT_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT_TOP);
+const SEAT_CLIP = [SEAT_PLANE];          // مصفوفة واحدة ثابتة (مصفوفة جديدة كل مرة = recompile للشيدر)
+const DEAD_GREY = new THREE.Color(0x565c62);   // لون الميت: رمادي بارد
 const CHAIR_TOP = 0.82;   // سطح الطاولة (٠٫٧٢) + ٠٫١٠م   // قمة المسند = سطح الطاولة (٠٫٨٠) + ٠٫١٠م   // قمة المسند = سطح الطاولة + 0.10                                     // قمة مسند الكرسي = كتف القاعد
 const CHAIR_PLANE = new THREE.Plane(new THREE.Vector3(0, -1, 0), CHAIR_TOP);   // بيقص اللي فوق المستوى ده
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
@@ -602,7 +604,7 @@ function eyeEnter() {
   if (!o || !o.model) return false;
   EYE.on = true; EYE.enteredAt = Date.now();
   controls.enabled = false;
-  charObjs.forEach((c, i) => { if (c.model) c.model.visible = i !== S.myId; });
+  charObjs.forEach((c, i) => { if (c.model) c.model.visible = true; });   // الموديل المحلي يبان — الإخفاء بالمسافة/المنظور الأول بس
   const pos = o.model.position;
   EYE.pos = new THREE.Vector3(pos.x, 1.62, pos.z);
   camera.position.copy(EYE.pos);
@@ -2096,12 +2098,13 @@ function resumeGame(sv) {
       sitAll(() => {
         try { normalizeSeatedHeights(); } catch (e) {}
         try { frameRoundCamera(); } catch (e) {}          // نفس مسار الجولة الجديدة بالظبط
-        // اللاعب المحلي: مخفي لما الكاميرا جوه مقعده (منظور أول)، وبيبان طبيعي لما الكاميرا على حد تاني
+        // أي شخصية أقرب من ٢م من الكاميرا متترسمش (بتمتشّرح وتتقص) — واللاعب المحلي كمان في المنظور الأول
     try {
       charObjs.forEach(o => {
-        if (!o || !o.model || !(S.players[o.pid] && S.players[o.pid].isHuman)) return;
+        if (!o || !o.model) return;
+        const isMe = !!(S.players[o.pid] && S.players[o.pid].isHuman);
         const d = o.model.position.distanceTo(camera.position);
-        o.model.visible = !(FP.active || EYE.on) && d > 2.6;
+        o.model.visible = d > 2.0 && !(isMe && (FP.active || EYE.on));
       });
     } catch (e) {}
         // بنرجع لبداية المرحلة الحالية (مش في نصها) — أضمن حاجة ومفيش مؤقتات معلّقة
@@ -2235,11 +2238,15 @@ function refreshVisuals() {
           if (mt.depthWrite !== true) mt.depthWrite = true;
           if (!(mt.alphaTest > 0)) mt.alphaTest = 0.5;
           if (mt.side !== THREE.FrontSide) mt.side = THREE.FrontSide;
-          const wantClip = alive ? [SEAT_PLANE] : null;
-          if (mt.clippingPlanes !== wantClip) { mt.clippingPlanes = wantClip; mt.needsUpdate = true; }
+          if (!mt.userData._c0 && mt.color) mt.userData._c0 = mt.color.clone();
+          if (mt.color && mt.userData._c0) {
+            if (alive) { if (!mt.color.equals(mt.userData._c0)) mt.color.copy(mt.userData._c0); }
+            else { mt.color.copy(mt.userData._c0).multiplyScalar(0.45).lerp(DEAD_GREY, 0.55); }
+          }
+          if (mt.clippingPlanes !== SEAT_CLIP) { mt.clippingPlanes = SEAT_CLIP; mt.needsUpdate = true; }
         }
       });
-      o.model.rotation.z = alive ? 0 : Math.PI / 2.6;
+      o.model.rotation.z = 0;   // الميت مايتحركش هندسيًا خالص — حالته بتتغير بلونه ولافتته بس
       if (o.label) { o.label.visible = (S.phase === 'day'); if (o.label.material) o.label.material.opacity = alive ? 1 : 0.4; }
     } catch (e) {
       // ما نبلعش الخطأ في صمت: نسجّله ونكمّل باقي اللاعبين
@@ -2779,6 +2786,9 @@ function applySavedCam(sv) {
     return true;
   } catch (e) { try { console.error('applySavedCam', e && e.message); } catch (_) {} return false; }
 }
+const CAM_OUT = 2.6;    // خروج الكاميرا بره حلقة اللاعبين (متر)
+const CAM_Y = 2.6;      // ارتفاع الكاميرا
+const CAM_FOV = 58;     // زاوية الرؤية — بتتظبط عشان أطول راس يبقى ١٢–١٦٪ من الشاشة
 function frameRoundCamera() {
   try {
     // ممنوع كاميرا تقريبية: لازم مقعد اللاعب المحلي الحقيقي، وإلا منعملش حاجة ونسيب المستدعي يعيد المحاولة بعد sitAll
@@ -2788,8 +2798,12 @@ function frameRoundCamera() {
     if (meO.seat) { sx = meO.seat.x; sz = meO.seat.z; }
     else if (meO.model) { sx = meO.model.position.x; sz = meO.model.position.z; }
     if (sx == null || (Math.abs(sx) < 1e-6 && Math.abs(sz) < 1e-6)) { try { console.warn('[cam] seat at origin — retry'); } catch (e) {} return false; }
+    // نصف قطر حلقة اللاعبين الفعلي (مش رقم ثابت)
+    let ring = 0;
+    try { charObjs.forEach(o => { if (o && o.model) ring = Math.max(ring, Math.hypot(o.model.position.x, o.model.position.z)); }); } catch (e) {}
+    if (!(ring > 0.5)) ring = Math.hypot(sx, sz) || 1;
     const L = Math.hypot(sx, sz) || 1;
-    const d = L + 1.8;   // خروج متناسب مع نصف قطر الطاولة — مش رقم ثابت
+    const d = L + 1.8;   // زي الأصل: خروج متناسب مع نصف قطر الطاولة
     const px = (sx / L) * d, pz = (sz / L) * d;
     camera.position.set(px, 2.2, pz);
     SEATCAM.until = performance.now() + 5000;      // قفل ٥ ثواني: مفيش مسار تاني يحرك الكاميرا بعدنا
@@ -2831,10 +2845,9 @@ function camGuards() {
     if (!o.model) return;
     const pl = S.players[o.pid];
     if (!pl) return;
-    if (pl.isHuman) { o.model.visible = false; return; }
-    if (!pl.alive) return;
-    const w = new THREE.Vector3(); o.model.getWorldPosition(w); w.y += 1.45;
+    const w = new THREE.Vector3(); o.model.getWorldPosition(w);
     const d = w.distanceTo(camera.position);
+    if (pl.isHuman) { o.model.visible = !(FP.active || EYE.on) && d >= 2.0; return; }
     o.model.visible = d >= CAM_CLEAR;
   });
 }
@@ -4222,8 +4235,47 @@ window.__seatsFilled = () => {
   return { total: tot, real, missing };
 };
 
+// أي شخصية أقرب من ٢م من الكاميرا متترسمش (بتمتشّرح)، والمحلي بمسافة موضعه
+const CULL_CLEAR = 2.0;
+function cullNearCam() {
+  try {
+    if (!camera || !S.started) return;
+    if (document.body.classList.contains('cine')) return;       // الكت-سين مش منظر جلسة
+    if (camera.position.y < 1.9 || camera.position.y > 2.7) return;  // مش كاميرا الجلسة الافتراضية
+    const cp = camera.position, now = performance.now();
+    charObjs.forEach(o => {
+      if (!o) return;
+      const pl = o.pid != null ? S.players[o.pid] : null;
+      const isMe = !!(pl && pl.isHuman);
+      if (o.model) {
+        let vis;
+        if (isMe) {
+          const w = new THREE.Vector3(); o.model.getWorldPosition(w);
+          vis = !(FP.active || EYE.on) && w.distanceTo(cp) >= 2.0;
+        } else {
+          if (!o._sph || now - (o._sphT || 0) > 400) {
+            const bb = new THREE.Box3().setFromObject(o.model);
+            const sp = bb.isEmpty() ? null : bb.getBoundingSphere(new THREE.Sphere());
+            o._sph = (sp && isFinite(sp.radius)) ? { c: sp.center.clone(), r: sp.radius } : null;
+            o._sphT = now;
+          }
+          vis = o._sph ? (o._sph.c.distanceTo(cp) - o._sph.r) >= CULL_CLEAR : true;
+        }
+        if (o.model.visible !== vis) o.model.visible = vis;
+        if (o.label && !vis) o.label.visible = false;
+        if (o.chair && !isMe) {
+          const cw = new THREE.Vector3(); o.chair.getWorldPosition(cw);
+          const cv = cw.distanceTo(cp) > 1.9;
+          if (o.chair.visible !== cv) o.chair.visible = cv;
+        }
+      }
+    });
+  } catch (e) {}
+}
+
 function charTick() {
   try { fillSeats(); } catch (e) {}
+  try { cullNearCam(); } catch (e) {}
   const now = performance.now();
   const t = now / 1000;
   if (!charTick._occ || now - charTick._occ > 180) { charTick._occ = now; labelOcclusionPass(); }
@@ -5072,6 +5124,20 @@ window.__geoInfo = () => {
   return out;
 };
 window.__frameHeads =
+window.__frameFit = () => {
+  let cut = 0, maxFrac = 0, tableIn = false;
+  const W = innerWidth, H = innerHeight;
+  charObjs.forEach(o => {
+    if (!o || !o.model) return;
+    const p = o.model.position.clone(); p.y += 1.45;
+    const v = p.project(camera);
+    const sx = (v.x * 0.5 + 0.5) * W, sy = (0.5 - v.y * 0.5) * H;
+    if (sx < 40 || sx > W - 40 || sy < 30 || sy > H - 30) cut++;
+  });
+  try { const t = scene.getObjectByName('__tableTop'); if (t) { const b = new THREE.Box3().setFromObject(t); const c = b.getCenter(new THREE.Vector3()); const v = c.project(camera); const sx=(v.x*0.5+0.5)*W; tableIn = sx > 0 && sx < W; } } catch (e) {}
+  try { const h = window.__frameHeads(); maxFrac = h ? h.max : 0; } catch (e) {}
+  return { cut, maxFrac: +(maxFrac * 100).toFixed(1), tableIn, fov: camera.fov, cam: camera.position.toArray().map(n => +n.toFixed(2)) };
+};
 window.__frameHeads = () => {
   const rows = [];
   charObjs.forEach(o => {
