@@ -166,10 +166,13 @@
   @keyframes pulseGold{0%,100%{box-shadow:0 0 0 0 rgba(200,162,74,.34)}50%{box-shadow:0 0 34px 6px rgba(200,162,74,.18)}}
 
   .mute-chip{cursor:pointer;font-size:16px;padding:6px 11px}
-  .trial-banner{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:35;
-    font-family:'Cairo',sans-serif;font-weight:800;font-size:clamp(30px,9vw,74px);letter-spacing:.02em;
-    color:#f3e6c8;text-shadow:0 0 26px rgba(180,30,30,.85),0 0 70px rgba(120,10,10,.7),0 3px 0 #2a0505;
-    opacity:0;transition:opacity .7s ease;background:radial-gradient(60% 50% at 50% 50%,rgba(90,8,8,.28),transparent 70%)}
+  /* البانر بقى شريط فوق خالص — مش في نص الشاشة عشان مايتقاطعش مع روس اللاعبين */
+  .trial-banner{position:fixed;left:0;right:0;top:0;bottom:auto;display:block;text-align:center;
+    pointer-events:none;z-index:35;padding:88px 16px 22px;
+    font-family:'Cairo',sans-serif;font-weight:800;font-size:clamp(24px,6.2vw,54px);letter-spacing:.02em;
+    color:#f3e6c8;text-shadow:0 0 22px rgba(180,30,30,.8),0 0 60px rgba(120,10,10,.6),0 3px 0 #2a0505;
+    opacity:0;transition:opacity .55s ease;
+    background:linear-gradient(180deg,rgba(8,7,6,.9) 0%,rgba(8,7,6,.72) 62%,rgba(8,7,6,0) 100%)}
   .trial-banner.on{opacity:1}
   /* بانر شغال = شرائح الأسماء وقائمة الأسماء مستخبية عشان مفيش نص فوق نص */
   body.banner-on #fpHits, body.banner-on #fpFallback{visibility:hidden!important}
@@ -185,7 +188,7 @@
   #tutScreen #tutText{margin-top:auto!important;padding-bottom:14px}
   #tutScreen #tutTitle{font-size:23px;letter-spacing:.01em}
   .log{transition:opacity .25s}
-  .trial-banner{font-size:clamp(22px,7vw,52px);box-sizing:border-box;padding:104px 18px 152px;text-align:center;overflow-wrap:anywhere}   /* النص تحت الهيدر وفوق الأزرار */
+  .trial-banner{font-size:clamp(20px,6.4vw,44px);box-sizing:border-box;padding:76px 14px 18px;text-align:center;overflow-wrap:anywhere}   /* شريط فوق تحت الهيدر */
 
   /* مؤقت الدور */
   .turn{position:fixed;left:50%;transform:translateX(-50%);bottom:132px;top:auto;right:auto;z-index:10062;display:none;align-items:center;gap:8px;
@@ -344,6 +347,6 @@
 <script type="importmap">
 {"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261231-1145"></script>
+<script type="module" src="./game.js?v=20261231-1215"></script>
 </body>
 </html>

@@ -439,6 +439,37 @@ function makeLabel(text) {
   return s;
 }
 
+
+/* ============================== قعدة حقيقية ==============================
+   الموديلات ستاتيك (مفيش عضم)، فبنبرم كل الفيرتكس اللي تحت خط الحوض ٩٠° حوالين محور الحوض.
+   الرجلين بتبقى أفقية (حِجر) وبتختفي تحت الطاولة، والجسم يبان قاعد مش واقف. */
+function bendLegsSeated(root) {
+  if (!root) return;
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    const g = o.geometry;
+    if (g.userData && g.userData.__bent) return;
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
+    const h = bb.max.y - bb.min.y;
+    if (!(h > 0.2)) return;                       // قطع صغيرة (شعر/عيون) مش جسم
+    const hipY = bb.min.y + h * 0.52;             // خط الحوض ≈ ٥٢٪ من طول الجسم
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (y >= hipY) continue;
+      const d = hipY - y;                         // المسافة تحت الحوض = الطول الأفقي بعد اللف
+      pos.setY(i, hipY);
+      pos.setZ(i, pos.getZ(i) + d);
+    }
+    pos.needsUpdate = true;
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    if (!g.userData) g.userData = {};
+    g.userData.__bent = true;
+  });
+}
+
 /* ============================== FIRST-PERSON HAND ============================== */
 const FP = { active: false, yaw: 0, pitch: 0, target: null, onPick: null, group: null, anim: null, arm: null, confirmT: 0, mode: 'kill' };
 /* GLTFLoader sanitises node names (dots are stripped: Hand.R_027 -> HandR_027),
@@ -1509,6 +1540,7 @@ function makeWoodTexture() {
         }
       });
       model.rotation.y = Math.atan2(-outX, -outZ);
+      try { bendLegsSeated(model); } catch (e) { try { console.error('bendLegs', e && e.message); } catch (_) {} }
       charGroup.add(model);
       const label = makeLabel(c.name);
       label.position.set(outX, 2.02, outZ);
@@ -1668,6 +1700,8 @@ let trialSceneDone = false;
 function normalizeSeatedHeights() {
   try {
     const target = 1.36;   // أقصى ارتفاع مسموح للراس وهو قاعد
+    // تعديل الرجلين اتوقف: برم الفيرتكس كسّر الشبكة (شظايا سوده حوالين الكراسي) — رجعناه
+    if (window.__SEATED_LEGS === true) charObjs.forEach(o => { try { bendLegsSeated(o && o.model); } catch (e) {} });
     charObjs.forEach(o => {
       if (!o || !o.model) return;
       const bb = new THREE.Box3().setFromObject(o.model);
@@ -2010,6 +2044,8 @@ function resumeGame(sv) {
     waitForCast(() => {
       sitAll(() => {
         try { normalizeSeatedHeights(); } catch (e) {}
+        try { frameRoundCamera(); } catch (e) {}          // نفس مسار الجولة الجديدة بالظبط
+        try { charObjs.forEach(o => { if (o && o.model && S.players[o.pid] && S.players[o.pid].isHuman) o.model.visible = false; }); } catch (e) {}
         // بنرجع لبداية المرحلة الحالية (مش في نصها) — أضمن حاجة ومفيش مؤقتات معلّقة
         if (S.phase === 'day') startDay(); else startNight();
         saveGame();
@@ -2626,6 +2662,20 @@ const CAM_CLEAR = 1.2;        // أقرب من كده = الموديل بيتش�
 function tableRadius() {
   try { const tm = tableGroup.getObjectByName('__tableTop'); return (tm && tm.geometry.parameters.radiusTop) || 1.35; } catch (e) { return 1.35; }
 }
+const CAM_MAX_R = 4.6;        // أقصى بعد للكاميرا — مفيش كاميرا بعيدة مهما حصل
+/* مسار واحد لتهيئة كاميرا الجولة — بيتنادى من الجولة الجديدة ومن «كمّل الجولة» */
+function frameRoundCamera() {
+  try {
+    const R = (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : tableRadius();
+    const rad = Math.max(tableRadius() + 1.0, R + 0.85);
+    camera.position.set(0, CAM_MIN_Y, rad);
+    if (controls && controls.target) controls.target.set(0, 1.1, 0);
+    camera.lookAt(0, 1.1, 0);
+    try { controls.update(); } catch (e) {}
+    camera.updateMatrixWorld();
+    try { camGuards(); } catch (e) {}
+  } catch (e) { try { console.error('frameRoundCamera', e && e.message); } catch (_) {} }
+}
 function camGuards() {
   if (FP.active) return;                 // وضع التصويب ليه كاميرته
   if (camera.position.y < CAM_MIN_Y) camera.position.y = CAM_MIN_Y;
@@ -2634,6 +2684,11 @@ function camGuards() {
   if (rr < minR) {
     const k = minR / (rr || 0.001);
     camera.position.x *= k; camera.position.z *= k;
+    camera.lookAt(controls.target || new THREE.Vector3(0, 1.1, 0));
+  }
+  if (rr > CAM_MAX_R) {                  // كاميرا بعيدة (استئناف/تحميل) بترجع لمكانها الصح
+    const k2 = CAM_MAX_R / (rr || 0.001);
+    camera.position.x *= k2; camera.position.z *= k2;
     camera.lookAt(controls.target || new THREE.Vector3(0, 1.1, 0));
   }
   // أي لاعب قريب من الكاميرا بيختفي، ولما يبعد بيرجع (الميت مش بنلمسه)
@@ -2822,7 +2877,7 @@ const LINES = {
     'أنا هسمع {b} للآخر، وبعدها أقول رأيي.',
     'لو {b} بريء، يبقى اللي بيتهمه هو اللي يستاهل الشك.',
     'المجلس محتاج دليل، مش إحساس. بس إحساسي بيقول {b}.',
-    'أنا مش هتسرّع. بكرة ممكن نبقى أقل عدد.',
+    'أنا مش هستعجل. بكرة ممكن نبقى أقل عدد.',
     'كل واحد فينا بيخبي حاجة. السؤال مين بيخبي الأهم.',
   ],
   press: [
@@ -4625,7 +4680,7 @@ function wireUI() {
   console.log('wireUI done splash=' + !!($('btnSplash') && $('btnSplash').onclick) + ' start=' + !!($('btnStart') && $('btnStart').onclick) + ' judge=' + !!($('btnJudge') && $('btnJudge').onclick));
   $('btnRoleOk').onclick = () => {
     showScreen('roleScreen', false);
-    waitForCast(() => { sitAll(); setTimeout(() => normalizeSeatedHeights(), 2200); setTimeout(() => trialCutscene(), 2900); });   // بعد ما الكل يقعد (١.٧ث + تدرّج)
+    waitForCast(() => { sitAll(); setTimeout(() => { normalizeSeatedHeights(); try { frameRoundCamera(); } catch (e) {} }, 2200); setTimeout(() => trialCutscene(), 2900); });   // بعد ما الكل يقعد (١.٧ث + تدرّج)
 
     if (JUDGE.on) {
       setTimeout(() => { judgeCamera(); judgeRender(); }, 6300);
@@ -4678,6 +4733,20 @@ window.__endGame = (team) => { try { endGame(team === 'mafia' ? 'mafia' : 'good'
 window.__turnState = () => ({ on: !!turnTickId, paused: !!TURN.paused, label: TURN.label, left: Math.max(0, (TURN.deadline||0) - Date.now()) });
 window.__pauseRound = () => turnPause();
 window.__resumeRound = () => turnResume();
+window.__saveNow = () => { try { saveGame(); return !!readSave(); } catch (e) { return 'ERR:' + e.message; } };
+window.__seatDiag = () => {
+  const o = charObjs[1] || charObjs[0]; if (!o) return null;
+  const out = [];
+  o.model.traverse(m => {
+    if (!m.isMesh || !m.geometry) return;
+    const g = m.geometry; g.computeBoundingBox();
+    out.push({ n: (m.name || '?').slice(0, 12), bent: !!(g.userData && g.userData.__bent),
+      minY: +g.boundingBox.min.y.toFixed(2), maxY: +g.boundingBox.max.y.toFixed(2),
+      minZ: +g.boundingBox.min.z.toFixed(2), maxZ: +g.boundingBox.max.z.toFixed(2) });
+  });
+  return { meshes: out.length, sample: out.slice(0, 6) };
+};
+window.__camState = () => ({ cam: camera.position.toArray().map(n => +n.toFixed(2)), tgt: controls.target.toArray().map(n => +n.toFixed(2)), r: +Math.hypot(camera.position.x, camera.position.z).toFixed(2), localVisible: charObjs.filter(o => o && o.model && S.players[o.pid] && S.players[o.pid].isHuman).map(o => o.model.visible) });
 addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !e.target.closest('input,textarea')) { e.preventDefault(); (TURN.paused ? turnResume() : turnPause()); }
 });
