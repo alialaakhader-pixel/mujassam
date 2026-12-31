@@ -89,7 +89,7 @@ const MOBILE = !!(WEAK || (window.matchMedia && window.matchMedia('(pointer: coa
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: 'high-performance' });
 // الموديلات ستاتيك (مفيش عظام) — فبنقصّ الجسم عند مستوى القعدة عشان يبان قاعد على الكرسي
 renderer.localClippingEnabled = true;
-const SEAT_TOP = 0.41;   // القص تحت مستوى القعدة بـ٥ سم — الرجلين مش متقطوعة من فوق الكرسي
+const SEAT_TOP = 0.41;   // قص تحت مستوى القعدة (٠.٧٨ كان بيقطع الصدور — اترفض بالصورة)
 const SEAT_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT_TOP);
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
 const DEVICE_DPR = window.devicePixelRatio || 1;
@@ -2662,13 +2662,21 @@ const CAM_CLEAR = 1.2;        // أقرب من كده = الموديل بيتش�
 function tableRadius() {
   try { const tm = tableGroup.getObjectByName('__tableTop'); return (tm && tm.geometry.parameters.radiusTop) || 1.35; } catch (e) { return 1.35; }
 }
-const CAM_MAX_R = 4.6;        // أقصى بعد للكاميرا — مفيش كاميرا بعيدة مهما حصل
+const CAM_MAX_R = 6.5;        // أقصى بعد للكاميرا — مفيش كاميرا بعيدة مهما حصل
 /* مسار واحد لتهيئة كاميرا الجولة — بيتنادى من الجولة الجديدة ومن «كمّل الجولة» */
 function frameRoundCamera() {
   try {
     const R = (typeof TABLE !== 'undefined' && TABLE.R) ? TABLE.R : tableRadius();
     const rad = Math.max(tableRadius() + 1.0, R + 0.85);
-    camera.position.set(0, CAM_MIN_Y, rad);
+    // الكاميرا ورا مقعد اللاعب المحلي نفسه: من الكرسي لبره ١.٢م وعلى ارتفاع ١.٩م
+    const meO = charObjs.find(o => o && o.seat && S.players[o.pid] && S.players[o.pid].isHuman);
+    let px = 0, pz = rad;
+    if (meO && meO.seat) {
+      const L = Math.hypot(meO.seat.x, meO.seat.z) || 1;
+      const d = L + 1.2;
+      px = (meO.seat.x / L) * d; pz = (meO.seat.z / L) * d;
+    }
+    camera.position.set(px, CAM_MIN_Y, pz);
     if (controls && controls.target) controls.target.set(0, 1.1, 0);
     camera.lookAt(0, 1.1, 0);
     try { controls.update(); } catch (e) {}
@@ -2693,7 +2701,12 @@ function camGuards() {
   }
   // أي لاعب قريب من الكاميرا بيختفي، ولما يبعد بيرجع (الميت مش بنلمسه)
   charObjs.forEach(o => {
-    if (!o || !o.model) return;
+    if (!o) return;
+    if (o.chair) {                       // كرسي قريب من الكاميرا بيشيلها عن الكادر
+      const cw = new THREE.Vector3(); o.chair.getWorldPosition(cw);
+      o.chair.visible = cw.distanceTo(camera.position) > 1.6;
+    }
+    if (!o.model) return;
     const pl = S.players[o.pid];
     if (!pl) return;
     if (pl.isHuman) { o.model.visible = false; return; }
