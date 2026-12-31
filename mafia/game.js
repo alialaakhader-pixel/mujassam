@@ -3161,6 +3161,16 @@ function discussion() {
     setTimeout(() => speakOne(p, muted), Math.min(350, TURN_MS_AI * 0.2));
   };
   step();
+  // حارس وقت: مرحلة الكلام ممنوع تعلّق اللعبة — بعد المدة القصوى الحكم بيقفلها ويمشي للتصويت
+  const budget = (queue.length + 3) * TURN_MS_AI + 9000;
+  setTimeout(() => {
+    try {
+      if (!S.discussing) return;
+      console.warn('[flow] discussion watchdog fired');
+      turnClockEnd();
+      voting();
+    } catch (e) {}
+  }, budget);
 }
 
 // كلام المتكلم الواحد — كان جوه النقاش، اتفصل عشان مؤقت الدور يلف عليه
