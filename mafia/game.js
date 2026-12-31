@@ -4311,12 +4311,8 @@ function charTick() {
       const _ty = (o.topY != null) ? o.topY : (by + 1.55);
       o.label.position.set(m.position.x, _ty + 0.18, m.position.z);
     }
-    if (o._deadK > 0) {
-      rx += o._deadK * 0.85;
-      m.position.y = by - o._deadK * 0.28;
-    } else {
-      m.position.y = by;
-    }
+    // الميت بيقعد في كرسيه بالظبط زي الأحياء — مفيش ميل ولا نزول (كان ٠٫٨٥ راديان ≈ ٤٩° تكويم)
+    m.position.y = by;
     m.rotation.x = o._base.rx + rx;
     m.rotation.z = rz;
   });
