@@ -89,7 +89,7 @@ const MOBILE = !!(WEAK || (window.matchMedia && window.matchMedia('(pointer: coa
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: 'high-performance' });
 // الموديلات ستاتيك (مفيش عظام) — فبنقصّ الجسم عند مستوى القعدة عشان يبان قاعد على الكرسي
 renderer.localClippingEnabled = true;
-const SEAT_TOP = 0.41;   // قص تحت مستوى القعدة (٠.٧٨ كان بيقطع الصدور — اترفض بالصورة)
+const SEAT_TOP = 0.76;   // مستوى القص: تحت حرف الطاولة (٠.٧٨) — خط مستقيم من clipping plane ويختفي ورا الطاولة
 const SEAT_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT_TOP);
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
 const DEVICE_DPR = window.devicePixelRatio || 1;
@@ -2128,7 +2128,7 @@ function goodAlive() { return alivePlayers().filter(p => ROLES[p.role].team === 
 
 /* ---------- everyone takes their chair when the session starts ---------- */
 let seated = false;
-const SIT_DROP = 0.41;      // قد إيه المجسم ينزل عشان الحوض يقع على القعدة (مش يتخرم فيها)
+const SIT_DROP = 0.45;      // نزول الجسم لمستوى القعدة الحقيقي: الكتف والراس على ارتفاع القاعد
 function sitAll(done) {
   if (seated) return done && done();
   seated = true;
@@ -2673,10 +2673,10 @@ function frameRoundCamera() {
     let px = 0, pz = rad;
     if (meO && meO.seat) {
       const L = Math.hypot(meO.seat.x, meO.seat.z) || 1;
-      const d = L + 1.2;
+      const d = L + 1.5;
       px = (meO.seat.x / L) * d; pz = (meO.seat.z / L) * d;
     }
-    camera.position.set(px, CAM_MIN_Y, pz);
+    camera.position.set(px, 2.0, pz);
     if (controls && controls.target) controls.target.set(0, 1.1, 0);
     camera.lookAt(0, 1.1, 0);
     try { controls.update(); } catch (e) {}
