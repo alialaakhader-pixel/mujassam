@@ -2569,6 +2569,37 @@ function seatPan(pid) {
   } catch (e) { return 0; }
 }
 // الصوت بيقرب ويبعد حسب المسافة الحقيقية من الكاميرا، منسوبة لأقرب وأبعد لاعب في المشهد
+
+/* ============================== CAMERA GUARDS ==============================
+   الكاميرا مش بتدخل جوه الكراسي ولا جوه اللاعبين، ولو حد قرب منها بيتشال. */
+const CAM_MIN_Y = 1.9;        // الكاميرا فوق مستوى روس القاعدين
+const CAM_CLEAR = 1.2;        // أقرب من كده = الموديل بيتشال
+function tableRadius() {
+  try { const tm = tableGroup.getObjectByName('__tableTop'); return (tm && tm.geometry.parameters.radiusTop) || 1.35; } catch (e) { return 1.35; }
+}
+function camGuards() {
+  if (FP.active) return;                 // وضع التصويب ليه كاميرته
+  if (camera.position.y < CAM_MIN_Y) camera.position.y = CAM_MIN_Y;
+  const minR = tableRadius() + 0.8;
+  const rr = Math.hypot(camera.position.x, camera.position.z);
+  if (rr < minR) {
+    const k = minR / (rr || 0.001);
+    camera.position.x *= k; camera.position.z *= k;
+    camera.lookAt(controls.target || new THREE.Vector3(0, 1.1, 0));
+  }
+  // أي لاعب قريب من الكاميرا بيختفي، ولما يبعد بيرجع (الميت مش بنلمسه)
+  charObjs.forEach(o => {
+    if (!o || !o.model) return;
+    const pl = S.players[o.pid];
+    if (!pl) return;
+    if (pl.isHuman) { o.model.visible = false; return; }
+    if (!pl.alive) return;
+    const w = new THREE.Vector3(); o.model.getWorldPosition(w); w.y += 1.45;
+    const d = w.distanceTo(camera.position);
+    o.model.visible = d >= CAM_CLEAR;
+  });
+}
+
 function seatDist(pid) {
   try {
     const o = charObjs.find(c => c && c.pid === pid);
@@ -5027,6 +5058,19 @@ window.__nightProbe = () => ({ phase: S.phase, day: S.day, alive: S.players.filt
   turn: (document.getElementById('turn') || {}).className || '', hint: (document.getElementById('hint') || {}).textContent || '' });
 window.__lblVis = () => charObjs.map((c,i)=>({i, l:c.label?c.label.visible:null, m:c.model?c.model.visible:null}));
 window.__screenX = (pid) => { const o = charObjs.find(c => c && c.pid === pid); if (!o || !o.model) return null; const w = new THREE.Vector3(); o.model.getWorldPosition(w); w.project(camera); return Math.round((w.x * 0.5 + 0.5) * innerWidth); };
+window.__camOrbit = (deg, radius, y) => {
+  try {
+    window.__freezeCam = true;
+    const R = radius || (tableRadius() + 1.4);
+    const a = (deg || 0) * Math.PI / 180;
+    camera.position.set(Math.sin(a) * R, y || 2.05, Math.cos(a) * R);
+    controls.target.set(0, 1.1, 0);
+    camera.lookAt(0, 1.1, 0);
+    camera.updateMatrixWorld();
+    return { cam: camera.position.toArray().map(n => +n.toFixed(2)), R: +R.toFixed(2) };
+  } catch (e) { return 'ERR:' + e.message; }
+};
+window.__camInfo = () => ({ cam: camera.position.toArray().map(n => +n.toFixed(2)), hidden: charObjs.filter(o => o && o.model && !o.model.visible).map(o => o.pid), shown: charObjs.filter(o => o && o.model && o.model.visible).length });
 window.__pan = (pid) => ({ pan: +seatPan(pid).toFixed(2), gain: +seatGain(pid, null, null).toFixed(2) });
 window.__panAll = () => { const ds = charObjs.filter(o => o && o.model).map(o => seatDist(o.pid)).filter(v => v != null); const mn = Math.min(...ds), mx = Math.max(...ds); return charObjs.filter(o => o && o.model).map(o => ({ pid: o.pid, pan: +seatPan(o.pid).toFixed(2), gain: +seatGain(o.pid, mn, mx).toFixed(2) })); };
 window.__hapticTest = (k) => { const calls = []; const old = navigator.vibrate; navigator.vibrate = (p) => { calls.push(p); return true; }; try { haptic(k || 'out'); } finally { navigator.vibrate = old; } return calls; };
@@ -5201,6 +5245,8 @@ function animate() {
     } catch (e) {}
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
     if (EYE.on) eyeUpdate(); else if (!window.__freezeCam) controls.update();
+    // ---- كاميرا ما تدخلش جوه حد: ارتفاع أدنى + نصف قطر أدنى + إخفاء أقرب موديل ----
+    try { camGuards(); } catch (e) {}
   }
   const t = performance.now() * 0.001;
   if (!window.__spAt || t * 1000 - window.__spAt > 250) { window.__spAt = t * 1000; try { spatialTick(); } catch (e) {} }
