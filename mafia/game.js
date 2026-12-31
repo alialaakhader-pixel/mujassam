@@ -473,6 +473,7 @@ function bendLegsSeated(root) {
 }
 
 /* ============================== FIRST-PERSON HAND ============================== */
+const SHOW_FP_HAND = false;   // مفيش دراع/إيد منظور أول في الكادر نهائيًا
 const FP = { active: false, yaw: 0, pitch: 0, target: null, onPick: null, group: null, anim: null, arm: null, confirmT: 0, mode: 'kill' };
 /* GLTFLoader sanitises node names (dots are stripped: Hand.R_027 -> HandR_027),
    so restore the names hand-anim.js expects before it walks the skeleton. */
@@ -2095,7 +2096,14 @@ function resumeGame(sv) {
       sitAll(() => {
         try { normalizeSeatedHeights(); } catch (e) {}
         try { frameRoundCamera(); } catch (e) {}          // نفس مسار الجولة الجديدة بالظبط
-        try { charObjs.forEach(o => { if (o && o.model && S.players[o.pid] && S.players[o.pid].isHuman) o.model.visible = false; }); } catch (e) {}
+        // اللاعب المحلي: مخفي لما الكاميرا جوه مقعده (منظور أول)، وبيبان طبيعي لما الكاميرا على حد تاني
+    try {
+      charObjs.forEach(o => {
+        if (!o || !o.model || !(S.players[o.pid] && S.players[o.pid].isHuman)) return;
+        const d = o.model.position.distanceTo(camera.position);
+        o.model.visible = !(FP.active || EYE.on) && d > 2.6;
+      });
+    } catch (e) {}
         // بنرجع لبداية المرحلة الحالية (مش في نصها) — أضمن حاجة ومفيش مؤقتات معلّقة
         if (S.phase === 'day') startDay(); else startNight();
         applySavedCam(sv);
@@ -2375,6 +2383,8 @@ function flowWatchdog() {
       try { eyeExit(); } catch (e) {}
       STALL.n = 0; return;
     }
+    // موديل اللاعب المحلي مخفي دايمًا (مش بس في المنظور الأول) — عشان مفيش جسم/دراع يبان في الكادر
+    try { charObjs.forEach(o => { if (o && o.model && S.players[o.pid] && S.players[o.pid].isHuman) o.model.visible = false; }); } catch (e) {}
     if ((modalOpen || turnOn || FP.active || FP.show || EYE.on || JUDGE.on) && !frozen) { STALL.n = 0; return; }
     STALL.n++;
     if (STALL.n < (S.phase === 'night' ? 8 : 14)) return;   // الليل أسرع: ٨ ثواني سكون = عالق
@@ -5762,7 +5772,7 @@ function animate() {
   redRim.intensity = 8 + Math.sin(t * 0.9) * 1.6;
   if (!window.__noRender) renderer.render(scene, camera);
   if (!FP.active) fpClearHitBoxes();
-  if (FP.scene && FP.show && FP.active) {
+  if (SHOW_FP_HAND && FP.scene && FP.show && FP.active) {   // إيد المنظور الأول ممنوعة تظهر — طلب المالك
     renderer.autoClear = false;
     if (new URLSearchParams(location.search).get('magenta') === '1') {
       const oc = renderer.getClearColor(new THREE.Color()); const oa = renderer.getClearAlpha();
