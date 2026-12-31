@@ -167,7 +167,9 @@
 
   .mute-chip{cursor:pointer;font-size:16px;padding:6px 11px}
   /* البانر بقى شريط فوق خالص — مش في نص الشاشة عشان مايتقاطعش مع روس اللاعبين */
-  #hint{bottom:74px!important}
+  #hint{bottom:74px!important;align-self:center!important;display:inline-block!important;width:auto!important;
+    max-width:max-content!important;max-height:44px;margin:0 auto!important;background:rgba(0,0,0,.55)!important;
+    border-radius:999px!important;padding:7px 16px!important;font-size:12.5px!important;line-height:1.4!important;white-space:nowrap}
   .trial-banner{position:fixed;left:0;right:0;top:0;bottom:auto;display:block;text-align:center;
     pointer-events:none;z-index:35;padding:88px 16px 22px;
     font-family:'Cairo',sans-serif;font-weight:800;font-size:clamp(24px,6.2vw,54px);letter-spacing:.02em;
@@ -348,6 +350,6 @@
 <script type="importmap">
 {"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/"}}
 </script>
-<script type="module" src="./game.js?v=20261231-1242"></script>
+<script type="module" src="./game.js?v=20261231-1312"></script>
 </body>
 </html>

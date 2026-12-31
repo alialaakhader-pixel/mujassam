@@ -1438,6 +1438,7 @@ function makeWoodTexture() {
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
     (function judgeBench() {
+      try { scene.children.filter(o => o && o.name === '__judgeBench').forEach(o => scene.remove(o)); } catch (e) {}
       const bg = new THREE.Group(); bg.name = '__judgeBench';
       const wood = new THREE.MeshStandardMaterial({ color: 0x3f2718, roughness: 0.62, metalness: 0.18 });
       const woodD = new THREE.MeshStandardMaterial({ color: 0x281809, roughness: 0.82, metalness: 0.10 });
@@ -1658,27 +1659,6 @@ function cameraTo(pos, target, ms = 1200) {
     camera.position.lerpVectors(p0, p1, e);
     controls.target.lerpVectors(t0, t1, e);
     controls.update();
-    if ((window.__opq = (window.__opq || 0) + 1) % 20 === 0) {   // مسح دوري: كل شخصية معتمة ومكتوبة بالعمق
-      try {
-        for (const pid in S.players) {
-          const p = S.players[pid]; if (!p || !p.model) continue;
-          p.model.renderOrder = 0;
-          p.model.traverse(mm => {
-            if (!mm.isMesh || !mm.material) return;
-            const arr = Array.isArray(mm.material) ? mm.material : [mm.material];
-            arr.forEach(mt => {
-              if (mt.transparent !== false) mt.transparent = false;
-              if (mt.opacity !== 1) mt.opacity = 1;
-              if (mt.depthWrite !== true) mt.depthWrite = true;
-              if (mt.depthTest !== true) mt.depthTest = true;
-              if (!(mt.alphaTest > 0)) mt.alphaTest = 0.5;
-              if (mt.side !== THREE.FrontSide) mt.side = THREE.FrontSide;
-            });
-          });
-        }
-        renderer.sortObjects = true;
-      } catch (e) {}
-    }
     if (k < 1) requestAnimationFrame(step);
   }
   step();
@@ -2078,6 +2058,8 @@ function resumeGame(sv) {
         try { charObjs.forEach(o => { if (o && o.model && S.players[o.pid] && S.players[o.pid].isHuman) o.model.visible = false; }); } catch (e) {}
         // بنرجع لبداية المرحلة الحالية (مش في نصها) — أضمن حاجة ومفيش مؤقتات معلّقة
         if (S.phase === 'day') startDay(); else startNight();
+        try { frameRoundCamera(); } catch (e) {}
+        setTimeout(() => { try { normalizeSeatedHeights(); frameRoundCamera(); } catch (e) {} }, 1400);
         saveGame();
       });
     });
@@ -3942,17 +3924,12 @@ function labelOcclusionPass() {
       const v = o.label.position.clone().project(camera);
       boxes.push({ o, sx: (v.x * 0.5 + 0.5) * innerWidth, sy: (0.5 - v.y * 0.5) * innerHeight });
     });
-    boxes.sort((a, b) => a.sy - b.sy);
-    for (let i = 0; i < boxes.length; i++) {
-      for (let j = 0; j < i; j++) {
-        const a = boxes[j], b = boxes[i];
-        if (Math.abs(a.sx - b.sx) < 95 && Math.abs(a.sy - b.sy) < 30) {
-          b.o.label.position.y += 0.30;
-          b.o.label.scale.multiplyScalar(0.9);
-          b.sy -= 12;
-        }
-      }
-    }
+    // مفيش إزاحة رأسية خالص: الأقرب للكاميرا بياخد renderOrder أعلى، فبيغطي اللي وراه
+    charObjs.forEach(o => {
+      if (!o || !o.label) return;
+      const d = o.label.position.distanceTo(camera.position);
+      o.label.renderOrder = 3000 - Math.round(d * 100);
+    });
     charObjs.forEach(o => {
       if (!o || !o.label) return;
       o.label.visible = (S.phase === 'day') && !!(S.players[o.pid] && S.players[o.pid].alive);   // فوق صاحبها، وفي النهار بس
@@ -3965,7 +3942,7 @@ function labelOcclusionPass() {
         } catch (e) {}
       }
       const __hy = (o.topY != null) ? o.topY : (o.model.position.y + 1.55);
-      o.label.position.set(o.model.position.x, __hy + 0.30, o.model.position.z);
+      o.label.position.set(o.model.position.x, __hy + 0.18, o.model.position.z);
       const __v = o.label.position.clone().project(camera);
       const __sy = (0.5 - __v.y * 0.5) * innerHeight;
       // أي لافتة بتقع على سطح الطاولة على الشاشة بنخفيها — الاسم يبقى فوق الراس بس، مش جوه الطاولة
@@ -4037,7 +4014,10 @@ function charTick() {
     const dead = !!(p && !p.alive);
     o._deadK = Math.max(0, Math.min(1, (o._deadK || 0) + (dead ? 0.02 : -0.04)));
     const by = (o.baseY != null) ? o.baseY : o._base.y;   // مستوى القاعدة — بيتغيّر لما الشخصية تقعد
-    if (o.label) o.label.position.set(m.position.x, by + 1.25, m.position.z);   // اللافتة فوق راس صاحبها بمسافة كفاية
+    if (o.label) {   // فوق أعلى نقطة في الراس بالظبط + ٠.١٨م (مش رقم ثابت في العالم)
+      const _ty = (o.topY != null) ? o.topY : (by + 1.55);
+      o.label.position.set(m.position.x, _ty + 0.18, m.position.z);
+    }
     if (o._deadK > 0) {
       rx += o._deadK * 0.85;
       m.position.y = by - o._deadK * 0.28;
@@ -4799,6 +4779,37 @@ window.__seatDiag = () => {
   });
   return { meshes: out.length, sample: out.slice(0, 6) };
 };
+window.__probe = (sx, sy) => {
+  try {
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(new THREE.Vector2((sx / innerWidth) * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+    const hits = rc.intersectObjects(scene.children, true).filter(h => h.object.visible && (!h.object.material || h.object.material.visible !== false));
+    return hits.slice(0, 3).map(h => ({
+      n: h.object.name || '(no name)', t: h.object.type, d: +h.distance.toFixed(2),
+      col: h.object.material && h.object.material.color ? '#' + h.object.material.color.getHexString() : null,
+      par: (h.object.parent && (h.object.parent.name || h.object.parent.type)) || null,
+      gp: (() => { let p = h.object, out = []; for (let i = 0; i < 4 && p; i++) { out.push(p.name || p.type); p = p.parent; } return out.join('<'); })(),
+      pos: h.point.toArray().map(n => +n.toFixed(2))
+    }));
+  } catch (e) { return 'ERR ' + e.message; }
+};
+window.__frameHeads =
+window.__sceneRef = scene;
+window.__benchInfo = () => {
+  const out = [];
+  scene.traverse(o => { if (o.name === '__judgeBench') out.push({ vis: o.visible, pos: o.position.toArray().map(n => +n.toFixed(2)), d: +o.position.distanceTo(camera.position).toFixed(2), kids: o.children.length }); });
+  return { n: out.length, out, cam: camera.position.toArray().map(n=>+n.toFixed(2)) };
+};
+window.__frameHeads =
+window.__labelDiag = () => charObjs.filter(o => o && o.label).slice(0,4).map(o => {
+  const v = o.label.position.clone().project(camera);
+  const sy = (0.5 - v.y * 0.5) * innerHeight, sx = (v.x * 0.5 + 0.5) * innerWidth;
+  const tb = (typeof __tableScreenBox === 'function') ? __tableScreenBox() : null;
+  return { pid: o.pid, vis: o.label.visible, phase: S.phase, alive: !!(S.players[o.pid] && S.players[o.pid].alive), sy: Math.round(sy), sx: Math.round(sx), tb: tb ? {x0:Math.round(tb.x0),x1:Math.round(tb.x1),y0:Math.round(tb.y0),y1:Math.round(tb.y1)} : null };
+});
+window.__labelInfo =
+window.__labelInfo = () => charObjs.filter(o => o && o.label).map(o => ({ pid: o.pid, vis: o.label.visible, y: +o.label.position.y.toFixed(2), top: o.topY != null ? +o.topY.toFixed(2) : null, txt: (o.label.userData.txt || '') }));
+window.__frameHeads =
 window.__frameHeads = () => {
   const rows = [];
   charObjs.forEach(o => {
@@ -5439,6 +5450,42 @@ function animate() {
     } catch (e) {}
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
     if (EYE.on) eyeUpdate(); else if (!window.__freezeCam) controls.update();
+    if ((window.__opq = (window.__opq || 0) + 1) % 6 === 0) {   // مسح دوري: كل شخصية معتمة ومكتوبة بالعمق
+      try {
+        for (const pid in S.players) {
+          const p = S.players[pid]; if (!p || !p.model) continue;
+          p.model.renderOrder = 0;
+          p.model.traverse(mm => {
+            if (!mm.isMesh || !mm.material) return;
+            const arr = Array.isArray(mm.material) ? mm.material : [mm.material];
+            arr.forEach(mt => {
+              if (mt.transparent !== false) mt.transparent = false;
+              if (mt.opacity !== 1) mt.opacity = 1;
+              if (mt.depthWrite !== true) mt.depthWrite = true;
+              if (mt.depthTest !== true) mt.depthTest = true;
+              if (!(mt.alphaTest > 0)) mt.alphaTest = 0.5;
+              if (mt.side !== THREE.FrontSide) mt.side = THREE.FrontSide;
+            });
+          });
+        }
+        renderer.sortObjects = true;
+        // أي منصة حكم قديمة/قريبة من الكاميرا بتتشال من الكادر (كانت بتعمل بلوك بيج تحت)
+        scene.traverse(ob => {
+          if (ob && ob.name === '__judgeBench') {
+            const d = ob.position.distanceTo(camera.position);
+            ob.visible = d > 3.2;
+          }
+        });
+        if (typeof JUDGE !== 'undefined' && JUDGE && JUDGE.obj) {
+          const jd = JUDGE.obj.position.distanceTo(camera.position);
+          const show = jd > 3.6;
+          if (JUDGE.bench) JUDGE.bench.visible = show;
+          if (JUDGE.obj) JUDGE.obj.visible = show;
+          if (JUDGE.tag) JUDGE.tag.visible = show;
+          if (JUDGE.glow) JUDGE.glow.visible = show;
+        }
+      } catch (e) {}
+    }
     if (SEATCAM.pos && !FP.active && !window.__freezeCam && performance.now() < SEATCAM.until) {
       camera.position.copy(SEATCAM.pos);
       if (SEATCAM.tgt) { controls.target.copy(SEATCAM.tgt); camera.lookAt(SEATCAM.tgt); }
