@@ -604,7 +604,7 @@ function eyeEnter() {
   if (!o || !o.model) return false;
   EYE.on = true; EYE.enteredAt = Date.now();
   controls.enabled = false;
-  charObjs.forEach((c, i) => { if (c.model) c.model.visible = true; });   // الموديل المحلي يبان — الإخفاء بالمسافة/المنظور الأول بس
+  charObjs.forEach((c, i) => { if (c.model) c.model.visible = i !== S.myId; });   // جسمي مش في كادرى
   const pos = o.model.position;
   EYE.pos = new THREE.Vector3(pos.x, 1.62, pos.z);
   camera.position.copy(EYE.pos);
@@ -2847,7 +2847,7 @@ function camGuards() {
     if (!pl) return;
     const w = new THREE.Vector3(); o.model.getWorldPosition(w);
     const d = w.distanceTo(camera.position);
-    if (pl.isHuman) { o.model.visible = !(FP.active || EYE.on) && d >= 2.0; return; }
+    if (pl.isHuman) { o.model.visible = false; return; }   // جسمي مابانش في كاميرتي
     o.model.visible = d >= CAM_CLEAR;
   });
 }
@@ -4250,8 +4250,7 @@ function cullNearCam() {
       if (o.model) {
         let vis;
         if (isMe) {
-          const w = new THREE.Vector3(); o.model.getWorldPosition(w);
-          vis = !(FP.active || EYE.on) && w.distanceTo(cp) >= 2.0;
+          vis = false;                     // جسمي مابانش في كاميرتي خالص (دراع/هد/كتف) — بيبان لباقي اللاعبين عندهم
         } else {
           if (!o._sph || now - (o._sphT || 0) > 400) {
             const bb = new THREE.Box3().setFromObject(o.model);
@@ -4263,10 +4262,13 @@ function cullNearCam() {
         }
         if (o.model.visible !== vis) o.model.visible = vis;
         if (o.label && !vis) o.label.visible = false;
-        if (o.chair && !isMe) {
-          const cw = new THREE.Vector3(); o.chair.getWorldPosition(cw);
-          const cv = cw.distanceTo(cp) > 1.9;
-          if (o.chair.visible !== cv) o.chair.visible = cv;
+        if (o.chair) {
+          if (isMe) { if (o.chair.visible) o.chair.visible = false; }
+          else {
+            const cw = new THREE.Vector3(); o.chair.getWorldPosition(cw);
+            const cv = cw.distanceTo(cp) > 1.9;
+            if (o.chair.visible !== cv) o.chair.visible = cv;
+          }
         }
       }
     });
