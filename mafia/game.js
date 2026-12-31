@@ -1964,7 +1964,11 @@ function saveAgreement() {
 function maxMafia(n) { return Math.max(2, Math.floor(n * 0.25)); }   // ٢٥٪ بالكتير
 function rolePlan(n, mafiaWant) {
   const forcedN = (typeof window !== 'undefined' && window.__mafiaN) ? window.__mafiaN : 0;
-  const mafiaCount = Math.max(2, Math.min(maxMafia(n), forcedN || mafiaWant || Math.round(n * 0.19)));
+  // الفرق بين المستويات = عدد المافيا بس (سلوك البوتات واحد)
+  const lvl = (typeof SETTINGS !== 'undefined' && SETTINGS.ai) || 'medium';
+  let baseN = Math.round(n * 0.19);
+  if (lvl === 'easy') baseN = (n >= 10) ? 2 : 1;
+  const mafiaCount = Math.max(1, Math.min(maxMafia(n), forcedN || mafiaWant || baseN));
   const roles = [];
   roles.push('leader');
   if (mafiaCount >= 3) roles.push('silencer');
@@ -3312,7 +3316,7 @@ function humanTurn() {
    ذاكرة البوتات: مين اتهم مين، مين دافع عن مين، ومين كلامه طلع صح.
    المستوى بيحدد قد إيه البوت بيعتمد على الذاكرة، وقد إيه بيرمي عشوائي. */
 const AI_LEVELS = {
-  easy:   { noise: 0.42, mem: 0.18, follow: 0.22, coord: 0.25 },
+  easy:   { noise: 0.42, mem: 0.18, follow: 0.22, coord: 0.05 },
   medium: { noise: 0.22, mem: 0.38, follow: 0.55, coord: 0.65 },
   hard:   { noise: 0.09, mem: 0.62, follow: 0.30, coord: 0.95 },
 };
@@ -3492,7 +3496,7 @@ function voting(onlyIds) {
       const _lv = aiLv();
       const scored = cands.map(c => ({ c, s: aiScoreFor(p, c) + (c.id === leadId ? 0.62 * _lv.follow : 0) + Math.random() * _lv.noise }));
       scored.sort((a, b) => b.s - a.s);
-      if (_lv.mem >= 0.35 && scored.length > 1) {
+      if (scored.length > 1) {
         const gap = scored[0].s - scored[1].s;
         const noInfo = (S.day === 1) && S.publicAccused == null && !(S.claims && S.claims.length);
         if (noInfo && Math.random() < 0.55 + 0.35 * _lv.mem) { S.abstains = (S.abstains || 0) + 1; return; }   // اليوم الأول من غير دليل: امتناع
