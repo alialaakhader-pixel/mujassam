@@ -104,16 +104,14 @@ footer a{color:#9DB4FF}
 .ours-head h3{font-size:15px;margin:0;font-weight:800}
 .ours-head small{color:var(--mut);font-size:11.5px;font-weight:600}
 .ours-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
-.feat-wrap{grid-column:1/-1}
-.feat{display:grid;grid-template-columns:260px 1fr;border:1px solid rgba(233,196,106,.34);border-radius:18px;overflow:hidden;background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card));text-decoration:none;color:inherit}
+.feat{display:grid;grid-template-columns:150px 1fr;border:1px solid rgba(233,196,106,.34);border-radius:18px;overflow:hidden;background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card));text-decoration:none;color:inherit}
 .feat-img{display:block;background:#0c1020}
-.feat-img img{display:block;width:100%;height:100%;object-fit:contain;min-height:200px}
-.feat-body{padding:14px 16px;display:flex;flex-direction:column;gap:6px;min-width:0;justify-content:center}
+.feat-img img{display:block;width:100%;height:100%;object-fit:cover;min-height:158px}
+.feat-body{padding:14px 16px;display:flex;flex-direction:column;gap:6px;min-width:0}
 .feat-body h4{font-size:15.5px;margin:0;font-weight:800}
-.feat-body h4{font-size:19px}
-.feat-body p{font-size:13px;color:var(--mut);line-height:1.75;margin:0}
+.feat-body p{font-size:12px;color:var(--mut);line-height:1.75;margin:0}
 .feat-top{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--mut);font-weight:700}
-.feat-cta{margin-top:8px;align-self:flex-start;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px}
+.feat-cta{margin-top:auto;align-self:flex-start;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px}
 .feat-cta .dlbtn{min-width:0;padding:8px 14px;font-size:12px;text-decoration:none;display:inline-block}
 .card.mine{border-color:rgba(233,196,106,.34);background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card))}
 .card.mine .thumb{background-image:linear-gradient(140deg,rgba(233,196,106,.20),rgba(139,92,246,.22))}
@@ -223,16 +221,9 @@ const SEC_COPY = {
   horror: { kicker: 'قسم', title: 'رعب', lines: ['نماذج مخلوقات وأماكن بأجواء مظلمة، للاستخدام في الألعاب والمشاهد.', 'مفتوحة الترخيص، والتنزيل مباشر من المصدر.'], stats: [] },
   scan: { kicker: 'قسم', title: 'مسح متحفي', lines: ['نماذج ممسوحة ضوئيًا من قطع متحفية حقيقية، بتفاصيل عالية.', 'مفتوحة الترخيص، والتنزيل مباشر من المصدر.'], stats: [] }
 };
-const OURS = [
-  {
-    n: 'مسلة مصرية',
-    t: 'assets/obelisk.jpg?v=1',
-    f: 56,
-    href: '../pro/?type=obelisk',
-    note: 'جيومتري بالكود: قاعدة متدرجة، ساق مربعة، ورأس هرمي — مش صورة مسحوبة.',
-    cta: 'افتح في مجسّم'
-  }
-];
+const OURS = [];
+// قرار 31/12: المسلة اتشالت من صف «من صنعنا» (النقش مسحوب ومش نضيف) — بتظهر في «عام» بس
+const OBELISK_ITEM = { id: 'obelisk-ours', n: 'مسلة مصرية', a: 'مجسم', t: 'assets/obelisk.jpg?v=1', f: 56, u: '../pro/?type=obelisk', section: 'general', c: [], dl: false, low: false };
 function renderHero() {
   const c = SEC_COPY[state.sec] || { kicker: 'قسم', title: 'كل المجسمات', lines: ['بحث وفلاتر فورية داخل المتصفح. كل مجسم مربوط بصفحته الأصلية ومؤلفه وترخيصه.', 'العدد المعروض هو ما تم فهرسته فعليًا، لا تقدير.'], stats: [] };
   const el = document.getElementById('hero');
@@ -252,7 +243,6 @@ function renderOurs() {
   if (!list.length) { row.replaceChildren(); return; }
   row.replaceChildren(...list.map((it) => {
     const el = document.createElement('div');
-    el.className = 'feat-wrap';
     el.innerHTML = `<a class="feat" href="${it.href}">
         <span class="feat-img"><img decoding="async" alt="${it.n}" src="${it.t}" /></span>
         <span class="feat-body">
@@ -446,6 +436,7 @@ function apply() {
 }
 
 function addItems(list) {
+  if (!state.items.some((x) => x.id === OBELISK_ITEM.id)) state.items.push(OBELISK_ITEM);
   for (const it of list) { if (it && it.id) state.items.push(it); }
   state.loaded = state.items.length;
   apply();
