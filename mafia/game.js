@@ -1266,7 +1266,7 @@ function ensureSeats() {
 function buildTableAndSeats() {
   if (builtN === S.N && charObjs.length) return;
   // بعد ما الكراسي والأثاث يتبنوا: تخفيف المثلثات (الميشات الثقيلة بس)
-  setTimeout(() => { try { const r = lightenScene(); if (r && r.total) console.log('lighten', JSON.stringify(r.byLabel)); } catch (e) {} }, 500);
+  setTimeout(() => { try { const r = lightenScene({ farChars: true, farRatio: 0.8 }); if (r && r.total) console.log('lighten', JSON.stringify(r.byLabel)); } catch (e) {} }, 500);
   // clear (materials are per-mesh clones; geometry is shared with the loaded source, so only materials are disposed)
   tableGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); });
   charGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); if (o.isSprite && o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } });
@@ -4794,6 +4794,26 @@ function lightenScene(opts) {
     { match: /chandelier/i, ratio: 0.35, label: 'نجفة' },
     { match: /barrel|crate|bookshelf|grandfather_clock/i, ratio: 0.30, label: 'أثاث' },
   ];
+  if (opts.farChars) {
+    // الصف البعيد بس: اللاعبين اللي في النص التاني من الطاولة (z سالب) — تخفيف خفيف جدًا
+    charObjs.forEach(c => {
+      if (!c || !c.model || c.model.userData.__litFar) return;
+      if (!(c.model.position.z < -0.4)) return;
+      let n = 0;
+      c.model.traverse(m => {
+        if (!m.isMesh || !m.geometry || Array.isArray(m.material)) return;
+        const from = Math.round(triCount(m.geometry));
+        if (from < 3000) return;
+        const g = decimateTo(m.geometry, opts.farRatio || 0.8);
+        if (!g) return;
+        m.userData.__origGeo = m.geometry;
+        m.geometry = g;
+        n += from - Math.round(triCount(g));
+        stats.push({ name: 'far', label: 'صف بعيد', from, to: Math.round(triCount(g)) });
+      });
+      c.model.userData.__litFar = true;
+    });
+  }
   if (opts.chars) {
     // الشخصيات: تخفيف خفيف (بيحافظ على الشكل) — البعيد والقريب بنفس النسبة
     charObjs.forEach(c => {
@@ -5018,6 +5038,7 @@ window.__statsReset = () => { try { localStorage.removeItem('el6_stats'); } catc
 window.__statsSim = (team) => { try { S.__statDone = false; recordGame(team || 'good', me() || S.players[0]); return loadStats(); } catch (e) { return 'ERR:' + e.message; } };
 window.__ai = () => ({ level: SETTINGS.ai, lv: aiLv(), mem: S.aiMem || null, susp: S.players.map(p => ({ id: p.id, n: p.name, role: p.role, alive: p.alive, s: Object.fromEntries(Object.entries(p.suspicion || {}).map(([k, v]) => [k, +v.toFixed(2)])) })) });
 window.__aiSet = (k) => { SETTINGS.ai = k; return SETTINGS.ai; };
+window.__winner = () => ({ over: !!S.over, winner: S.winner || null, day: S.day, alive: S.players.filter(p => p.alive).length, phase: S.phase });
 window.__aiSeed = (pid) => {   // تجربة: ذاكرة مزروعة عشان نشوف البوت بيرجعلها ولا لأ
   const a = S.players.filter(p => p.alive);
   if (a.length < 4) return 'few';
@@ -5170,6 +5191,14 @@ function animate() {
         }
       });
     }
+    // اللاعب المحلي بيشوف من عينه — موديله (وراسه) مش بيترسم في الكادر العادي
+    try {
+      charObjs.forEach(o => {
+        if (!o || !o.model) return;
+        const pl = S.players[o.pid];
+        if (pl && pl.isHuman) o.model.visible = false;
+      });
+    } catch (e) {}
     const ne = document.getElementById('fpName'); if (ne) ne.style.display = 'none';
     if (EYE.on) eyeUpdate(); else if (!window.__freezeCam) controls.update();
   }
