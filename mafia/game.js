@@ -1265,6 +1265,8 @@ function ensureSeats() {
 
 function buildTableAndSeats() {
   if (builtN === S.N && charObjs.length) return;
+  // بعد ما الكراسي والأثاث يتبنوا: تخفيف المثلثات (الميشات الثقيلة بس)
+  setTimeout(() => { try { const r = lightenScene(); if (r && r.total) console.log('lighten', JSON.stringify(r.byLabel)); } catch (e) {} }, 500);
   // clear (materials are per-mesh clones; geometry is shared with the loaded source, so only materials are disposed)
   tableGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); });
   charGroup.traverse(o => { if (o.isMesh && o.material && o.material.__cloned) o.material.dispose(); if (o.isSprite && o.material) { o.material.map && o.material.map.dispose(); o.material.dispose(); } });
@@ -1406,6 +1408,7 @@ function makeWoodTexture() {
     const tag = makeLabel('الحكم');
     tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.18, JUDGE.z);
     tag.scale.multiplyScalar(0.55);
+    tag.visible = false;   // لافتة «الحكم» كانت بتظهر شارد في أقصى الشمال — الحكم معرّف في الهيدر والبانر
     charGroup.add(tag);
     JUDGE.tag = tag;
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32),
@@ -4733,6 +4736,122 @@ window.__charBones = () => {
     y: +o.model.position.y.toFixed(2), top: +bb.max.y.toFixed(2), bottom: +bb.min.y.toFixed(2),
     seat: o.seat ? { x: +o.seat.x.toFixed(2), z: +o.seat.z.toFixed(2) } : null, standY: o.standY };
 };
+
+/* ============================== MESH LIGHTENING (LOD) ==============================
+   تخفيف المشهد من غير ما نلمس ملفات Muse: بنعيد بناء الهندسة نفسها بعدد مثلثات أقل
+   (تجميع الرؤوس المتقاربة) وبنستبدلها في نفس الميش. الأصل محفوظ كاحتياط. */
+function triCount(g) { if (!g) return 0; return (g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0)) / 3; }
+function clusterDecimate(geom, cell) {
+  const pos = geom.attributes.position, uv = geom.attributes.uv, nor = geom.attributes.normal;
+  if (!pos) return null;
+  const map = new Map(), verts = [], uvs = [], remap = new Int32Array(pos.count);
+  const cs = cell || 0.01;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key = Math.round(x / cs) + '|' + Math.round(y / cs) + '|' + Math.round(z / cs);
+    let j = map.get(key);
+    if (j === undefined) {
+      j = verts.length / 3;
+      verts.push(x, y, z);
+      if (uv) uvs.push(uv.getX(i), uv.getY(i));
+      map.set(key, j);
+    }
+    remap[i] = j;
+  }
+  const out = [];
+  const push = (a, b, c) => { if (a !== b && b !== c && a !== c) out.push(a, b, c); };
+  if (geom.index) { const ix = geom.index; for (let i = 0; i < ix.count; i += 3) push(remap[ix.getX(i)], remap[ix.getX(i + 1)], remap[ix.getX(i + 2)]); }
+  else for (let i = 0; i < pos.count; i += 3) push(remap[i], remap[i + 1], remap[i + 2]);
+  if (out.length < 3) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  if (uvs.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(out);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+  return g;
+}
+// بنجرّب مقاسات خلايا لحد ما نوصل لنسبة المثلثات المطلوبة
+function decimateTo(geom, ratio) {
+  const start = triCount(geom);
+  const target = Math.max(8, Math.floor(start * ratio));
+  let cell = 0.01, best = null;
+  for (let k = 0; k < 8; k++) {
+    const g = clusterDecimate(geom, cell);
+    if (!g) break;
+    best = g;
+    if (triCount(g) <= target) break;
+    cell *= 1.7;
+  }
+  return best && triCount(best) < start ? best : null;
+}
+function lightenScene(opts) {
+  opts = opts || {};
+  const stats = [];
+  const rules = [
+    { match: /dining_chair/i, ratio: 0.16, label: 'كراسي' },
+    { match: /chandelier/i, ratio: 0.35, label: 'نجفة' },
+    { match: /barrel|crate|bookshelf|grandfather_clock/i, ratio: 0.30, label: 'أثاث' },
+  ];
+  if (opts.chars) {
+    // الشخصيات: تخفيف خفيف (بيحافظ على الشكل) — البعيد والقريب بنفس النسبة
+    charObjs.forEach(c => {
+      if (!c || !c.model || c.model.userData.__litChar) return;
+      c.model.traverse(m => {
+        if (!m.isMesh || !m.geometry || Array.isArray(m.material)) return;
+        const from = Math.round(triCount(m.geometry));
+        if (from < 3000) return;
+        const g = decimateTo(m.geometry, opts.charRatio || 0.55);
+        if (!g) return;
+        m.userData.__origGeo = m.geometry;
+        m.geometry = g;
+        stats.push({ name: 'char', label: 'شخصيات', from, to: Math.round(triCount(g)) });
+      });
+      c.model.userData.__litChar = true;
+    });
+  }
+  const done = new Map();   // نفس الهندسة بتتخفف مرة واحدة
+  scene.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.name) return;
+    const rule = rules.find(r => r.match.test(o.name) || (o.material && o.material.name && r.match.test(o.material.name)));
+    if (!rule) return;
+    if (Array.isArray(o.material)) return;      // ميشات متعددة الخامات مش بنلمسها
+    if (o.userData.__lit) return;
+    const key = o.geometry.uuid + '|' + rule.ratio;
+    let g = done.get(key);
+    if (g === undefined) { g = decimateTo(o.geometry, rule.ratio); done.set(key, g); }
+    if (!g) return;
+    o.userData.__origGeo = o.geometry;
+    o.geometry = g;
+    o.userData.__lit = true;
+    stats.push({ name: o.name, label: rule.label, from: Math.round(triCount(o.userData.__origGeo)), to: Math.round(triCount(g)) });
+  });
+  const agg = {};
+  stats.forEach(s => { agg[s.label] = agg[s.label] || { label: s.label, from: 0, to: 0, n: 0 }; agg[s.label].from += s.from; agg[s.label].to += s.to; agg[s.label].n++; });
+  return { total: stats.length, byLabel: Object.values(agg) };
+}
+
+window.__lighten = (o) => { try { return lightenScene(o); } catch (e) { return 'ERR:' + e.message; } };
+window.__heavy = (n) => {
+  const rows = [];
+  const tri = (g) => { if (!g) return 0; return (g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0)) / 3; };
+  scene.traverse(o => { if (o.isMesh && o.geometry) rows.push({ name: o.name || (o.parent && o.parent.name) || o.type, t: Math.round(tri(o.geometry)), mat: (o.material && o.material.name) || '' }); });
+  const byName = {};
+  rows.forEach(r => { const k = r.name + '|' + r.mat; byName[k] = byName[k] || { name: r.name, mat: r.mat, t: 0, n: 0 }; byName[k].t += r.t; byName[k].n++; });
+  return Object.values(byName).sort((a, b) => b.t - a.t).slice(0, n || 12);
+};
+window.__perfBreak = () => {
+  const tri = (o) => { let t = 0; o.traverse(x => { if (x.isMesh && x.geometry) { const g = x.geometry; const n = g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0); t += n / 3; } }); return Math.round(t); };
+  const chars = charObjs.reduce((a, o) => a + (o && o.model ? tri(o.model) : 0), 0);
+  const total = tri(scene);
+  return { chars, scene: total, other: total - chars, charCount: charObjs.length };
+};
+window.__frameStats = (ms) => new Promise(res => {
+  const t = []; let last = performance.now(); const t0 = last;
+  const step = () => { const now = performance.now(); t.push(now - last); last = now; if (now - t0 < (ms || 5000)) requestAnimationFrame(step); else { const s = t.slice(2).sort((a, b) => a - b); res({ n: s.length, mean: +(s.reduce((a, b) => a + b, 0) / Math.max(1, s.length)).toFixed(1), p50: +s[Math.floor(s.length * 0.5)].toFixed(1), p95: +s[Math.floor(s.length * 0.95)].toFixed(1), max: +s[s.length - 1].toFixed(1) }); } };
+  requestAnimationFrame(step);
+});
 window.__perf = () => ({ frame: renderer.info.render.frame, calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
   geoms: renderer.info.memory.geometries, tex: renderer.info.memory.textures,
   shadows: renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()).toArray() });
@@ -5042,8 +5161,11 @@ function animate() {
             _pv.copy(o.label.position).project(camera);
             const sx = (_pv.x * 0.5 + 0.5) * innerWidth, sy = (0.5 - _pv.y * 0.5) * innerHeight;
             if (sx > tb.x0 && sx < tb.x1 && sy > tb.y0 && sy < tb.y1) o.label.visible = false;
-            // لافتة ملزوقة في الحرف ومتقصوصة = مش مقروءة، بنخفيها
+            // لافتة ملزوقة في الحرف ومتقروضة = مش مقروءة، بنخفيها
             if (sx < 62 || sx > innerWidth - 62) o.label.visible = false;
+            // وصاحب اللافتة نفسه لو خرج من الكادر أو بقى على الطرف، اسمه مايتكتبش
+            const __pv2 = new THREE.Vector3(); o.model.getWorldPosition(__pv2); __pv2.project(camera);
+            if (Math.abs(__pv2.x) > 0.92 || __pv2.z > 1) o.label.visible = false;
           }
         }
       });
