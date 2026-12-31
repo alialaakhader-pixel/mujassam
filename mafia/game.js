@@ -246,6 +246,34 @@ const ROOM = { w: 15.5, d: 11.5, h: 4.3 };
 const room = new THREE.Group();
 scene.add(room);
 
+
+/* ============================== ROOM SHELL ==============================
+   قشرة مقفولة حوالين القاعة: سقف + غلاف خارجي غامق، عشان مفيش فراغ أسود يبان من أي زاوية. */
+function addRoomShell() {
+  try {
+    if (scene.getObjectByName('__shell')) return;
+    const g = new THREE.Group(); g.name = '__shell';
+    // سقف القاعة
+    const ceilMat = new THREE.MeshBasicMaterial({ color: 0x3a2a1c, side: THREE.DoubleSide });
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w + 2, ROOM.d + 2), ceilMat);
+    ceil.rotation.x = Math.PI / 2; ceil.position.set(0, ROOM.h - 0.02, 0);
+    g.add(ceil);
+    // غلاف خارجي: أي فراغ بين الألواح بيبان خشب غامق مش أسود
+    const shellMat = new THREE.MeshBasicMaterial({ color: 0x2b1e14, side: THREE.BackSide });
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w + 6, ROOM.h + 6, ROOM.d + 6), shellMat);
+    shell.position.set(0, ROOM.h / 2, 0);
+    g.add(shell);
+    // إضاءة غسيل على الحيطان الأربعة — الحيطة المقابلة للكاميرا كانت بتطلع سوده
+    const wx = ROOM.w / 2 - 1.1, wz = ROOM.d / 2 - 1.1;
+    [[-wx, -wz], [wx, -wz], [-wx, wz], [wx, wz]].forEach(([x, z]) => {
+      const l = new THREE.PointLight(0xffd9a8, 26, 11, 1.7);
+      l.position.set(x, 2.7, z);
+      g.add(l);
+    });
+    scene.add(g);
+  } catch (e) { try { console.error('shell', e && e.message); } catch (_) {} }
+}
+
 function buildRoom() {
   const floorMat = new THREE.MeshStandardMaterial({
     map: tex('floor_Diffuse.jpg', 6), normalMap: texData('floor_nor_gl.jpg', 6),
@@ -257,8 +285,8 @@ function buildRoom() {
 
   const wallMat = new THREE.MeshStandardMaterial({
     map: tex('walls_Diffuse.jpg', 1), normalMap: texData('walls_nor_gl.jpg', 1),
-    roughnessMap: texData('walls_Rough.jpg', 1), roughness: 0.97, metalness: 0.0, color: 0x402c1f,
-    envMapIntensity: 0.18,
+    roughnessMap: texData('walls_Rough.jpg', 1), roughness: 0.97, metalness: 0.0, color: 0x6d4a2e,
+    emissive: 0x3a2415, emissiveIntensity: 0.85, envMapIntensity: 0.18,
   });
   const wallGeo = new THREE.PlaneGeometry(ROOM.w, ROOM.h);
   const back = new THREE.Mesh(wallGeo, wallMat);
@@ -333,7 +361,7 @@ function buildRoom() {
 
   // إزار خشب (wainscot) بارتفاع متر — طابع كلاسيكي بدل الحيطة السادة
   const wainsH = 1.05;
-  const wainsMat = new THREE.MeshStandardMaterial({ color: 0x2b1e15, roughness: 0.9, metalness: 0.0 });
+  const wainsMat = new THREE.MeshStandardMaterial({ color: 0x503522, roughness: 0.9, metalness: 0.0, emissive: 0x2e1d10, emissiveIntensity: 0.85 });
   const wB = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, wainsH, 0.06), wainsMat);
   wB.position.set(0, wainsH / 2, -ROOM.d / 2 + 0.04); room.add(wB);
   const wF = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, wainsH, 0.06), wainsMat);
@@ -344,7 +372,7 @@ function buildRoom() {
   const wR = new THREE.Mesh(wSide, wainsMat);
   wR.position.set(ROOM.w / 2 - 0.04, wainsH / 2, 0); wR.rotation.y = Math.PI / 2; room.add(wR);
   // شريط الإزار العلوي (خط الخشب اللي بيقفل الإزار)
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 0.85, metalness: 0.0 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x3a2718, roughness: 0.85, metalness: 0.0, emissive: 0x241608, emissiveIntensity: 0.7 });
   const railB = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, 0.09, 0.09), railMat);
   railB.position.set(0, wainsH + 0.03, -ROOM.d / 2 + 0.05); room.add(railB);
   const railF = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w - 0.02, 0.09, 0.09), railMat);
@@ -740,7 +768,8 @@ function placeJudgeFacing(player) {
   JUDGE.z = -(sz / len) * (R + 1.9);
   JUDGE.obj.position.x = JUDGE.x;
   JUDGE.obj.position.z = JUDGE.z;
-  JUDGE.obj.position.y = (JUDGE.baseY || JUDGE.obj.position.y) + 0.55;   // يبان فوق صف الكراسي
+  JUDGE.obj.position.y = (JUDGE.baseY || JUDGE.obj.position.y) + 0.30;   // يقوم شوية عشان يبان فوق صف الكراسي
+  if (JUDGE.bench) { JUDGE.bench.position.set(JUDGE.x, 0, JUDGE.z); JUDGE.bench.rotation.y = Math.atan2(JUDGE.x, JUDGE.z); }
   JUDGE.obj.rotation.y = Math.atan2(JUDGE.x, JUDGE.z);   // يبص على الطاولة
   if (JUDGE.tag) JUDGE.tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.18, JUDGE.z);
   if (JUDGE.glow) JUDGE.glow.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.5, JUDGE.z + 0.3);
@@ -1362,9 +1391,10 @@ function makeWoodTexture() {
   if (judgeModel) {
     const ji = fitHeight(judgeModel, 1.82);
     console.log('JUDGE size', ji.size.x.toFixed(2), ji.size.y.toFixed(2), ji.size.z.toFixed(2), 'bottom', ji.bottom.toFixed(2));
-    JUDGE.x = -0.78; JUDGE.z = -(R + 2.5);
-    JUDGE.baseY = -ji.bottom;
-    judgeModel.position.set(JUDGE.x, -ji.bottom, JUDGE.z);
+    JUDGE.x = -0.78; JUDGE.z = -(R + 2.0);
+    const JSEAT = 0.22;                                   // الحكم قاعد زي باقي اللاعبين: ننزّله بمقدار قعدة الكرسي
+    JUDGE.baseY = -ji.bottom - JSEAT;
+    judgeModel.position.set(JUDGE.x, JUDGE.baseY, JUDGE.z);
     judgeModel.rotation.y = -0.32;
     judgeModel.rotation.y = 0;
     JUDGE.topY = ji.size.y;
@@ -1376,12 +1406,31 @@ function makeWoodTexture() {
     });
     charGroup.add(judgeModel);
     JUDGE.obj = judgeModel;
+    (function judgeBench() {
+      const bg = new THREE.Group(); bg.name = '__judgeBench';
+      const wood = new THREE.MeshStandardMaterial({ color: 0x3f2718, roughness: 0.62, metalness: 0.18 });
+      const woodD = new THREE.MeshStandardMaterial({ color: 0x281809, roughness: 0.82, metalness: 0.10 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xb08d42, roughness: 0.42, metalness: 0.55, emissive: 0x2a1c05, emissiveIntensity: 0.7 });
+      const dais = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.18, 1.5), woodD);
+      dais.position.set(0, 0.09, 0); bg.add(dais);
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.78, 0.5), wood);
+      desk.position.set(0, 0.52, 0.70); bg.add(desk);
+      const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.10, 0.62), gold);
+      deskTop.position.set(0, 0.95, 0.70); bg.add(deskTop);
+      const bck = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.3, 0.14), wood);
+      bck.position.set(0, 0.80, -0.34); bg.add(bck);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.2), gold);
+      cap.position.set(0, 1.5, -0.34); bg.add(cap);
+      bg.position.set(JUDGE.x, 0, JUDGE.z);
+      charGroup.add(bg);
+      JUDGE.bench = bg;
+    })();
     // ضوء خفيف على الحكم عشان يبان في المشهد الليلي
     const jGlow = new THREE.PointLight(0xffe6c0, 14, 6, 1.8);
     jGlow.position.set(JUDGE.x + 0.3, (ji.size.y || 1.8) + 0.5, JUDGE.z + 0.7);
     charGroup.add(jGlow);
     JUDGE.glow = jGlow;
-    JUDGE.base = { x: JUDGE.x, y: -ji.bottom, z: JUDGE.z, ry: 0 };
+    JUDGE.base = { x: JUDGE.x, y: JUDGE.baseY, z: JUDGE.z, ry: 0 };
     (JUDGE.statics = JUDGE.statics || []).push(judgeModel);
     if (JUDGE.rigReady) judgeModel.visible = false;   // فيه ريج شغال: الستاتيك يتخفي خالص
     (function judgeDiag() {
@@ -1406,7 +1455,7 @@ function makeWoodTexture() {
     jFill.position.set(0.9, 1.4, -(R + 1.2));
     scene.add(jFill);
     const tag = makeLabel('الحكم');
-    tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) + 0.18, JUDGE.z);
+    tag.position.set(JUDGE.x, (JUDGE.topY || 1.82) - 0.30 + 0.18, JUDGE.z);
     tag.scale.multiplyScalar(0.55);
     tag.visible = false;   // لافتة «الحكم» كانت بتظهر شارد في أقصى الشمال — الحكم معرّف في الهيدر والبانر
     charGroup.add(tag);
@@ -4500,6 +4549,7 @@ function wireUI() {
 
   try { drawStatsPanel(); } catch (e) { try { console.error('statsPanel', e && e.message); } catch (_) {} }
   try { wireTutorial(); } catch (e) { try { console.error('tutorial', e && e.message); } catch (_) {} }
+  try { addRoomShell(); } catch (e) {}
 
   // لوحة الصوت: مستويات مستقلة للحكم/المؤثرات/الموسيقى + اختبار
   try {
