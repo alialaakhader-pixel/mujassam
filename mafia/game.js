@@ -89,8 +89,10 @@ const MOBILE = !!(WEAK || (window.matchMedia && window.matchMedia('(pointer: coa
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: 'high-performance' });
 // الموديلات ستاتيك (مفيش عظام) — فبنقصّ الجسم عند مستوى القعدة عشان يبان قاعد على الكرسي
 renderer.localClippingEnabled = true;
-const SEAT_TOP = 0.45;   // مستوى القص = ارتفاع قعدة الكرسي (مش حرف الطاولة) — الجسم بيقطع عند القعدة فبيبان قاعد فعلاً
+const SEAT_TOP = 0.45;   // تحت سطح الطاولة (٠٫٨٠) بـ٢سم: بيقص الساعد والكف، وحرف الطاولة بيخفي خط القص من أي زاوية   // مستوى القص = ارتفاع قعدة الكرسي (مش حرف الطاولة) — الجسم بيقطع عند القعدة فبيبان قاعد فعلاً
 const SEAT_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT_TOP);
+const CHAIR_TOP = 0.82;   // سطح الطاولة (٠٫٧٢) + ٠٫١٠م   // قمة المسند = سطح الطاولة (٠٫٨٠) + ٠٫١٠م   // قمة المسند = سطح الطاولة + 0.10                                     // قمة مسند الكرسي = كتف القاعد
+const CHAIR_PLANE = new THREE.Plane(new THREE.Vector3(0, -1, 0), CHAIR_TOP);   // بيقص اللي فوق المستوى ده
 const DPR_PARAM = parseFloat(new URLSearchParams(location.search).get('dpr') || '0');
 const DEVICE_DPR = window.devicePixelRatio || 1;
 const DPR_MAX = DPR_PARAM > 0 ? DPR_PARAM : Math.max(LITE ? 1.5 : 0, Math.min(DEVICE_DPR, MOBILE ? 1.75 : 3));
@@ -1371,7 +1373,7 @@ function makeWoodTexture() {
 
   // table
   // round table: pedestal + felt top + thin gold rim
-  const topY = 0.72;
+  const topY = 0.72;   // سطح الطاولة فوق مستوى قص الكوع بـ٠٫١٣م — بيخفي خط القص ورا الحرف
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x14121a, roughness: 0.62, metalness: 0.25 });
   // سطح الطاولة: قماش أسود مطفي — انعكاس الإضاءة عليه هو اللي كان بيخليه يقرأ بني
   const woodTex = makeWoodTexture();
@@ -1511,6 +1513,15 @@ function makeWoodTexture() {
       const b = new THREE.Box3().setFromObject(chair);
       chair.position.set(seat.x, -b.min.y, seat.z);
       chair.rotation.y = seat.rot + Math.PI;   // الكرسي يبقى ضهره بره والقعدة قصاد الطاولة
+      // المسند ممنوع يعلّى فوق كتف القاعد — بيغطي الوش لما الكاميرا تلف وراه
+      try {
+        chair.traverse(o => {
+          if (!o.isMesh || !o.material) return;
+          (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+            m.clippingPlanes = [CHAIR_PLANE]; m.clipShadows = true; m.needsUpdate = true;
+          });
+        });
+      } catch (e) {}
       tableGroup.add(chair);
       var __chairRef = chair;
     }
@@ -1541,6 +1552,7 @@ function makeWoodTexture() {
         }
       });
       model.rotation.y = Math.atan2(-outX, -outZ);
+      // الميل اتشال: rotateX على الموديلات دي بيلفهم أكتر من ٨٠ درجة (محاور الموديل مش محاور العالم)
       try {
         model.traverse(mm => {
           if (!mm.isMesh || !mm.material) return;
@@ -2000,7 +2012,15 @@ function saveGame() {
       players: S.players.map(p => ({ name: p.name, role: p.role, alive: !!p.alive, isHuman: !!p.isHuman,
         said: p.said || 0, revealed: !!p.revealed, checks: p.checks || null })),
       log: (typeof logEl !== 'undefined' && logEl) ? logEl.innerHTML : '',
-      camFrame: (function () { try { return { cam: camera.position.toArray().map(n => +n.toFixed(4)), tgt: (controls.target || new THREE.Vector3(0, 1.1, 0)).toArray().map(n => +n.toFixed(4)) }; } catch (e) { return null; } })(),
+      camFrame: (function () {
+        try {
+          const c = camera.position.toArray().map(n => +n.toFixed(4));
+          const t = (controls.target || new THREE.Vector3(0, 1.1, 0)).toArray().map(n => +n.toFixed(4));
+          const f = { cam: c, tgt: t };
+          return camFrameOk(f) ? f : null;      // بنحفظ بس كاميرا مقعد صالحة — مش كاميرا سينمائية عابرة
+        } catch (e) { return null; }
+      })(),
+      cam: (function () { try { return camera.position.toArray().map(n => +n.toFixed(4)); } catch (e) { return null; } })(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   } catch (e) { try { console.warn('save', e && e.message); } catch (_) {} }
@@ -2008,6 +2028,15 @@ function saveGame() {
 function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
 function readSave() {
   try { const r = localStorage.getItem(SAVE_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+}
+function syncResumeBtn() {
+  try {
+    const b = $('btnResume'); if (!b) return;
+    const sv = readSave();
+    const has = !!(sv && sv.players && sv.players.length && !sv.over);
+    b.style.display = has ? '' : 'none';
+    b.onclick = has ? () => { try { $('startScreen').classList.remove('on'); showResumePrompt(sv); } catch (e) {} } : null;
+  } catch (e) {}
 }
 function showResumePrompt(sv) {
   try {
@@ -4702,6 +4731,7 @@ function wireUI() {
     if (!FP.active) cameraTo([0, 4.6, 10.2], [0, 1.2, 0], 1800);
     // فيه جولة مكملة؟ نسأله الأول: يكمل ولا يبدأ جديد
     const sv = readSave();
+    syncResumeBtn();
     if (sv && sv.players && sv.players.length && !sv.over && showResumePrompt(sv)) return;
     clearSave();
     $('startScreen').classList.add('on');
@@ -5019,6 +5049,18 @@ window.__labelDiag = () => charObjs.filter(o => o && o.label).slice(0,4).map(o =
 });
 window.__labelInfo =
 window.__labelInfo = () => charObjs.filter(o => o && o.label).map(o => ({ pid: o.pid, vis: o.label.visible, y: +o.label.position.y.toFixed(2), top: o.topY != null ? +o.topY.toFixed(2) : null, txt: (o.label.userData.txt || '') }));
+window.__frameHeads =
+window.__geoInfo = () => {
+  const out = { tableY: null, chars: [], chairs: [] };
+  try { const t = scene.getObjectByName('__tableTop'); if (t) { const b = new THREE.Box3().setFromObject(t); out.tableY = +b.max.y.toFixed(3); } } catch (e) {}
+  charObjs.slice(0, 3).forEach(o => {
+    if (!o || !o.model) return;
+    const b = new THREE.Box3().setFromObject(o.model);
+    out.chars.push({ pid: o.pid, minY: +b.min.y.toFixed(3), maxY: +b.max.y.toFixed(3), H: +(b.max.y - b.min.y).toFixed(3), posY: +o.model.position.y.toFixed(3) });
+  });
+  scene.traverse(ob => { if (ob.name && /dining_chair/.test(ob.name) && out.chairs.length < 2) { const b = new THREE.Box3().setFromObject(ob); out.chairs.push({ minY: +b.min.y.toFixed(3), maxY: +b.max.y.toFixed(3) }); } });
+  return out;
+};
 window.__frameHeads =
 window.__frameHeads = () => {
   const rows = [];
