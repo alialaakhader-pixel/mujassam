@@ -1,9 +1,9 @@
 // Lite3D Pro — image → GLB, on-device. No server, no keys, no uploads.
-import { buildMesh, depthMask } from "./mesh-core.js?v=231";
-import { floodCutMask, shadeDetailField } from "./m360.js?v=231";
-import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=231";
-import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=231";
-import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=231";
+import { buildMesh, depthMask } from "./mesh-core.js?v=232";
+import { floodCutMask, shadeDetailField } from "./m360.js?v=232";
+import { analyzePixels, cleanMesh, scaleDepth, STRATEGY } from "./engine111.js?v=232";
+import { classifyObject, silhouetteFeatures, smartDepth, templateMesh, improveBackPixels, enhanceTexturePixels, smoothMesh, TYPE_AR } from "./engine112.js?v=232";
+import { guidedDepthBytes, fillHoles, hollowLathe, applyMaskEdits, countMaskEdits, openMaskEditor, SAMPLES, sampleFile } from "./engine113.js?v=232";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js";
 const MODEL = "Xenova/depth-anything-small-hf";
@@ -278,7 +278,7 @@ function thumb(canvas) {
 
 /* ---------- worker: mesh build ---------- */
 function buildInWorker(args) {
-  const coreUrl = new URL("./mesh-core.js?v=231", import.meta.url).href;
+  const coreUrl = new URL("./mesh-core.js?v=232", import.meta.url).href;
   const code = `
     self.onmessage = async (e) => {
       const { coreUrl, payload } = e.data;
@@ -922,84 +922,53 @@ function extendEdges(canvas, mask, mw, mh, reach) {
 // Both atlas panels get the same relief, so all four shaft faces are identical.
 // Line weights are sized for the screen: a face is only ~60 px wide in the
 // viewer, so a 3 px groove disappears; 9 px grooves with a hard shadow read.
-function obeliskAtlas() {
-  const PW = 256, H = 1024;
+function obeliskAtlas(p) {
+  // v232: the relief is the user's own photograph, not a procedural drawing.
+  // The carving strip of the photo is cropped to the subject box and blown up
+  // to a full 1024 px panel per shaft face (smooth scaling, sharpness is not
+  // the point - legibility is). Panel 2 is the same strip mirrored, so the two
+  // faces nobody photographed still read as carved stone.
+  const PANEL = 1024;
+  const PLAIN = 64;
+  const H = 2048;
   const c = document.createElement("canvas");
-  c.width = PW * 2; c.height = H;
+  c.width = PANEL * 2 + PLAIN; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true });
-  g.fillStyle = "#8b7451"; g.fillRect(0, 0, c.width, H);
-  const id = g.getImageData(0, 0, c.width, H);
-  const d = id.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const n = (Math.random() - 0.5) * 16;
-    d[i] += n; d[i + 1] += n * 0.94; d[i + 2] += n * 0.8;
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
+  const src = p && p.canvas ? p.canvas : null;
+  let bx = 0; let by = 0; let bw = 1; let bh = 1;
+  if (src) {
+    bw = src.width; bh = src.height;
+    if (p.mask && p.w && p.h) {
+      let x0 = p.w; let y0 = p.h; let x1 = -1; let y1 = -1;
+      for (let y = 0; y < p.h; y += 1) {
+        for (let x = 0; x < p.w; x += 1) {
+          if (!p.mask[y * p.w + x]) continue;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+      if (x1 > x0 + 8 && y1 > y0 + 8) { bx = x0; by = y0; bw = x1 - x0 + 1; bh = y1 - y0 + 1; }
+    }
   }
-  g.putImageData(id, 0, 0);
-  // plain patches the base and the pyramidion sample (canvas top = v 1)
-  g.fillStyle = "#7e6947"; g.fillRect(0, 0, 24, 24);
-  g.fillStyle = "#a3906a"; g.fillRect(24, 0, 24, 24);
-  // one wide dark groove with a thin lit lower lip: a highlight as wide as the
-  // groove cancels it out, and at the size the shaft is drawn on screen that
-  // leaves nothing visible at all
-  const carve = (fn) => {
-    g.save(); g.translate(0, -5); g.strokeStyle = "rgba(26,17,7,0.95)"; g.fillStyle = "rgba(26,17,7,0.9)"; g.lineWidth = 34; fn(); g.restore();
-    g.save(); g.translate(0, 6); g.strokeStyle = "rgba(255,243,214,0.5)"; g.fillStyle = "rgba(255,243,214,0.4)"; g.lineWidth = 10; fn(); g.restore();
-  };
-  const rr = (x, y, w, h, r) => {
-    g.beginPath();
-    g.moveTo(x + r, y);
-    g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
-    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
-    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
-    g.closePath();
-  };
-  const water = (y) => { g.beginPath(); for (let i = 0; i <= 5; i += 1) { const x = 26 + (204 * i) / 5; const yy = y + (i % 2 ? -13 : 13); if (i) g.lineTo(x, yy); else g.moveTo(x, yy); } g.stroke(); };
-  const eye = (cx, cy) => {
-    g.beginPath(); g.moveTo(cx - 52, cy); g.quadraticCurveTo(cx, cy - 38, cx + 52, cy); g.quadraticCurveTo(cx, cy + 25, cx - 52, cy); g.closePath(); g.stroke();
-    g.beginPath(); g.arc(cx + 4, cy - 2, 11, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx - 56, cy - 25); g.quadraticCurveTo(cx, cy - 46, cx + 58, cy - 22); g.stroke();
-    g.beginPath(); g.moveTo(cx + 16, cy + 13); g.lineTo(cx + 19, cy + 48); g.stroke();
-    g.beginPath(); g.moveTo(cx + 19, cy + 48); g.quadraticCurveTo(cx + 47, cy + 56, cx + 41, cy + 30); g.stroke();
-  };
-  const scarab = (cx, cy) => {
-    g.beginPath(); g.ellipse(cx, cy, 30, 42, 0, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.ellipse(cx, cy - 46, 19, 13, 0, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx, cy - 32); g.lineTo(cx, cy + 40); g.stroke();
-    for (const k of [-1, 1]) for (let i = 0; i < 3; i += 1) {
-      const yy = cy - 18 + i * 22;
-      g.beginPath(); g.moveTo(cx + k * 27, yy); g.quadraticCurveTo(cx + k * 50, yy - 10, cx + k * 47, yy + 17); g.stroke();
-    }
-  };
-  const falcon = (cx, cy) => {
-    g.beginPath(); g.arc(cx, cy, 22, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx + 19, cy - 4); g.quadraticCurveTo(cx + 48, cy + 2, cx + 22, cy + 15); g.stroke();
-    g.beginPath(); g.moveTo(cx - 19, cy - 12); g.quadraticCurveTo(cx - 42, cy - 36, cx - 57, cy - 10); g.stroke();
-    g.beginPath(); g.arc(cx - 3, cy - 6, 5, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(cx, cy + 22); g.quadraticCurveTo(cx - 34, cy + 66, cx + 4, cy + 98); g.stroke();
-    g.beginPath(); g.moveTo(cx + 3, cy + 33); g.quadraticCurveTo(cx + 36, cy + 64, cx + 7, cy + 92); g.stroke();
-  };
-  const cartouche = (cx, cy, w, h) => {
-    rr(cx - w / 2, cy - h / 2, w, h, 22); g.stroke();
-    g.beginPath(); g.moveTo(cx - w / 2, cy + h / 2 - 20); g.lineTo(cx + w / 2, cy + h / 2 - 20); g.stroke();
-    for (let i = 0; i < 3; i += 1) {
-      const yy = cy - h / 2 + 46 + i * 56;
-      g.beginPath(); g.moveTo(cx - 34, yy); g.lineTo(cx + 34, yy); g.stroke();
-      g.beginPath(); g.arc(cx + 22, yy + 22, 8, 0, Math.PI * 2); g.stroke();
-    }
-  };
-  const column = (ox) => {
-    g.save(); g.translate(ox, 0);
-    carve(() => { g.beginPath(); g.moveTo(22, 34); g.lineTo(22, 1010); g.stroke(); });
-    carve(() => { g.beginPath(); g.moveTo(234, 34); g.lineTo(234, 1010); g.stroke(); });
-    carve(() => water(66));
-    carve(() => eye(128, 176));
-    carve(() => cartouche(128, 400, 176, 230));
-    carve(() => water(752));
-    carve(() => water(986));
+  if (src) {
+    g.drawImage(src, bx, by, bw, bh, 0, 0, PANEL, H);
+    g.save();
+    g.translate(PANEL * 2, 0);
+    g.scale(-1, 1);
+    g.drawImage(src, bx, by, bw, bh, 0, 0, PANEL, H);
     g.restore();
-  };
-  column(0); column(PW);
+  } else {
+    g.fillStyle = "#8b7451";
+    g.fillRect(0, 0, PANEL * 2, H);
+  }
+  // plain stone for the base and the pyramidion: the right-hand column, dark
+  // half then light half. u 0.975 lands in the dark half, u 0.995 in the light.
+  g.fillStyle = "#7e6947"; g.fillRect(PANEL * 2, 0, PLAIN / 2, H);
+  g.fillStyle = "#cbbfa2"; g.fillRect(PANEL * 2 + PLAIN / 2, 0, PLAIN / 2, H);
   return c;
 }
 
@@ -2623,7 +2592,7 @@ async function run(file, backFile) {
             mesh = tm;
             // the obelisk is a stone monument, not a photo wrap: it carries a
             // carved relief that is identical on all four faces
-            texCanvas = picked === "obelisk" ? obeliskAtlas() : solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
+            texCanvas = picked === "obelisk" ? obeliskAtlas({ canvas: img.canvas, mask, w: W, h: H }) : solidAtlas({ m: mask, w: W, h: H, canvas: img.canvas });
             if (picked === "chair" && tm.positions && tm.uvs) {
               // one wood, shaded top-to-bottom: the photo per-part wrap left one
               // leg pale and the other grey and the seat speckled

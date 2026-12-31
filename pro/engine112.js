@@ -494,17 +494,18 @@ export function templateMesh(type, features, imgW = 0, imgH = 0) {
     // geometry - nothing is extruded from the photo. The shaft takes the whole
     // relief panel of the atlas on each face, so all four faces match exactly.
     const SHAFT_Y0 = -0.43, SHAFT_Y1 = 0.34;
-    const STONE = [0.02, 0.99];   // plain patch: base
-    const LIGHT = [0.07, 0.99];   // lighter patch: pyramidion
+    const STONE = [0.975, 0.5];   // plain stone column: base
+    const LIGHT = [0.995, 0.5];   // lighter stone column: pyramidion
+    // v232: the atlas is two 1024 px photo panels plus a 64 px plain column
     const faceUV = (face, side, y) => [
-      0.004 + side * 0.492,
+      0.002 + side * 0.4808,
       clamp((y - SHAFT_Y0) / (SHAFT_Y1 - SHAFT_Y0), 0, 1),
     ];
     const stoneUV = () => STONE;
     b.prism4([
       { y: -0.500, hw: 0.160, hd: 0.160 },  // base slab
       { y: -0.462, hw: 0.160, hd: 0.160 },
-      { y: -0.462, hw: 0.126, hd: 0.126 },  // step
+      { y: -0.4615, hw: 0.126, hd: 0.126 },  // step (lifted: no coplanar face with the slab)
       { y: -0.430, hw: 0.126, hd: 0.126 },
       { y: -0.430, hw: 0.078, hd: 0.078 },  // foot of the shaft
       { y: 0.340, hw: 0.056, hd: 0.056 },   // top of the shaft
