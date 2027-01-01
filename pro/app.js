@@ -2922,7 +2922,7 @@ async function run(file, backFile) {
 function buildSarcophagus() {
   const P = []; const N = []; const UV = []; const I = [];
   const LEN = 2.10; const HX = LEN / 2;
-  const HZ_HEAD = 0.39; const HZ_FEET = 0.30;     // نص العرض عند الراس / الرجلين
+  const HZ_HEAD = 0.41; const HZ_FEET = 0.27;     // نص العرض: ٠٫٨٢ عند الراس، ٠٫٥٤ عند الرجلين
   const BODY_H = 0.60;
   const LID_H = 0.12; const OVER = 0.03; const RISE = 0.02;
   const MASK_W = 0.30; const MASK_H = 0.40; const MASK_D = 0.25;
@@ -3055,41 +3055,45 @@ function buildSarcophagus() {
   strip(lTop, lTopC, sideUVs(0.54, 0.54), sideUVs(0.60, 0.60));
   planarCap(lTopC, y0 + LID_H + RISE * 0.5, true);   // الصورة مفرودة مرة واحدة على وش الغطاء
 
-  /* ===== ٣) قناع الراس: ٠٫٣٠ عرض × ٠٫٤٠ ارتفاع × ٠٫٢٥ عمق عند طرف الراس =====
-     مش بلوك: حرف واسع عند القاعدة، بيضيق لجوه عند الصدر، وتاج مشطوف فوق. */
-  (function mask() {
-    const cx = -HX + MASK_D / 2 - 0.01;
-    const baseY = y0 + LID_H + RISE;
-    const hxm = MASK_D / 2; const hzm = MASK_W / 2;
-    const segs = 28;
-    const at = (k, sh, ws) => {
-      const th = (k / segs) * Math.PI * 2;
-      const c = Math.cos(th); const s2 = Math.sin(th);
-      const x = hxm * ws * Math.sign(c) * Math.pow(Math.abs(c), 2 / 5);
-      const z = hzm * ws * Math.sign(s2) * Math.pow(Math.abs(s2), 2 / 5);
-      const kk = 1 - sh;
-      return [cx + x * kk, z * kk];
-    };
-    const mkRing = (y, sh, ws) => {
+  /* ===== ٣) الراس: امتداد للغطاء عند طرف الراس =====
+     مش بلوك واقف لوحده: بيبدأ من جوه الغطاء (مدفون ٦ سم) بنفس عرض الصندوق عند
+     الراس، وبيضيق لفوق زي رقبة ووش، وبيرتفع ١٨ سم فوق سطح الغطاء. */
+  (function head() {
+    const topHead = y0 + LID_H + RISE;
+    const XH = -HX;
+    const base = HZ_HEAD + OVER;
+    const rings = [
+      [XH + 0.005, XH + 0.50, base * 1.00, topHead - 0.06, 0.00],
+      [XH + 0.015, XH + 0.48, base * 0.97, topHead + 0.055, 0.00],
+      [XH + 0.035, XH + 0.45, base * 0.78, topHead + 0.120, 0.02],
+      [XH + 0.070, XH + 0.41, base * 0.58, topHead + 0.172, 0.05],
+      [XH + 0.110, XH + 0.375, base * 0.46, topHead + 0.180, 0.10],
+    ];
+    const mk = (r) => {
+      const xa = r[0]; const xb = r[1]; const hz = r[2]; const y = r[3]; const sh = r[4];
+      const cx = (xa + xb) / 2; const hx = Math.abs(xb - xa) / 2;
       const out = [];
-      for (let k = 0; k < segs; k += 1) { const q = at(k, sh, ws); out.push([q[0], y, q[1]]); }
+      for (let k = 0; k < RING; k += 1) {
+        const th = (k / RING) * Math.PI * 2;
+        const c = Math.cos(th); const s2 = Math.sin(th);
+        const x = cx + hx * Math.sign(c) * Math.pow(Math.abs(c), 2 / 6);
+        const z = hz * Math.sign(s2) * Math.pow(Math.abs(s2), 2 / 6);
+        const kk = 1 - sh;
+        out.push([cx + (x - cx) * kk, y, z * kk]);
+      }
       return out;
     };
-    const uvs = (v) => {
+    const uvAt = (v) => {
       const o = [];
-      for (let k = 0; k < segs; k += 1) o.push([0.5, v]);
+      for (let k = 0; k < RING; k += 1) o.push([0.5, v]);
       return o;
     };
-    const mB = mkRing(baseY - 0.05, 0.00, 0.94);              // مدفون جوه الغطاء
-    const mL = mkRing(baseY + 0.05, 0.02, 1.00);              // أوسع حرف
-    const mM = mkRing(baseY + 0.24, 0.00, 0.95);              // الصدر
-    const mT = mkRing(baseY + MASK_H - 0.035, 0.00, 0.86);    // قبل التاج
-    const mTc = mkRing(baseY + MASK_H, 0.12, 0.78);           // التاج المشطوف
-    strip(mB, mL, uvs(0.70), uvs(0.73));
-    strip(mL, mM, uvs(0.73), uvs(0.78));
-    strip(mM, mT, uvs(0.78), uvs(0.88));
-    strip(mT, mTc, uvs(0.88), uvs(0.94));
-    cap(mTc, baseY + MASK_H, true, [0.36, 0.70, 0.64, 0.96], [cx, 0]);
+    for (let i = 0; i < rings.length - 1; i += 1) {
+      strip(mk(rings[i]), mk(rings[i + 1]), uvAt(0.68 + 0.03 * i), uvAt(0.71 + 0.03 * i));
+    }
+    const topRing = mk(rings[rings.length - 1]);
+    const topCx = (rings[rings.length - 1][0] + rings[rings.length - 1][1]) / 2;
+    cap(topRing, topHead + 0.18, true, [0.5, 0.82, 0.5, 0.82], [topCx, 0]);
   })();
 
   /* ===== ٤) نورمالز ناعمة: كل رأس بياخد متوسط نورمالز الأوجه اللي بتشترك في نفس
