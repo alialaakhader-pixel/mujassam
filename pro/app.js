@@ -2319,7 +2319,7 @@ function personMeasure(p, S) {
 
 // The user knows what the thing is; a silhouette only guesses. These are the
 // thickness-to-width ratios each kind needs, and "auto" falls back to the shape.
-const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, obelisk: 0.30 };
+const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, obelisk: 0.30, sarcophagus: 0.35 };
 function typeChoice() {
   const el = document.getElementById("objType");
   const v = el && el.value ? el.value : "auto";
@@ -2693,6 +2693,7 @@ async function run(file, backFile) {
         window.__m360 = { build: "113", photos: 1, method: flatKind ? "extrude-photo" : "solid-photo", strategy: STRATEGY[picked] || "auto", picked, detected: window.__detected, maskEdits: maskEditInfo, analysis, figure, tris: mesh.indices.length / 3 };
       }
       setStage(2, "done"); progress(72);
+      window.__srcCanvas = img.canvas;   // الصورة الأصلية — بتتحوّل texture للتابوت بدل ما تتقص
       await finishBuild(mesh, texCanvas, file.name || "model", started, cfg);
       return;
     }
@@ -2907,7 +2908,235 @@ async function run(file, backFile) {
 
 
 /* ---------- shared finish: texture -> GLB -> viewer -> history ---------- */
+
+/* ---------- تابوت مصري: هندسة حقيقية، مش بلوكات ----------
+   المواصفات (من صاحب المشروع):
+   - القاعدة ٢٫١ طول، العرض ٠٫٧٨ عند الراس بيضيق لـ٠٫٦٠ عند الرجلين (الجانبين مايلين).
+   - الجسم ٠٫٦٠ ارتفاع.
+   - الغطاء ٠٫١٢ ارتفاع، بارز ٣ سم من كل ناحية، وبيرتفع ٢ سم عند الراس بس (مش سقف مايل).
+   - قناع راس ٠٫٣٠ عرض × ٠٫٤٠ ارتفاع × ٠٫٢٥ عمق عند طرف الراس.
+   - كل الحواف مشطوفة (chamfer)، والمجسم مش أقل من ٢٠٠ مثلث.
+   - التكستشر: الصورة مفرودة مرة واحدة على وش الغطاء، والجوانب شرايط لون من الصورة
+     (بتاخد شريط أفقي من الصورة) مش الصورة متكررة على كل وجه.
+   كل الحساب هنا بالمتر، والمحور x على طول التابوت (الراس عند -x). */
+function buildSarcophagus() {
+  const P = []; const N = []; const UV = []; const I = [];
+  const LEN = 2.10; const HX = LEN / 2;
+  const HZ_HEAD = 0.39; const HZ_FEET = 0.30;     // نص العرض عند الراس / الرجلين
+  const BODY_H = 0.60;
+  const LID_H = 0.12; const OVER = 0.03; const RISE = 0.02;
+  const MASK_W = 0.30; const MASK_H = 0.40; const MASK_D = 0.25;
+  const ROUND = 7;      // أسّ الشكل المستدير-المستطيل: كل ما زاد يبقى الحد أقرب للمستقيم
+  const RING = 36;      // نقطة في كل حلقة
+
+  // نقطة على محيط المقطع الأفقي. shrink بيدخّل النقطة لجوه (للشطف).
+  function plan(theta, shrink, grow) {
+    const g = grow || 0;
+    const c = Math.cos(theta); const s = Math.sin(theta);
+    const hx = HX + g;
+    const x = hx * Math.sign(c) * Math.pow(Math.abs(c), 2 / ROUND);
+    const t = (x + hx) / (2 * hx);
+    const hz = (HZ_HEAD + (HZ_FEET - HZ_HEAD) * t) + g;
+    const z = hz * Math.sign(s) * Math.pow(Math.abs(s), 2 / ROUND);
+    const k = 1 - (shrink || 0);
+    return [x * k, z * k];
+  }
+
+  function vtx(p, n, u) {
+    const i = P.length / 3;
+    P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); UV.push(u[0], u[1]);
+    return i;
+  }
+  function nrm(a, b, c) {
+    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
+    const vx = c[0] - a[0]; const vy = c[1] - a[1]; const vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy; let ny = uz * vx - ux * vz; let nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    return [nx / len, ny / len, nz / len];
+  }
+  // شريط بين حلقتين: (x,z) لكل نقطة + y + uv لكل نقطة
+  function strip(ringA, ringB, uvA, uvB) {
+    for (let k = 0; k < ringA.length; k += 1) {
+      const k2 = (k + 1) % ringA.length;
+      const a0 = ringA[k]; const a1 = ringA[k2]; const b0 = ringB[k]; const b1 = ringB[k2];
+      const n = nrm(a0, a1, b1);
+      const i0 = vtx(a0, n, uvA[k]); const i1 = vtx(a1, n, uvA[k2]);
+      const i2 = vtx(b1, n, uvB[k2]); const i3 = vtx(b0, n, uvB[k]);
+      I.push(i0, i1, i2, i0, i2, i3);
+    }
+  }
+  function cap(ring, y, up, uvRect, centreAt) {
+    const n = up ? [0, 1, 0] : [0, -1, 0];
+    const centre = centreAt ? [centreAt[0], y, centreAt[1]] : [0, y, 0];
+    const ur = uvRect || [0.02, 0.02, 0.98, 0.98];
+    for (let k = 0; k < ring.length; k += 1) {
+      const k2 = (k + 1) % ring.length;
+      const a = ring[k]; const b = ring[k2];
+      const ua = [ur[0] + (ur[2] - ur[0]) * (k / ring.length), ur[1]];
+      const ub = [ur[0] + (ur[2] - ur[0]) * ((k + 1) / ring.length), ur[1]];
+      const uc = [ur[0] + (ur[2] - ur[0]) * ((k + 0.5) / ring.length), ur[3]];
+      const i0 = vtx(up ? b : a, n, ua);
+      const i1 = vtx(up ? a : b, n, ub);
+      const i2 = vtx(centre, n, uc);
+      I.push(i0, i1, i2);
+    }
+  }
+
+  // غطاء أفقي بصور مفرودة مرة واحدة: u على العرض، v على الطول (الراس فوق)
+  function planarCap(ring, y, up) {
+    const n = up ? [0, 1, 0] : [0, -1, 0];
+    let x0 = 1e9; let x1 = -1e9; let z0 = 1e9; let z1 = -1e9;
+    for (let k = 0; k < ring.length; k += 1) {
+      if (ring[k][0] < x0) x0 = ring[k][0];
+      if (ring[k][0] > x1) x1 = ring[k][0];
+      if (ring[k][2] < z0) z0 = ring[k][2];
+      if (ring[k][2] > z1) z1 = ring[k][2];
+    }
+    const uvOf = (p) => [
+      0.06 + 0.88 * ((p[2] - z0) / ((z1 - z0) || 1)),
+      0.06 + 0.88 * (1 - (p[0] - x0) / ((x1 - x0) || 1)),   // وش الصورة عند الراس
+    ];
+    const cx = (x0 + x1) / 2; const cz = (z0 + z1) / 2;
+    const centre = [cx, y, cz];
+    const iC = vtx(centre, n, uvOf(centre));
+    for (let k = 0; k < ring.length; k += 1) {
+      const k2 = (k + 1) % ring.length;
+      const a = ring[k]; const b = ring[k2];
+      const ia = vtx(up ? b : a, n, uvOf(up ? b : a));
+      const ib = vtx(up ? a : b, n, uvOf(up ? a : b));
+      I.push(ia, ib, iC);
+    }
+  }
+
+  // حلقة كاملة عند ارتفاع y (مع إمكانية ميل بسيط: riseAtHead)
+  function ring(y, shrink, grow, riseAtHead) {
+    const out = [];
+    for (let k = 0; k < RING; k += 1) {
+      const th = (k / RING) * Math.PI * 2;
+      const q = plan(th, shrink, grow);
+      const t = (q[0] + HX + (grow || 0)) / (2 * (HX + (grow || 0)));   // 0 عند الراس
+      const yy = y + (riseAtHead || 0) * (1 - t);
+      out.push([q[0], yy, q[1]]);
+    }
+    return out;
+  }
+  // uv للجوانب: شريط أفقي واحد من الصورة (لون مش صورة مكرّرة)
+  // الجوانب: شريط لون واحد من الصورة (مش الصورة نفسها مكرّرة على كل وجه)
+  function sideUVs(v0, v1) {
+    const out = [];
+    for (let k = 0; k < RING; k += 1) out.push([0.5, k % 2 ? v1 : v0]);
+    return out;
+  }
+  function ringUV(v) {
+    const out = [];
+    for (let k = 0; k < RING; k += 1) out.push([0.5, v]);
+    return out;
+  }
+
+  /* ===== ١) الجسم ===== */
+  const bBotC = ring(0.00, 0.10, 0, 0);        // شطف تحت
+  const bBot = ring(0.03, 0, 0, 0);
+  const bTop = ring(BODY_H - 0.03, 0, 0, 0);
+  const bTopC = ring(BODY_H, 0.10, 0, 0);      // شطف فوق
+  strip(bBotC, bBot, sideUVs(0.10, 0.10), sideUVs(0.16, 0.16));
+  strip(bBot, bTop, sideUVs(0.16, 0.16), sideUVs(0.30, 0.30));
+  strip(bTop, bTopC, sideUVs(0.30, 0.30), sideUVs(0.36, 0.36));
+  cap(bBotC, 0, false, [0.5, 0.12, 0.5, 0.12]);   // قاع: لون واحد من الصورة، مش الصورة مفرودة في مروحة
+  cap(bTopC, BODY_H, true, [0.06, 0.06, 0.94, 0.36]);   // سقف الجسم — الغطاء بيقعد فوقه، مفيش فتحة
+
+  /* ===== ٢) الغطاء: بارز ٣ سم، ٠٫١٢ ارتفاع، بيرتفع ٢ سم عند الراس ===== */
+  const y0 = BODY_H;
+  const lBotC = ring(y0 - 0.01, 0, OVER, RISE * 0.25);   // حرف الغطاء بالظبط على حرف الجسم
+  const lBot = ring(y0 + 0.02, 0, OVER, RISE * 0.4);
+  const lTop = ring(y0 + LID_H - 0.02, 0, OVER, RISE);
+  const lTopC = ring(y0 + LID_H, 0.09, OVER, RISE);
+  strip(lBotC, lBot, sideUVs(0.40, 0.40), sideUVs(0.46, 0.46));
+  strip(lBot, lTop, sideUVs(0.46, 0.46), sideUVs(0.54, 0.54));
+  strip(lTop, lTopC, sideUVs(0.54, 0.54), sideUVs(0.60, 0.60));
+  planarCap(lTopC, y0 + LID_H + RISE * 0.5, true);   // الصورة مفرودة مرة واحدة على وش الغطاء
+
+  /* ===== ٣) قناع الراس: ٠٫٣٠ عرض × ٠٫٤٠ ارتفاع × ٠٫٢٥ عمق عند طرف الراس =====
+     مش بلوك: حرف واسع عند القاعدة، بيضيق لجوه عند الصدر، وتاج مشطوف فوق. */
+  (function mask() {
+    const cx = -HX + MASK_D / 2 - 0.01;
+    const baseY = y0 + LID_H + RISE;
+    const hxm = MASK_D / 2; const hzm = MASK_W / 2;
+    const segs = 28;
+    const at = (k, sh, ws) => {
+      const th = (k / segs) * Math.PI * 2;
+      const c = Math.cos(th); const s2 = Math.sin(th);
+      const x = hxm * ws * Math.sign(c) * Math.pow(Math.abs(c), 2 / 5);
+      const z = hzm * ws * Math.sign(s2) * Math.pow(Math.abs(s2), 2 / 5);
+      const kk = 1 - sh;
+      return [cx + x * kk, z * kk];
+    };
+    const mkRing = (y, sh, ws) => {
+      const out = [];
+      for (let k = 0; k < segs; k += 1) { const q = at(k, sh, ws); out.push([q[0], y, q[1]]); }
+      return out;
+    };
+    const uvs = (v) => {
+      const o = [];
+      for (let k = 0; k < segs; k += 1) o.push([0.5, v]);
+      return o;
+    };
+    const mB = mkRing(baseY - 0.05, 0.00, 0.94);              // مدفون جوه الغطاء
+    const mL = mkRing(baseY + 0.05, 0.02, 1.00);              // أوسع حرف
+    const mM = mkRing(baseY + 0.24, 0.00, 0.95);              // الصدر
+    const mT = mkRing(baseY + MASK_H - 0.035, 0.00, 0.86);    // قبل التاج
+    const mTc = mkRing(baseY + MASK_H, 0.12, 0.78);           // التاج المشطوف
+    strip(mB, mL, uvs(0.70), uvs(0.73));
+    strip(mL, mM, uvs(0.73), uvs(0.78));
+    strip(mM, mT, uvs(0.78), uvs(0.88));
+    strip(mT, mTc, uvs(0.88), uvs(0.94));
+    cap(mTc, baseY + MASK_H, true, [0.36, 0.70, 0.64, 0.96], [cx, 0]);
+  })();
+
+  /* ===== ٤) نورمالز ناعمة: كل رأس بياخد متوسط نورمالز الأوجه اللي بتشترك في نفس
+     النقطة، عشان السطح يبقى حجر مصقول مش بلوكات ملوّنة (كانت كل حاجة faceted). ===== */
+  (function smoothNormals() {
+    const keyOf = (i) => Math.round(P[i * 3] * 2000) + "|" + Math.round(P[i * 3 + 1] * 2000) + "|" + Math.round(P[i * 3 + 2] * 2000);
+    const acc = new Map();
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t]; const b = I[t + 1]; const c = I[t + 2];
+      const pa = [P[a * 3], P[a * 3 + 1], P[a * 3 + 2]];
+      const pb = [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]];
+      const pc = [P[c * 3], P[c * 3 + 1], P[c * 3 + 2]];
+      const n = nrm(pa, pb, pc);
+      [a, b, c].forEach((i) => {
+        const k = keyOf(i);
+        const e = acc.get(k) || [0, 0, 0];
+        e[0] += n[0]; e[1] += n[1]; e[2] += n[2];
+        acc.set(k, e);
+      });
+    }
+    for (let i = 0; i < P.length / 3; i += 1) {
+      const e = acc.get(keyOf(i)) || [0, 1, 0];
+      const len = Math.hypot(e[0], e[1], e[2]) || 1;
+      N[i * 3] = e[0] / len; N[i * 3 + 1] = e[1] / len; N[i * 3 + 2] = e[2] / len;
+    }
+  })();
+
+  return {
+    positions: new Float32Array(P),
+    normals: new Float32Array(N),
+    uvs: new Float32Array(UV),
+    indices: new Uint32Array(I),
+    closed: false,      // DoubleSide: وجه مقلوب مايعملش فتحة سودة في المجسم
+    parametric: true,
+    template: "sarcophagus",
+  };
+}
+
+
 async function finishBuild(mesh, texCanvas, name, started, cfg) {
+  // التابوت بيتعاد بناؤه هندسيًا هنا: الصورة تبقى texture، والجسم يبقى تابوت بمقاسات
+  if (typeof typeChoice === "function" && typeChoice() === "sarcophagus") {
+    mesh = buildSarcophagus();
+    texCanvas = window.__srcCanvas || texCanvas;
+    window.__m360 = { build: "sarco", photos: 1, method: "parametric-sarcophagus", picked: "sarcophagus", tris: mesh.indices.length / 3 };
+  }
+  if (!mesh.parametric) {
   try { mesh = cleanMesh(mesh); } catch (e) { /* cleanup never blocks */ }
   // v113 fillHoles: cap small open loops (tube ends, missing patches);
   // a hollow cup is already closed geometry, so its opening stays open
@@ -2917,6 +3146,7 @@ async function finishBuild(mesh, texCanvas, name, started, cfg) {
     if (window.__m360) { window.__m360.holesFilled = fh.filled; window.__m360.holesSkippedLarge = fh.skippedLarge; }
   } catch (e) { /* hole filling never blocks */ }
   try { if (!mesh.person) smoothMesh(mesh, (mesh.template || mesh.hollow) ? 1 : 2, (mesh.template || mesh.hollow) ? 0.18 : 0.3); } catch (e) { /* smoothing never blocks */ }
+  }
   window.__lastMesh = mesh; window.__lastTex = texCanvas; window.__depthApplied = 1;
   const ds = $("depthStrength"); if (ds) ds.value = "100";
   setStage(3, "run");
@@ -3995,12 +4225,12 @@ async function run360(files) {
   if (window.__m360) window.__m360.textured = textured;
   if (isPerson) {
     // the body's uvs already point at its palette rows
-  } else if (cylCanvas && mesh.uvs && !photoHull) {
+  } else if (!mesh.parametric && cylCanvas && mesh.uvs && !photoHull) {
     // the strip carries the whole barrel: u = 0.25 - azimuth/2pi (front
     // centre at 0.25), v = height. Faces crossing the u seam get +1 on the
     // wrapped side (wrapS repeat) so no triangle streaks across the strip.
     applyStripUV(mesh, isHull);
-  } else if (!isHull && !isBox && mesh.uvs) {
+  } else if (!mesh.parametric && !isHull && !isBox && mesh.uvs) {
     // u used to be stretched across the whole photo, background included, which is
     // where the long streaks came from. Wrap it around the object instead: at each
     // height, the front of the body samples the middle of that row's silhouette and
