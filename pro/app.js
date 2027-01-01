@@ -987,18 +987,18 @@ function obeliskAtlas(p) {
   // carved registers: a groove between bands, glyph cells inside each band
   const ink = (lw, a) => {
     f.lineCap = "round";
-    f.strokeStyle = `rgba(74,56,34,${a})`; f.lineWidth = lw;
+    f.strokeStyle = `rgba(38,26,12,${a})`; f.lineWidth = lw;
   };
   const lit = (lw, a) => {
     f.lineCap = "round";
     f.strokeStyle = `rgba(255,247,228,${a})`; f.lineWidth = lw;
   };
   const stroke = (pts, lw) => {
-    ink(lw, 0.62);
+    ink(lw, 0.88);
     f.beginPath(); f.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1]);
     f.stroke();
-    lit(Math.max(2, lw * 0.5), 0.34);
+    lit(Math.max(2, lw * 0.55), 0.42);
     f.beginPath(); f.moveTo(pts[0][0], pts[0][1] + lw * 0.55);
     for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1] + lw * 0.55);
     f.stroke();
@@ -1007,7 +1007,7 @@ function obeliskAtlas(p) {
   let y = MARGIN;
   while (y + BAND < H - 24) {
     // groove under the band
-    stroke([[MARGIN * 0.5, y + BAND + GAP * 0.5], [PANEL - MARGIN * 0.5, y + BAND + GAP * 0.5]], 8);
+    stroke([[MARGIN * 0.5, y + BAND + GAP * 0.5], [PANEL - MARGIN * 0.5, y + BAND + GAP * 0.5]], 13);
     // glyph cells, 6 across, each a few incisions
     const COLS = 6; const cw = (PANEL - MARGIN * 2) / COLS;
     for (let cx = 0; cx < COLS; cx += 1) {
@@ -1015,23 +1015,23 @@ function obeliskAtlas(p) {
       const w = cw * 0.68; const h = BAND * 0.62; const y0 = y + BAND * 0.16;
       const kind = Math.floor(rnd() * 5);
       if (kind === 0) {
-        stroke([[x0 + w * 0.5, y0], [x0 + w * 0.5, y0 + h]], 9);
-        stroke([[x0, y0 + h * 0.28], [x0 + w, y0 + h * 0.28]], 7);
+        stroke([[x0 + w * 0.5, y0], [x0 + w * 0.5, y0 + h]], 12);
+        stroke([[x0, y0 + h * 0.28], [x0 + w, y0 + h * 0.28]], 10);
       } else if (kind === 1) {
-        stroke([[x0, y0 + h * 0.2], [x0 + w, y0 + h * 0.2], [x0 + w * 0.55, y0 + h]], 8);
+        stroke([[x0, y0 + h * 0.2], [x0 + w, y0 + h * 0.2], [x0 + w * 0.55, y0 + h]], 11);
       } else if (kind === 2) {
-        stroke([[x0 + w * 0.15, y0], [x0 + w * 0.15, y0 + h], [x0 + w * 0.85, y0 + h], [x0 + w * 0.85, y0]], 8);
+        stroke([[x0 + w * 0.15, y0], [x0 + w * 0.15, y0 + h], [x0 + w * 0.85, y0 + h], [x0 + w * 0.85, y0]], 11);
       } else if (kind === 3) {
-        stroke([[x0, y0 + h * 0.5], [x0 + w * 0.35, y0], [x0 + w * 0.7, y0 + h * 0.5], [x0 + w, y0 + h * 0.1]], 8);
+        stroke([[x0, y0 + h * 0.5], [x0 + w * 0.35, y0], [x0 + w * 0.7, y0 + h * 0.5], [x0 + w, y0 + h * 0.1]], 11);
       } else {
-        stroke([[x0 + w * 0.5, y0 + h * 0.12], [x0 + w * 0.18, y0 + h * 0.7], [x0 + w * 0.82, y0 + h * 0.7], [x0 + w * 0.5, y0 + h * 0.12]], 7);
+        stroke([[x0 + w * 0.5, y0 + h * 0.12], [x0 + w * 0.18, y0 + h * 0.7], [x0 + w * 0.82, y0 + h * 0.7], [x0 + w * 0.5, y0 + h * 0.12]], 10);
       }
     }
     y += BAND + GAP;
   }
   // vertical border grooves so each face is framed
-  stroke([[MARGIN * 0.45, 10], [MARGIN * 0.45, H - 10]], 9);
-  stroke([[PANEL - MARGIN * 0.45, 10], [PANEL - MARGIN * 0.45, H - 10]], 9);
+  stroke([[MARGIN * 0.45, 10], [MARGIN * 0.45, H - 10]], 14);
+  stroke([[PANEL - MARGIN * 0.45, 10], [PANEL - MARGIN * 0.45, H - 10]], 14);
 
   g.drawImage(face, 0, 0);
   g.drawImage(face, PANEL, 0);
@@ -3364,8 +3364,9 @@ function buildObelisk() {
 
 function stoneAtlas(cfg) {
   const PANEL = 1024; const PLAIN = 64; const H = 2048;
+  const EXTRA = cfg.eyeSwatch ? 64 : 0;   // عمود فحمي للعيون المحفورة
   const c = document.createElement("canvas");
-  c.width = PANEL * 2 + PLAIN; c.height = H;
+  c.width = PANEL * 2 + PLAIN + EXTRA; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true });
   const face = document.createElement("canvas");
   face.width = PANEL; face.height = H;
@@ -3396,10 +3397,10 @@ function stoneAtlas(cfg) {
     const ink = (lw, a) => { f.lineCap = "round"; f.strokeStyle = `rgba(${cfg.ink || "74,56,34"},${a})`; f.lineWidth = lw; };
     const lit = (lw, a) => { f.lineCap = "round"; f.strokeStyle = `rgba(255,247,228,${a})`; f.lineWidth = lw; };
     const stroke = (pts, lw) => {
-      ink(lw, 0.62); f.beginPath(); f.moveTo(pts[0][0], pts[0][1]);
+      ink(lw, 0.88); f.beginPath(); f.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1]);
       f.stroke();
-      lit(Math.max(2, lw * 0.5), 0.34); f.beginPath(); f.moveTo(pts[0][0], pts[0][1] + lw * 0.55);
+      lit(Math.max(2, lw * 0.55), 0.42); f.beginPath(); f.moveTo(pts[0][0], pts[0][1] + lw * 0.55);
       for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1] + lw * 0.55);
       f.stroke();
     };
@@ -3411,11 +3412,11 @@ function stoneAtlas(cfg) {
       for (let cx = 0; cx < COLS; cx += 1) {
         const x0 = MARGIN + cx * cw + cw * 0.16; const w = cw * 0.68; const h = BAND * 0.62; const y0 = y + BAND * 0.16;
         const kind = Math.floor(rnd() * 5);
-        if (kind === 0) { stroke([[x0 + w * 0.5, y0], [x0 + w * 0.5, y0 + h]], 9); stroke([[x0, y0 + h * 0.28], [x0 + w, y0 + h * 0.28]], 7); }
-        else if (kind === 1) { stroke([[x0, y0 + h * 0.2], [x0 + w, y0 + h * 0.2], [x0 + w * 0.55, y0 + h]], 8); }
-        else if (kind === 2) { stroke([[x0 + w * 0.15, y0], [x0 + w * 0.15, y0 + h], [x0 + w * 0.85, y0 + h], [x0 + w * 0.85, y0]], 8); }
-        else if (kind === 3) { stroke([[x0, y0 + h * 0.5], [x0 + w * 0.35, y0], [x0 + w * 0.7, y0 + h * 0.5], [x0 + w, y0 + h * 0.1]], 8); }
-        else { stroke([[x0 + w * 0.5, y0 + h * 0.12], [x0 + w * 0.18, y0 + h * 0.7], [x0 + w * 0.82, y0 + h * 0.7], [x0 + w * 0.5, y0 + h * 0.12]], 7); }
+        if (kind === 0) { stroke([[x0 + w * 0.5, y0], [x0 + w * 0.5, y0 + h]], 9); stroke([[x0, y0 + h * 0.28], [x0 + w, y0 + h * 0.28]], 10); }
+        else if (kind === 1) { stroke([[x0, y0 + h * 0.2], [x0 + w, y0 + h * 0.2], [x0 + w * 0.55, y0 + h]], 11); }
+        else if (kind === 2) { stroke([[x0 + w * 0.15, y0], [x0 + w * 0.15, y0 + h], [x0 + w * 0.85, y0 + h], [x0 + w * 0.85, y0]], 11); }
+        else if (kind === 3) { stroke([[x0, y0 + h * 0.5], [x0 + w * 0.35, y0], [x0 + w * 0.7, y0 + h * 0.5], [x0 + w, y0 + h * 0.1]], 11); }
+        else { stroke([[x0 + w * 0.5, y0 + h * 0.12], [x0 + w * 0.18, y0 + h * 0.7], [x0 + w * 0.82, y0 + h * 0.7], [x0 + w * 0.5, y0 + h * 0.12]], 10); }
       }
       y += BAND + GAP;
     }
@@ -3428,6 +3429,10 @@ function stoneAtlas(cfg) {
   g.fillRect(PANEL * 2, 0, PLAIN / 2, H);
   g.fillStyle = `rgb(${Math.min(255, R + 16)},${Math.min(255, G + 16)},${Math.min(255, B + 16)})`;
   g.fillRect(PANEL * 2 + PLAIN / 2, 0, PLAIN / 2, H);
+  if (EXTRA) {
+    g.fillStyle = "rgb(26,22,18)";
+    g.fillRect(PANEL * 2 + PLAIN, 0, EXTRA, H);
+  }
   return c;
 }
 
@@ -3447,12 +3452,16 @@ const STATUE_STATIONS = [
 ];
 
 function buildStatue() {
-  // v238: تمثال واقف — مش جسم واحد مدموج. كل جزء لوف منفصل: رجلين، جزمة
-  // (الكيلت) واسعة تحت، جسم، رقبة ودماغ، نمس بلحافين على الكتاف، دراعات
-  // لازقة في الكتاف، وعمود ضهر ورا. العين بتقرا الكتاف والرقبة والنمس.
+  // v239: تمثال واقف بالمقاسات اللي طلبها: نمس بيفتح على الكتاف وينزل عليهم
+  // (مش مخروط)، وش مسطح بذقن وعينين محفورتين، كتاف أعرض من الوسط بـ٢٠٪،
+  // دراعات ملزوقة في الجسم من غير أي فراغ، كيلت واسع لحد تحت الركبة،
+  // ورجلين فيها ركبة بفتحة ٣ سم بينهم.
   const P = []; const N = []; const UV = []; const I = [];
-  const RING = 48;
-  const PLAIN_U = 0.978;
+  const RING = 72;
+  // الأطلس بقى عرضه ٢١٧٦ بكسل: شريط الحجر الغامق، الفاتح، وبعده عمود فحمي
+  const PLAIN_D = (1024 * 2 + 16) / (1024 * 2 + 64 + 64);
+  const PLAIN_U = (1024 * 2 + 48) / (1024 * 2 + 64 + 64);
+  const EYE_U = (1024 * 2 + 64 + 32) / (1024 * 2 + 64 + 64);
   function vtx(p, n, u) { const i = P.length / 3; P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); UV.push(u[0], u[1]); return i; }
   function nrm(a, b, c) {
     const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
@@ -3495,17 +3504,18 @@ function buildStatue() {
     for (let k = 0; k < RING; k += 1) o.push([(k / RING) * 0.485, v]);
     return o;
   };
-  function loft(st, pow, cx, cz, capBot, capTop) {
-    let prev = ring(st[0][0], st[0][1], st[0][2], pow, cx, cz);
+  // st: [y, half width, half depth, centre x, centre z]
+  function loftS(st, pow, capBot, capTop) {
+    let prev = ring(st[0][0], st[0][1], st[0][2], pow, st[0][3], st[0][4]);
     const first = prev;
     for (let i = 1; i < st.length; i += 1) {
-      const cur = ring(st[i][0], st[i][1], st[i][2], pow, cx, cz);
+      const cur = ring(st[i][0], st[i][1], st[i][2], pow, st[i][3], st[i][4]);
       strip(prev, cur, uvR(st[i - 1][0]), uvR(st[i][0]));
       prev = cur;
     }
-    if (capBot) fan(first, [cx, st[0][0], cz], [0, -1, 0], [PLAIN_U, 0.10]);
-    if (capTop) fan(prev, [cx, st[st.length - 1][0], cz], [0, 1, 0], [PLAIN_U, 0.60]);
-    return { first, last: prev };
+    const last = st[st.length - 1];
+    if (capBot) fan(first, [st[0][3], st[0][0], st[0][4]], [0, -1, 0], [PLAIN_U, 0.10]);
+    if (capTop) fan(prev, [last[3], last[0], last[4]], [0, 1, 0], [PLAIN_U, 0.60]);
   }
   function plate(pts, u0, v0, u1, v1) {
     const n = nrm(pts[0], pts[1], pts[2]);
@@ -3514,38 +3524,111 @@ function buildStatue() {
     const i2 = vtx(pts[2], n, [u1, v1]);
     const i3 = vtx(pts[3], n, [u0, v1]);
     I.push(i0, i1, i2, i0, i2, i3);
-    const j0 = vtx(pts[0], [-n[0], -n[1], -n[2]], [u0, v0]);
-    const j1 = vtx(pts[1], [-n[0], -n[1], -n[2]], [u1, v0]);
-    const j2 = vtx(pts[2], [-n[0], -n[1], -n[2]], [u1, v1]);
-    const j3 = vtx(pts[3], [-n[0], -n[1], -n[2]], [u0, v1]);
-    I.push(j2, j1, j0, j3, j2, j0);
   }
 
   /* القاعدة */
-  loft([[0.00, 0.36, 0.26], [0.10, 0.36, 0.26], [0.13, 0.335, 0.240]], 8, 0, 0, true, true);
+  loftS([[0.00, 0.360, 0.260, 0, 0], [0.10, 0.360, 0.260, 0, 0], [0.13, 0.335, 0.240, 0, 0]], 8, true, true);
 
-  /* الرجلين — منفصلين بفتحة بينهم */
-  loft([[0.13, 0.088, 0.100], [0.24, 0.092, 0.104], [0.60, 0.082, 0.094], [1.00, 0.092, 0.104]], 3.0, 0.108, 0.005, true, true);
-  loft([[0.13, 0.088, 0.100], [0.24, 0.092, 0.104], [0.60, 0.082, 0.094], [1.00, 0.092, 0.104]], 3.0, -0.108, 0.005, true, true);
+  /* الرجلين: ركبة وسمانة، والفتحة بينهم ٣ سم */
+  const LEG = [[0.13, 0.058, 0.078], [0.24, 0.062, 0.084], [0.40, 0.070, 0.098], [0.55, 0.076, 0.104], [0.72, 0.082, 0.108], [0.88, 0.088, 0.112], [0.99, 0.090, 0.114]];
+  [1, -1].forEach((side) => {
+    loftS(LEG.map((r) => [r[0], r[1], r[2], side * (0.015 + r[1]), 0.004]), 2.8, true, true);
+  });
 
-  /* الجزمة/الكيلت: واسعة تحت */
-  loft([[0.74, 0.268, 0.178], [0.86, 0.262, 0.174], [1.00, 0.238, 0.160], [1.10, 0.214, 0.146]], 2.6, 0, 0.006, true, false);
+  /* الكيلت: واسع من الوسط لحد تحت الركبة */
+  loftS([[0.50, 0.286, 0.190, 0, 0.004], [0.62, 0.278, 0.186, 0, 0.004], [0.76, 0.266, 0.178, 0, 0.004],
+    [0.90, 0.250, 0.168, 0, 0.004], [1.02, 0.232, 0.156, 0, 0.004], [1.13, 0.212, 0.142, 0, 0.004]], 2.6, true, false);
 
-  /* الجسم */
-  loft([[1.06, 0.202, 0.140], [1.18, 0.228, 0.152], [1.30, 0.252, 0.162], [1.39, 0.272, 0.168], [1.44, 0.258, 0.160]], 2.6, 0, 0, true, true);
+  /* الجسم: الوسط أضيق من الكتاف بـ٢٠٪ */
+  const TORSO = [[1.11, 0.205, 0.140], [1.22, 0.220, 0.149], [1.33, 0.238, 0.158], [1.42, 0.252, 0.165], [1.49, 0.248, 0.161], [1.52, 0.185, 0.140]];
+  loftS(TORSO.map((r) => [r[0], r[1], r[2], 0, 0.004]), 2.6, true, true);
+  const torsoHw = (y) => {
+    for (let i = 1; i < TORSO.length; i += 1) {
+      if (y <= TORSO[i][0]) {
+        const t = (y - TORSO[i - 1][0]) / (TORSO[i][0] - TORSO[i - 1][0]);
+        return TORSO[i - 1][1] + t * (TORSO[i][1] - TORSO[i - 1][1]);
+      }
+    }
+    return TORSO[TORSO.length - 1][1];
+  };
 
-  /* الرقبة والدماغ */
-  // v238: النمس هو اتساع الدماغ نفسه عند الكتاف — مش لوح مضافة، عشان
-  // مايبقاش فيه فراغ بين الراس والحجاب. راس ضيقة فوق، وسيعة تحت.
-  loft([[1.42, 0.084, 0.078], [1.50, 0.094, 0.088], [1.57, 0.172, 0.150], [1.65, 0.152, 0.136], [1.73, 0.116, 0.108], [1.81, 0.094, 0.089], [1.88, 0.054, 0.051]], 2.4, 0, 0.004, false, true);
+  /* النمس: بيفتح على الكتاف وينزل عليهم، وبيضيق لفوق */
+  loftS([[1.47, 0.172, 0.152, 0, 0.004], [1.54, 0.166, 0.147, 0, 0.006], [1.62, 0.152, 0.137, 0, 0.006],
+    [1.70, 0.133, 0.123, 0, 0.006], [1.78, 0.109, 0.103, 0, 0.006], [1.84, 0.076, 0.074, 0, 0.006],
+    [1.88, 0.030, 0.030, 0, 0.006]], 2.6, false, true);
 
-  /* الدراعات: نازلة على الجنبين، الإيد مقفولة */
-  loft([[0.90, 0.056, 0.064], [1.12, 0.057, 0.065], [1.32, 0.061, 0.069], [1.41, 0.066, 0.073]], 3.2, 0.286, 0.004, true, true);
-  loft([[0.90, 0.056, 0.064], [1.12, 0.057, 0.065], [1.32, 0.061, 0.069], [1.41, 0.066, 0.073]], 3.2, -0.286, 0.004, true, true);
+  /* الوش: سطح مقوّس خفيف مدمج في النمس — مش لوح طاير. العينين والبوق
+     محفورين على نفس السطح، والذقن بارز لقدام شوية. */
+  const FACE_ROWS = [
+    // y, half width, z of the centre line
+    [1.548, 0.052, 0.152], [1.596, 0.066, 0.164], [1.648, 0.072, 0.169],
+    [1.700, 0.071, 0.167], [1.752, 0.065, 0.152], [1.792, 0.050, 0.122],
+  ];
+  const faceZ = (y, x) => {
+    let row = FACE_ROWS[FACE_ROWS.length - 1];
+    for (let i = 1; i < FACE_ROWS.length; i += 1) {
+      if (y <= FACE_ROWS[i][0]) {
+        const t = (y - FACE_ROWS[i - 1][0]) / (FACE_ROWS[i][0] - FACE_ROWS[i - 1][0]);
+        row = [y, FACE_ROWS[i - 1][1] + t * (FACE_ROWS[i][1] - FACE_ROWS[i - 1][1]),
+          FACE_ROWS[i - 1][2] + t * (FACE_ROWS[i][2] - FACE_ROWS[i - 1][2])];
+        break;
+      }
+    }
+    const k = Math.min(1, Math.abs(x) / Math.max(0.001, row[1]));
+    return row[2] - 0.026 * k * k;
+  };
+  (function faceSurface() {
+    const NX = 8;
+    const grid = [];
+    for (let r = 0; r < FACE_ROWS.length; r += 1) {
+      const [y, hw] = FACE_ROWS[r];
+      const line = [];
+      for (let i = 0; i < NX; i += 1) {
+        const x = -hw + (2 * hw * i) / (NX - 1);
+        line.push([x, y, faceZ(y, x)]);
+      }
+      grid.push(line);
+    }
+    for (let r = 0; r < grid.length - 1; r += 1) {
+      for (let i = 0; i < NX - 1; i += 1) {
+        const a = grid[r][i]; const b = grid[r][i + 1];
+        const c = grid[r + 1][i + 1]; const d = grid[r + 1][i];
+        const n = nrm(a, b, c);
+        const u0 = 0.10 + (i / (NX - 1)) * 0.10; const u1 = 0.10 + ((i + 1) / (NX - 1)) * 0.10;
+        const v0 = 0.40 + (r / (grid.length - 1)) * 0.40; const v1 = 0.40 + ((r + 1) / (grid.length - 1)) * 0.40;
+        const i0 = vtx(a, n, [u0, v0]); const i1 = vtx(b, n, [u1, v0]);
+        const i2 = vtx(c, n, [u1, v1]); const i3 = vtx(d, n, [u0, v1]);
+        I.push(i0, i1, i2, i0, i2, i3);
+      }
+    }
+  })();
+  // عينين محفورتين غامقين
+  [[1, 0.032], [-1, 0.032]].forEach(([side, dx]) => {
+    const cx = side * dx; const z = faceZ(1.708, cx) + 0.0015;
+    plate([[cx - 0.015, 1.700, z], [cx + 0.015, 1.704, z], [cx + 0.015, 1.714, z], [cx - 0.015, 1.710, z]], EYE_U, 0.5, EYE_U, 0.6);
+  });
+  // البق
+  (function mouth() {
+    const z = faceZ(1.606, 0) + 0.0015;
+    plate([[-0.019, 1.602, z], [0.019, 1.602, z], [0.019, 1.609, z], [-0.019, 1.609, z]], EYE_U, 0.5, EYE_U, 0.6);
+  })();
+  // المنخار
+  plate([[-0.010, 1.700, faceZ(1.700, 0) + 0.012], [0.010, 1.700, faceZ(1.700, 0) + 0.012],
+    [0.013, 1.740, faceZ(1.740, 0)], [-0.013, 1.740, faceZ(1.740, 0)]], 0.14, 0.58, 0.16, 0.70);
+
+  /* الدراعات: ملزوقة في الجسم، من الكتف للفخذ، من غير فراغ */
+  const ARM = [[1.50, 0.066, 0.080], [1.40, 0.062, 0.074], [1.24, 0.058, 0.067], [1.06, 0.056, 0.063], [0.94, 0.058, 0.066], [0.85, 0.062, 0.072]];
+  [1, -1].forEach((side) => {
+    const st = ARM.map((r) => {
+      const bodyHw = r[0] >= 1.11 ? torsoHw(r[0]) : 0.264;
+      return [r[0], r[1], r[2], side * (bodyHw - 0.032 + r[1]), 0.004];
+    });
+    loftS(st, 3.2, true, true);
+  });
 
   /* عمود الضهر */
   (function pillar() {
-    const x0 = -0.105; const x1 = 0.105; const z0 = -0.250; const z1 = -0.120; const y0 = 0.13; const y1 = 1.40;
+    const x0 = -0.105; const x1 = 0.105; const z0 = -0.252; const z1 = -0.120; const y0 = 0.13; const y1 = 1.40;
     plate([[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], 0.02, 0.10, 0.20, 0.95);
     plate([[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]], 0.02, 0.10, 0.20, 0.95);
     plate([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], 0.02, 0.10, 0.20, 0.95);
@@ -3630,7 +3713,7 @@ async function finishBuild(mesh, texCanvas, name, started, cfg) {
   }
   if (typeof typeChoice === "function" && typeChoice() === "statue") {
     mesh = buildStatue();
-    texCanvas = stoneAtlas({ R: 96, G: 92, B: 88, seed: 991, grains: 22000, grain: 2.0, streaks: 90 });
+    texCanvas = stoneAtlas({ R: 104, G: 98, B: 92, seed: 991, grains: 22000, grain: 2.0, streaks: 90, eyeSwatch: true });
     window.__m360 = { build: "statue", photos: 1, method: "parametric-statue", picked: "statue", tris: mesh.indices.length / 3 };
   }
   if (typeof typeChoice === "function" && typeChoice() === "wall") {
