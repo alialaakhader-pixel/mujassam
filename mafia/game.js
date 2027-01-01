@@ -128,6 +128,23 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
 scene.environmentIntensity = 0.32;
 
+/* ============================== EL6 ENGINE ==============================
+   طبقة المحرك: HDRI + ظلال + bloom + tone mapping + ميزانية موبايل.
+   ?engine=0 يشيلها (للمقارنة قبل/بعد) — أي فشل فيها مايوقفش اللعبة. */
+const ENGINE_ON = new URLSearchParams(location.search).get('engine') !== '0';
+let ENG = null;
+// استيراد ديناميكي: لو ملفات المحرك مش موجودة، اللعبة تكمل زي ما هي وماتقعش
+const ENG_PROMISE = !ENGINE_ON ? Promise.resolve(null) : import('./engine/index.js').then(m => {
+  try {
+    const e = m.createEngine({
+      renderer, scene, camera, mobile: MOBILE, lite: LITE,
+      hdri: { url: './engine/assets/hdri/council_512.hdr', intensity: 0.9 },
+    });
+    window.__ENG = e;
+    return e;
+  } catch (err) { console.warn('EL6 engine init failed', err); return null; }
+}).catch(err => { console.warn('EL6 engine load failed', err); return null; });
+
 /* ============================== LIGHTS ============================== */
 const hemi = new THREE.HemisphereLight(0x50607f, 0x101014, 0.62);
 scene.add(hemi);
@@ -5071,6 +5088,7 @@ function syncSize() {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(QUALITY);
   renderer.setSize(innerWidth, innerHeight, true);
+  try { if (ENG) ENG.setSize(innerWidth, innerHeight); } catch (e) {}
 }
 addEventListener('resize', () => { syncSize(); layoutLog(); });
 addEventListener('orientationchange', () => setTimeout(syncSize, 300));
@@ -5452,6 +5470,7 @@ function lightenScene(opts) {
 }
 
 window.__lighten = (o) => { try { return lightenScene(o); } catch (e) { return 'ERR:' + e.message; } };
+window.__decimateTo = (g, r) => { try { return decimateTo(g, r); } catch (e) { return 'ERR:' + e.message; } };
 window.__heavy = (n) => {
   const rows = [];
   const tri = (g) => { if (!g) return 0; return (g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0)) / 3; };
@@ -5792,6 +5811,7 @@ function qualityTick(dt) {
   if (fps < 30 && QUALITY > 1.05) {
     QUALITY = Math.max(1, QUALITY - 0.35);
     renderer.setPixelRatio(QUALITY); renderer.setSize(innerWidth, innerHeight);
+    try { if (ENG) ENG.setSize(innerWidth, innerHeight); } catch (e) {}
   } else if (fps > 55 && QUALITY < DPR_MAX) {
     QUALITY = Math.min(DPR_MAX, QUALITY + 0.35);
     renderer.setPixelRatio(QUALITY); renderer.setSize(innerWidth, innerHeight);
@@ -5962,7 +5982,7 @@ function animate() {
     sp.material.opacity = 0.045 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.25 + i));
   });
   redRim.intensity = 8 + Math.sin(t * 0.9) * 1.6;
-  if (!window.__noRender) renderer.render(scene, camera);
+  if (!window.__noRender) { if (ENG) ENG.render(scene, camera); else renderer.render(scene, camera); }
   if (!FP.active) fpClearHitBoxes();
   if (SHOW_FP_HAND && FP.scene && FP.show && FP.active) {   // إيد المنظور الأول ممنوعة تظهر — طلب المالك
     renderer.autoClear = false;
@@ -6012,6 +6032,46 @@ function animate() {
   (window.__boot = window.__boot || []).push('loadAll done');
   try { buildTableAndSeats(); } catch (e) { console.warn('buildTableAndSeats:', e && e.message); }
   (window.__boot = window.__boot || []).push('seats ' + charObjs.length);
+  try { ENG = await ENG_PROMISE; } catch (e) {}
+
+  /* EL6 engine budget pass: instanced chairs (each one still toggles on its own),
+     instanced decor, and small props stop casting shadows. */
+  if (ENG) {
+    try {
+      const B = ENG.budget;
+      const chairRes = B.proxyInstances(scene, { match: o => /dining_chair/i.test(o.name || ''), min: 4 });
+      const instRes = B.autoInstance(scene, { min: 4, skip: o => /dining_chair|label|hand/i.test(o.name || '') });
+      const shadowOff = B.shadowBudget(scene, { minTri: 2000 });
+      window.__budget = { chairs: chairRes, decor: instRes, shadowOff, lod: 0 };
+      // LOD للموديلات الثقيلة (اللاعبين): الموديلات الحقيقية بتتحمّل متأخر، فبنعيد المحاولة
+      const triL = (g) => (g ? (g.index ? g.index.count : (g.attributes && g.attributes.position ? g.attributes.position.count : 0)) / 3 : 0);
+      const doneMeshes = new Set();
+      const buildLOD = () => {
+        try {
+          const items = [];
+          charObjs.forEach(c => {
+            if (!c || !c.model) return;
+            c.model.traverse(m => {
+              if (!m.isMesh || !m.geometry || doneMeshes.has(m.uuid)) return;
+              if (triL(m.geometry) < 4000) return;
+              const low = decimateTo(m.geometry, 0.28);
+              if (!low || triL(low) >= triL(m.geometry)) return;
+              doneMeshes.add(m.uuid);
+              items.push({ mesh: m, low });
+            });
+          });
+          if (items.length) {
+            B.geometryLOD(items, { far: 7.5, near: 6 });
+            window.__budget.lod = doneMeshes.size;
+            console.log('EL6 LOD meshes ' + doneMeshes.size);
+          }
+        } catch (e) {}
+      };
+      buildLOD();
+      setTimeout(buildLOD, 4000); setTimeout(buildLOD, 9000); setTimeout(buildLOD, 15000);
+      console.log('EL6 budget', JSON.stringify(window.__budget));
+    } catch (e) { console.warn('EL6 budget failed', e); }
+  }
   try { await Promise.race([setupHand(), new Promise(r => setTimeout(r, 12000))]); } catch (e) { console.warn('setupHand:', e && e.message); }
   (window.__boot = window.__boot || []).push('hand done');
   if (new URLSearchParams(location.search).get('eye') === '1') {
