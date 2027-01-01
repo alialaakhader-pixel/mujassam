@@ -116,6 +116,9 @@ footer a{color:#9DB4FF}
 .card.mine{border-color:rgba(233,196,106,.34);background:linear-gradient(180deg,rgba(233,196,106,.10),var(--card))}
 .card.mine .thumb{background-image:linear-gradient(140deg,rgba(233,196,106,.20),rgba(139,92,246,.22))}
 .badge.mine{background:rgba(233,196,106,.18);color:#F3D98B}
+.badge.rig{background:rgba(59,130,246,.18);color:#93C5FD}
+.badge.anim{background:rgba(244,114,182,.18);color:#F9A8D4}
+.badge.sty{background:rgba(251,191,36,.2);color:#FCD34D}
 .card.mine .dlbtn{border-color:rgba(233,196,106,.5);background:linear-gradient(100deg,rgba(233,196,106,.20),rgba(139,92,246,.26))}
 @media (max-width:430px){
  .hero .in{padding:18px 15px 16px}
@@ -193,7 +196,7 @@ html,body{max-width:100%;overflow-x:hidden}
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const state = { items: [], view: [], shown: 0, sec: 'faraena', cat: '', shardsLoaded: new Set(), q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, loading: true };
+const state = { items: [], view: [], shown: 0, sec: 'faraena', cat: '', shardsLoaded: new Set(), q: '', sort: 'facesDesc', maxFaces: 0, loaded: 0, dlOnly: false, stylizedOnly: false, loading: true };
 const PAGE = 48;
 const AR_CATS = {
   'science-technology': 'علوم وتقنية', 'cultural-heritage-history': 'تراث وتاريخ', 'animals-pets': 'حيوانات',
@@ -216,6 +219,15 @@ const SEC_COPY = {
       'كل حاجة هنا مجانية وبتشتغل في المتصفح: من غير حساب، من غير سيرفر، والتنزيل مباشر من المصدر الأصلي باسم مؤلفه وترخيصه.'
     ],
     stats: [['197', 'مجسم في القسم'], ['GLB', 'ملفات جاهزة'], ['مجاني', 'بدون حساب']]
+  },
+  dragons: {
+    kicker: 'قسم',
+    title: 'تنانين',
+    lines: [
+      'قسم التنانين: تنانين وشخصيات وقلاع وبيئة تنفع للعبة تنانين — كلها CC0 1.0، ومفيش أي حاجة متاخدة من لعبة تجارية.',
+      'الافتراضي هنا واقعي. الكرتوني/الستايلايزد بيتعرض في فلتر «كرتوني» لوحده عشان مايتخلطش مع الواقعي.'
+    ],
+    stats: [['50', 'مجسم في القسم'], ['CC0', 'بدون شروط'], ['GLB', 'جوّه الموقع']]
   },
   general: { kicker: 'قسم', title: 'عام', lines: ['مجسمات متنوعة من كل الأنواع: أثاث، أجهزة، طبيعة، وأدوات يومية.', 'مفتوحة الترخيص، وبتتحمّل مباشرة من المصدر.'], stats: [] },
   horror: { kicker: 'قسم', title: 'رعب', lines: ['نماذج مخلوقات وأماكن بأجواء مظلمة، للاستخدام في الألعاب والمشاهد.', 'مفتوحة الترخيص، والتنزيل مباشر من المصدر.'], stats: [] },
@@ -362,6 +374,9 @@ function card(it) {
   const licCode = LIC[it.lic] || 'CC0';
   row.innerHTML = `<span class="badge${it.lic === 'cc-by' || it.lic === 'cc-by-sa' ? ' by' : ''}">${licCode}</span>`
     + ((it.tex || it.col) ? '<span class="badge tex">ملون</span>' : '')
+    + (it.rig ? '<span class="badge rig">ريج</span>' : '')
+    + (it.anim ? '<span class="badge anim">أنيميشن</span>' : '')
+    + (it.style === 'stylized' ? '<span class="badge sty">كرتوني</span>' : '')
     + `<span>${faces}</span>`;
   const author = document.createElement('div');
   author.className = 'row';
@@ -418,6 +433,9 @@ function apply() {
   const q = state.q.trim().toLowerCase();
   let v = state.items.filter((it) => {
     if (state.sec && (it.section || '') !== state.sec) return false;
+    // الكرتوني مايختلطش بالواقعي: في قسم تنانين الافتراضي واقعي، والكرتوني في فلتر لوحده
+    if (state.stylizedOnly) { if (it.style !== 'stylized') return false; }
+    else if (state.sec === 'dragons' && it.style === 'stylized') return false;
     if (state.cat && !(it.c || []).includes(state.cat)) return false;
     if (state.maxFaces && (it.f || 0) > state.maxFaces) return false;
     if (state.dlOnly && !it.dl) return false;
@@ -501,7 +519,7 @@ new IntersectionObserver((entries) => {
     b.dataset.sec = s.id;
     b.setAttribute('aria-pressed', String(s.id === state.sec));
     b.addEventListener('click', () => {
-      state.sec = s.id; state.cat = '';
+      state.sec = s.id; state.cat = ''; state.stylizedOnly = false;
       renderHero(); renderOurs();
       if (window.__loadSec) window.__loadSec(s.id);
       [...secs.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -513,8 +531,19 @@ new IntersectionObserver((entries) => {
   const chips = $('chips');
   const all = document.createElement('button');
   all.className = 'chip'; all.textContent = 'الكل'; all.setAttribute('aria-pressed', 'true');
-  all.addEventListener('click', () => { state.cat = ''; [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c === all))); apply(); });
+  all.addEventListener('click', () => { state.cat = ''; state.stylizedOnly = false; [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c === all))); apply(); });
   chips.append(all);
+  const styChip = document.createElement('button');
+  styChip.className = 'chip'; styChip.textContent = 'كرتوني'; styChip.dataset.styl = '1';
+  styChip.setAttribute('aria-pressed', 'false');
+  styChip.addEventListener('click', () => {
+    state.stylizedOnly = !state.stylizedOnly;
+    styChip.setAttribute('aria-pressed', String(state.stylizedOnly));
+    if (state.stylizedOnly) { state.cat = ''; [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c === styChip))); }
+    else { [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c === all))); }
+    apply();
+  });
+  chips.append(styChip);
   for (const c of meta.cats) {
     const b = document.createElement('button');
     b.className = 'chip'; b.textContent = catLabel(c); b.dataset.cat = c; b.setAttribute('aria-pressed', 'false');
