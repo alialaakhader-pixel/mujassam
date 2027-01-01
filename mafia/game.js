@@ -517,8 +517,20 @@ function normalizeBoneNames(root) {
 async function setupHand() {
   if (HIDE_HAND) { console.log('hand skipped on mobile'); return; }
   let src;
-  try { src = (await withMeshopt(new GLTFLoader()).loadAsync('./assets/hand/scene.gltf')).scene; }
-  catch (e) { console.warn('hand: load failed', e.message); return; }
+  // KTX2/Basis أولاً (نفس الجودة، ربع حجم الـGPU) — ولو فشل لأي سبب نرجع للـJPG الأصلي
+  try {
+    let L = withMeshopt(new GLTFLoader());
+    try {
+      const { KTX2Loader } = await import('./engine/vendor/loaders/KTX2Loader.js');
+      const ktx = new KTX2Loader().setTranscoderPath('./engine/vendor/libs/basis/').detectSupport(renderer);
+      L.setKTX2Loader(ktx);
+    } catch (e) { console.warn('hand: ktx2 unavailable', e && e.message); }
+    src = (await L.loadAsync('./assets/hand/scene.gltf')).scene;
+  } catch (e) {
+    console.warn('hand: ktx2 load failed, falling back to jpg', e && e.message);
+    try { src = (await withMeshopt(new GLTFLoader()).loadAsync('./assets/hand/scene-jpg.gltf')).scene; }
+    catch (e2) { console.warn('hand: load failed', e2.message); return; }
+  }
 
   // The arm is a skinned mesh whose vertices follow its bones in world space, so moving a
   // parent does not move it. Render it in its own scene with a fixed camera (classic FPS
@@ -6067,8 +6079,16 @@ function animate() {
           }
         } catch (e) {}
       };
+      // الموديلات بتوصل على دفعات — بنعيد كل ١٫٥ ثانية لحد ما نخلص (٥ لفّات فاضية ورا بعض)
       buildLOD();
-      setTimeout(buildLOD, 4000); setTimeout(buildLOD, 9000); setTimeout(buildLOD, 15000);
+      let idleRounds = 0, rounds = 0;
+      const lodTimer = setInterval(() => {
+        rounds++;
+        const before = doneMeshes.size;
+        buildLOD();
+        if (doneMeshes.size === before) idleRounds++; else idleRounds = 0;
+        if (idleRounds >= 5 || rounds > 40) clearInterval(lodTimer);
+      }, 1500);
       console.log('EL6 budget', JSON.stringify(window.__budget));
     } catch (e) { console.warn('EL6 budget failed', e); }
   }
