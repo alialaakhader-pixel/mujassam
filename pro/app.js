@@ -923,52 +923,123 @@ function extendEdges(canvas, mask, mw, mh, reach) {
 // Line weights are sized for the screen: a face is only ~60 px wide in the
 // viewer, so a 3 px groove disappears; 9 px grooves with a hard shadow read.
 function obeliskAtlas(p) {
-  // v232: the relief is the user's own photograph, not a procedural drawing.
-  // The carving strip of the photo is cropped to the subject box and blown up
-  // to a full 1024 px panel per shaft face (smooth scaling, sharpness is not
-  // the point - legibility is). Panel 2 is the same strip mirrored, so the two
-  // faces nobody photographed still read as carved stone.
-  const PANEL = 1024;
-  const PLAIN = 64;
-  const H = 2048;
+  // v237: the shaft is carved limestone, not a photo wrap. A photographed
+  // obelisk face cropped and stretched over four faces gave hard seams and a
+  // washed-out panel; the monument keeps the photo's stone tone and gets a
+  // drawn relief instead - registers of incision, each line a shadow with a
+  // highlight under it. Both panels are stamped from one offscreen face, so
+  // the four sides are identical and no seam shows.
+  const PANEL = 1024; const PLAIN = 64; const H = 2048;
   const c = document.createElement("canvas");
   c.width = PANEL * 2 + PLAIN; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true });
-  g.imageSmoothingEnabled = true;
-  g.imageSmoothingQuality = "high";
+
+  // stone tone = the photograph's average colour inside the subject
+  let tr = 198; let tg = 180; let tb = 152;
   const src = p && p.canvas ? p.canvas : null;
-  let bx = 0; let by = 0; let bw = 1; let bh = 1;
   if (src) {
-    bw = src.width; bh = src.height;
-    if (p.mask && p.w && p.h) {
-      let x0 = p.w; let y0 = p.h; let x1 = -1; let y1 = -1;
-      for (let y = 0; y < p.h; y += 1) {
-        for (let x = 0; x < p.w; x += 1) {
-          if (!p.mask[y * p.w + x]) continue;
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
+    try {
+      const sg = src.getContext("2d", { willReadFrequently: true });
+      const d = sg.getImageData(0, 0, src.width, src.height).data;
+      let r = 0; let gg = 0; let b = 0; let n = 0;
+      for (let y = 0; y < src.height; y += 6) {
+        for (let x = 0; x < src.width; x += 6) {
+          if (p.mask && p.w && p.h) {
+            const mx = Math.min(p.w - 1, Math.floor(x * p.w / src.width));
+            const my = Math.min(p.h - 1, Math.floor(y * p.h / src.height));
+            if (!p.mask[my * p.w + mx]) continue;
+          }
+          const o = (y * src.width + x) * 4;
+          r += d[o]; gg += d[o + 1]; b += d[o + 2]; n += 1;
         }
       }
-      if (x1 > x0 + 8 && y1 > y0 + 8) { bx = x0; by = y0; bw = x1 - x0 + 1; bh = y1 - y0 + 1; }
+      if (n > 40) { tr = r / n; tg = gg / n; tb = b / n; }
+    } catch (e) { /* tone sampling never blocks */ }
+  }
+  // pull the sampled tone toward limestone so a dark or colour-cast photo
+  // still gives a stone monument instead of a painted one
+  const mix = (v, t, k) => Math.round(v * (1 - k) + t * k);
+  const R = Math.max(112, mix(tr, 182, 0.55));
+  const G = Math.max(96, mix(tg, 162, 0.55));
+  const B = Math.max(74, mix(tb, 130, 0.55));
+
+  const face = document.createElement("canvas");
+  face.width = PANEL; face.height = H;
+  const f = face.getContext("2d", { willReadFrequently: true });
+
+  // base stone, a touch darker toward the ground
+  const grad = f.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, `rgb(${Math.min(255, R + 14)},${Math.min(255, G + 12)},${Math.min(255, B + 10)})`);
+  grad.addColorStop(0.55, `rgb(${R},${G},${B})`);
+  grad.addColorStop(1, `rgb(${Math.max(0, R - 16)},${Math.max(0, G - 15)},${Math.max(0, B - 13)})`);
+  f.fillStyle = grad; f.fillRect(0, 0, PANEL, H);
+
+  // fine grain
+  let s = 20270101;
+  const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  for (let i = 0; i < 9000; i += 1) {
+    const x = rnd() * PANEL; const y = rnd() * H; const r = 0.7 + rnd() * 2.2;
+    const dark = rnd() > 0.5;
+    f.fillStyle = dark ? "rgba(96,78,54,0.10)" : "rgba(255,248,232,0.10)";
+    f.beginPath(); f.arc(x, y, r, 0, Math.PI * 2); f.fill();
+  }
+
+  // carved registers: a groove between bands, glyph cells inside each band
+  const ink = (lw, a) => {
+    f.lineCap = "round";
+    f.strokeStyle = `rgba(74,56,34,${a})`; f.lineWidth = lw;
+  };
+  const lit = (lw, a) => {
+    f.lineCap = "round";
+    f.strokeStyle = `rgba(255,247,228,${a})`; f.lineWidth = lw;
+  };
+  const stroke = (pts, lw) => {
+    ink(lw, 0.62);
+    f.beginPath(); f.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1]);
+    f.stroke();
+    lit(Math.max(2, lw * 0.5), 0.34);
+    f.beginPath(); f.moveTo(pts[0][0], pts[0][1] + lw * 0.55);
+    for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1] + lw * 0.55);
+    f.stroke();
+  };
+  const BAND = 196; const GAP = 34; const MARGIN = 46;
+  let y = MARGIN;
+  while (y + BAND < H - 24) {
+    // groove under the band
+    stroke([[MARGIN * 0.5, y + BAND + GAP * 0.5], [PANEL - MARGIN * 0.5, y + BAND + GAP * 0.5]], 8);
+    // glyph cells, 6 across, each a few incisions
+    const COLS = 6; const cw = (PANEL - MARGIN * 2) / COLS;
+    for (let cx = 0; cx < COLS; cx += 1) {
+      const x0 = MARGIN + cx * cw + cw * 0.16;
+      const w = cw * 0.68; const h = BAND * 0.62; const y0 = y + BAND * 0.16;
+      const kind = Math.floor(rnd() * 5);
+      if (kind === 0) {
+        stroke([[x0 + w * 0.5, y0], [x0 + w * 0.5, y0 + h]], 9);
+        stroke([[x0, y0 + h * 0.28], [x0 + w, y0 + h * 0.28]], 7);
+      } else if (kind === 1) {
+        stroke([[x0, y0 + h * 0.2], [x0 + w, y0 + h * 0.2], [x0 + w * 0.55, y0 + h]], 8);
+      } else if (kind === 2) {
+        stroke([[x0 + w * 0.15, y0], [x0 + w * 0.15, y0 + h], [x0 + w * 0.85, y0 + h], [x0 + w * 0.85, y0]], 8);
+      } else if (kind === 3) {
+        stroke([[x0, y0 + h * 0.5], [x0 + w * 0.35, y0], [x0 + w * 0.7, y0 + h * 0.5], [x0 + w, y0 + h * 0.1]], 8);
+      } else {
+        stroke([[x0 + w * 0.5, y0 + h * 0.12], [x0 + w * 0.18, y0 + h * 0.7], [x0 + w * 0.82, y0 + h * 0.7], [x0 + w * 0.5, y0 + h * 0.12]], 7);
+      }
     }
+    y += BAND + GAP;
   }
-  if (src) {
-    g.drawImage(src, bx, by, bw, bh, 0, 0, PANEL, H);
-    g.save();
-    g.translate(PANEL * 2, 0);
-    g.scale(-1, 1);
-    g.drawImage(src, bx, by, bw, bh, 0, 0, PANEL, H);
-    g.restore();
-  } else {
-    g.fillStyle = "#8b7451";
-    g.fillRect(0, 0, PANEL * 2, H);
-  }
-  // plain stone for the base and the pyramidion: the right-hand column, dark
-  // half then light half. u 0.975 lands in the dark half, u 0.995 in the light.
-  g.fillStyle = "#7e6947"; g.fillRect(PANEL * 2, 0, PLAIN / 2, H);
-  g.fillStyle = "#cbbfa2"; g.fillRect(PANEL * 2 + PLAIN / 2, 0, PLAIN / 2, H);
+  // vertical border grooves so each face is framed
+  stroke([[MARGIN * 0.45, 10], [MARGIN * 0.45, H - 10]], 9);
+  stroke([[PANEL - MARGIN * 0.45, 10], [PANEL - MARGIN * 0.45, H - 10]], 9);
+
+  g.drawImage(face, 0, 0);
+  g.drawImage(face, PANEL, 0);
+  // plain stone for the base and the pyramidion: dark half then light half
+  g.fillStyle = `rgb(${Math.max(0, R - 30)},${Math.max(0, G - 28)},${Math.max(0, B - 24)})`;
+  g.fillRect(PANEL * 2, 0, PLAIN / 2, H);
+  g.fillStyle = `rgb(${Math.min(255, R + 18)},${Math.min(255, G + 16)},${Math.min(255, B + 14)})`;
+  g.fillRect(PANEL * 2 + PLAIN / 2, 0, PLAIN / 2, H);
   return c;
 }
 
@@ -3199,9 +3270,13 @@ function buildObelisk() {
     return o;
   };
   // uv: كل وش بياخد شريط رأسي من الأطلس
+  // v237: the base and the pyramidion are plain stone, so they sample the
+  // narrow plain strip at the right edge of the atlas (u 0.978), never the
+  // glyph panel - a thin slice of the panel painted streaks on the plinth.
+  const PLAIN_U = 0.978;
   const sideUV = (v0, v1) => {
     const o = [];
-    for (let k = 0; k < RING; k += 1) o.push([0.5, k % 2 ? v1 : v0]);
+    for (let k = 0; k < RING; k += 1) o.push([PLAIN_U, k % 2 ? v1 : v0]);
     return o;
   };
 
@@ -3211,8 +3286,8 @@ function buildObelisk() {
   const plC = squareRing(PLH, PL, 0.04);
   strip(plB, plT, sideUV(0.06, 0.10), sideUV(0.10, 0.14));
   strip(plT, plC, sideUV(0.10, 0.14), sideUV(0.14, 0.16));
-  fan(plB, [0, 0, 0], [0, -1, 0], [0.5, 0.05]);
-  fan(plC, [0, PLH, 0], [0, 1, 0], [0.5, 0.16]);
+  fan(plB, [0, 0, 0], [0, -1, 0], [PLAIN_U, 0.05]);
+  fan(plC, [0, PLH, 0], [0, 1, 0], [PLAIN_U, 0.16]);
 
   /* الساق */
   const s0 = squareRing(SH_Y0, SH_BASE, 0.00);
@@ -3247,7 +3322,7 @@ function buildObelisk() {
   const p2 = squareRing(SH_Y1 + PYR_H * 0.72, SH_TOP * 0.30, 0.00);
   strip(p0, p1, sideUV(0.90, 0.93), sideUV(0.93, 0.96));
   strip(p1, p2, sideUV(0.93, 0.96), sideUV(0.96, 0.99));
-  fan(p2, [0, SH_Y1 + PYR_H, 0], [0, 1, 0], [0.5, 0.99]);
+  fan(p2, [0, SH_Y1 + PYR_H, 0], [0, 1, 0], [PLAIN_U, 0.99]);
 
   /* نورمالز ناعمة */
   (function smoothNormals() {
