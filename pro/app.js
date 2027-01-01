@@ -2921,7 +2921,7 @@ async function run(file, backFile) {
    كل الحساب هنا بالمتر، والمحور x على طول التابوت (الراس عند -x). */
 function buildSarcophagus() {
   const P = []; const N = []; const UV = []; const I = [];
-  const LEN = 2.10; const HX = LEN / 2;
+  const LEN = 2.00; const HX = LEN / 2;
   const HZ_HEAD = 0.41; const HZ_FEET = 0.27;     // نص العرض: ٠٫٨٢ عند الراس، ٠٫٥٤ عند الرجلين
   const BODY_H = 0.60;
   const LID_H = 0.12; const OVER = 0.03; const RISE = 0.02;
@@ -3044,57 +3044,63 @@ function buildSarcophagus() {
   cap(bBotC, 0, false, [0.5, 0.12, 0.5, 0.12]);   // قاع: لون واحد من الصورة، مش الصورة مفرودة في مروحة
   cap(bTopC, BODY_H, true, [0.06, 0.06, 0.94, 0.36]);   // سقف الجسم — الغطاء بيقعد فوقه، مفيش فتحة
 
-  /* ===== ٢) الغطاء: بارز ٣ سم، ٠٫١٢ ارتفاع، بيرتفع ٢ سم عند الراس ===== */
-  const y0 = BODY_H;
-  const lBotC = ring(y0 - 0.01, 0, OVER, RISE * 0.25);   // حرف الغطاء بالظبط على حرف الجسم
-  const lBot = ring(y0 + 0.02, 0, OVER, RISE * 0.4);
-  const lTop = ring(y0 + LID_H - 0.02, 0, OVER, RISE);
-  const lTopC = ring(y0 + LID_H, 0.09, OVER, RISE);
-  strip(lBotC, lBot, sideUVs(0.40, 0.40), sideUVs(0.46, 0.46));
-  strip(lBot, lTop, sideUVs(0.46, 0.46), sideUVs(0.54, 0.54));
-  strip(lTop, lTopC, sideUVs(0.54, 0.54), sideUVs(0.60, 0.60));
-  planarCap(lTopC, y0 + LID_H + RISE * 0.5, true);   // الصورة مفرودة مرة واحدة على وش الغطاء
-
-  /* ===== ٣) الراس: امتداد للغطاء عند طرف الراس =====
-     مش بلوك واقف لوحده: بيبدأ من جوه الغطاء (مدفون ٦ سم) بنفس عرض الصندوق عند
-     الراس، وبيضيق لفوق زي رقبة ووش، وبيرتفع ١٨ سم فوق سطح الغطاء. */
-  (function head() {
-    const topHead = y0 + LID_H + RISE;
-    const XH = -HX;
-    const base = HZ_HEAD + OVER;
-    const rings = [
-      [XH + 0.005, XH + 0.50, base * 1.00, topHead - 0.06, 0.00],
-      [XH + 0.015, XH + 0.48, base * 0.97, topHead + 0.055, 0.00],
-      [XH + 0.035, XH + 0.45, base * 0.78, topHead + 0.120, 0.02],
-      [XH + 0.070, XH + 0.41, base * 0.58, topHead + 0.172, 0.05],
-      [XH + 0.110, XH + 0.375, base * 0.46, topHead + 0.180, 0.10],
-    ];
-    const mk = (r) => {
-      const xa = r[0]; const xb = r[1]; const hz = r[2]; const y = r[3]; const sh = r[4];
-      const cx = (xa + xb) / 2; const hx = Math.abs(xb - xa) / 2;
-      const out = [];
-      for (let k = 0; k < RING; k += 1) {
-        const th = (k / RING) * Math.PI * 2;
-        const c = Math.cos(th); const s2 = Math.sin(th);
-        const x = cx + hx * Math.sign(c) * Math.pow(Math.abs(c), 2 / 6);
-        const z = hz * Math.sign(s2) * Math.pow(Math.abs(s2), 2 / 6);
-        const kk = 1 - sh;
-        out.push([cx + (x - cx) * kk, y, z * kk]);
+  /* ===== ٢) الغطاء الأنثروبومورفي =====
+     الغطاء هو المجسم: راس عند طرف الراس، نمس (طرحة) نازلة على الكتاف،
+     كتاف أعرض نقطة، وباقي الغطاء بيضيق مع الجسم. مقاسات المالك:
+     راس ٠٫٣٥ × ٠٫٣٢ × ٠٫٢٨ فوق سطح الجسم، النمس ٠٫٦٢ عند ٠٫٥ م،
+     الكتاف ٠٫٦٤ عند ٠٫٥٥ م، الرجلين ٠٫٥٠، الارتفاع ٠٫٩٥ عند الراس و٠٫٦٨ عند الرجلين. */
+  const LID_BASE = BODY_H - 0.015;                 // مدفون ١٫٥ سم في الجسم: مفيش فتحة
+  const W_TAB = [[0.00, 0.32], [0.12, 0.40], [0.25, 0.50], [0.40, 0.58], [0.50, 0.62], [0.55, 0.64], [0.75, 0.62], [1.00, 0.585], [1.50, 0.53], [2.00, 0.50]];
+  const T_TAB = [[0.00, 0.95], [0.08, 0.935], [0.18, 0.90], [0.30, 0.83], [0.45, 0.77], [0.60, 0.735], [0.80, 0.722], [1.00, 0.718], [1.50, 0.70], [2.00, 0.68]];
+  function tab(t, d) {
+    if (d <= t[0][0]) return t[0][1];
+    for (let i = 0; i < t.length - 1; i += 1) {
+      const a = t[i]; const b = t[i + 1];
+      if (d <= b[0]) {
+        const u = (d - a[0]) / ((b[0] - a[0]) || 1);
+        const sm = 0.5 - 0.5 * Math.cos(Math.PI * u);
+        return a[1] + (b[1] - a[1]) * sm;
       }
-      return out;
-    };
-    const uvAt = (v) => {
-      const o = [];
-      for (let k = 0; k < RING; k += 1) o.push([0.5, v]);
-      return o;
-    };
-    for (let i = 0; i < rings.length - 1; i += 1) {
-      strip(mk(rings[i]), mk(rings[i + 1]), uvAt(0.68 + 0.03 * i), uvAt(0.71 + 0.03 * i));
     }
-    const topRing = mk(rings[rings.length - 1]);
-    const topCx = (rings[rings.length - 1][0] + rings[rings.length - 1][1]) / 2;
-    cap(topRing, topHead + 0.18, true, [0.5, 0.82, 0.5, 0.82], [topCx, 0]);
-  })();
+    return t[t.length - 1][1];
+  }
+  const ST = 56; const SEG = 40;
+  const lidRing = []; const lidUV = [];
+  for (let i = 0; i <= ST; i += 1) {
+    const d = (i / ST) * LEN;
+    const x = -HX + d;
+    const nose = 0.70 + 0.30 * Math.min(1, d / 0.10);      // نهاية الراس مدوّرة مش حيطة
+    const hw = (tab(W_TAB, d) / 2) * nose;
+    const yt = LID_BASE + (tab(T_TAB, d) - LID_BASE) * nose;
+    const cy = (LID_BASE + yt) / 2; const hy = (yt - LID_BASE) / 2;
+    const pts = []; const uvs = [];
+    for (let k = 0; k < SEG; k += 1) {
+      const th = (k / SEG) * Math.PI * 2;
+      const c = Math.cos(th); const s2 = Math.sin(th);
+      const z = hw * Math.sign(c) * Math.pow(Math.abs(c), 2 / 5);
+      const y = cy + hy * Math.sign(s2) * Math.pow(Math.abs(s2), 2 / 5);
+      pts.push([x, y, z]);
+      uvs.push([0.06 + 0.88 * ((z + 0.34) / 0.68), 0.06 + 0.88 * (1 - d / LEN)]);
+    }
+    lidRing.push(pts); lidUV.push(uvs);
+  }
+  for (let i = 0; i < ST; i += 1) strip(lidRing[i], lidRing[i + 1], lidUV[i], lidUV[i + 1]);
+  // وش الراس ووش الرجلين: مروحة بلون واحد من الصورة
+  function capX(ring, x) {
+    let cy = 0; let cz = 0;
+    for (let k = 0; k < ring.length; k += 1) { cy += ring[k][1]; cz += ring[k][2]; }
+    cy /= ring.length; cz /= ring.length;
+    const n = [Math.sign(x) || 1, 0, 0];
+    const iC = vtx([x, cy, cz], n, [0.5, 0.5]);
+    for (let k = 0; k < ring.length; k += 1) {
+      const k2 = (k + 1) % ring.length;
+      const ia = vtx(ring[k], n, [0.5, 0.5]);
+      const ib = vtx(ring[k2], n, [0.5, 0.5]);
+      I.push(ia, ib, iC);
+    }
+  }
+  capX(lidRing[0], -HX);
+  capX(lidRing[ST], HX);
 
   /* ===== ٤) نورمالز ناعمة: كل رأس بياخد متوسط نورمالز الأوجه اللي بتشترك في نفس
      النقطة، عشان السطح يبقى حجر مصقول مش بلوكات ملوّنة (كانت كل حاجة faceted). ===== */
