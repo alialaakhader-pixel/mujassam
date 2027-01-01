@@ -2319,7 +2319,7 @@ function personMeasure(p, S) {
 
 // The user knows what the thing is; a silhouette only guesses. These are the
 // thickness-to-width ratios each kind needs, and "auto" falls back to the shape.
-const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, obelisk: 0.30, sarcophagus: 0.35 };
+const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, obelisk: 0.30 };
 function typeChoice() {
   const el = document.getElementById("objType");
   const v = el && el.value ? el.value : "auto";
@@ -2693,7 +2693,6 @@ async function run(file, backFile) {
         window.__m360 = { build: "113", photos: 1, method: flatKind ? "extrude-photo" : "solid-photo", strategy: STRATEGY[picked] || "auto", picked, detected: window.__detected, maskEdits: maskEditInfo, analysis, figure, tris: mesh.indices.length / 3 };
       }
       setStage(2, "done"); progress(72);
-      window.__srcCanvas = img.canvas;   // الصورة الأصلية — بتتحوّل texture للتابوت بدل ما تتقص
       await finishBuild(mesh, texCanvas, file.name || "model", started, cfg);
       return;
     }
@@ -2908,94 +2907,7 @@ async function run(file, backFile) {
 
 
 /* ---------- shared finish: texture -> GLB -> viewer -> history ---------- */
-
-/* ---------- تابوت: هندسة حقيقية بأبعاد مقبرة، والصورة texture على الأوجه ----------
-   المشكلة القديمة: الصورة كانت بتتقص كأنها صندوق، فالمجسم يطلع بلوك حجري.
-   هنا الجسم بيتبني بمقاسات حقيقية (٢٫٠ × ٠٫٧ × ٠٫٦ م تقريبًا): قاعدة، جسم بيضيق
-   ناحية الرجلين، وغطاء مائل شوية. الصورة بتتوزّع UV كامل على كل وجه. */
-function buildSarcophagus() {
-  const P = []; const N = []; const UV = []; const I = [];
-  function vtx(p, n, u) {
-    const i = P.length / 3;
-    P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); UV.push(u[0], u[1]);
-    return i;
-  }
-  function normalOf(a, b, c) {
-    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
-    const vx = c[0] - a[0]; const vy = c[1] - a[1]; const vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy; let ny = uz * vx - ux * vz; let nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    return [nx / len, ny / len, nz / len];
-  }
-  function quad(a, b, c, d) {
-    const n = normalOf(a, b, c);
-    const i0 = vtx(a, n, [0, 0]); const i1 = vtx(b, n, [1, 0]);
-    const i2 = vtx(c, n, [1, 1]); const i3 = vtx(d, n, [0, 1]);
-    I.push(i0, i1, i2, i0, i2, i3);
-  }
-  function tri(a, b, c) {
-    const n = normalOf(a, b, c);
-    const i0 = vtx(a, n, [0, 0]); const i1 = vtx(b, n, [1, 0]); const i2 = vtx(c, n, [0.5, 1]);
-    I.push(i0, i1, i2);
-  }
-  function box(x0, x1, y0, y1, z0, z1) {
-    quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]);   // فوق
-    quad([x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0]);   // تحت
-    quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]);   // خلف
-    quad([x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1]);   // قدام
-    quad([x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]);   // شمال
-    quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]);   // يمين
-  }
-  // المقاسات (متر)
-  const X0 = -1.00; const X1 = 1.00;      // الطول ٢ م
-  const Y0 = 0.05;  const Y1 = 0.47;      // ارتفاع الجسم
-  const WB = 0.35;  const WF = 0.275;     // نصف العرض عند الراس / عند الرجلين
-  const TB = 0.33;  const TF = 0.26;      // نصف العرض فوق (الجسم بيضيق لفوق شوية)
-  const PH = 0.05;  const PL = 1.05; const PW = 0.39;   // القاعدة
-  const RH = 0.12;  const TILT = 0.02;    // ارتفاع الغطاء والميل
-
-  // ١) القاعدة
-  box(-PL, PL, 0, PH, -PW, PW);
-
-  // ٢) الجسم: جوانب مائلة + قاع + سقف
-  quad([X0, Y0, -WB], [X1, Y0, -WF], [X1, Y1, -TF], [X0, Y1, -TB]);   // جانب خلفي
-  quad([X1, Y0, WF], [X0, Y0, WB], [X0, Y1, TB], [X1, Y1, TF]);       // جانب قدامي
-  quad([X0, Y0, WB], [X0, Y0, -WB], [X0, Y1, -TB], [X0, Y1, TB]);     // نهاية الراس
-  quad([X1, Y0, -WF], [X1, Y0, WF], [X1, Y1, TF], [X1, Y1, -TF]);     // نهاية الرجلين
-  quad([X0, Y0, WB], [X1, Y0, WF], [X1, Y0, -WF], [X0, Y0, -WB]);     // قاع الجسم
-  quad([X0, Y1, -TB], [X1, Y1, -TF], [X1, Y1, TF], [X0, Y1, TB]);     // سقف الجسم
-
-  // ٣) الغطاء: سقف مائل بميل بسيط (اعلى عند الراس) + وشّين مثلثين
-  const LX0 = -1.03; const LX1 = 1.03;
-  const LW0 = 0.37;  const LW1 = 0.30;
-  const LY = Y1;
-  const RH0 = Y1 + RH + TILT;   // عند الراس
-  const RH1 = Y1 + RH;          // عند الرجلين
-  quad([LX0, LY, -LW0], [LX1, LY, -LW1], [LX1, RH1, 0], [LX0, RH0, 0]);   // وش الغطاء الخلفي
-  quad([LX1, LY, LW1], [LX0, LY, LW0], [LX0, RH0, 0], [LX1, RH1, 0]);     // وش الغطاء القدامي
-  tri([LX0, LY, LW0], [LX0, LY, -LW0], [LX0, RH0, 0]);                    // مثلث الراس
-  tri([LX1, LY, -LW1], [LX1, LY, LW1], [LX1, RH1, 0]);                    // مثلث الرجلين
-
-  const mesh = {
-    positions: new Float32Array(P),
-    normals: new Float32Array(N),
-    uvs: new Float32Array(UV),
-    indices: new Uint32Array(I),
-    closed: true,
-    parametric: true,
-    template: "sarcophagus",
-  };
-  return mesh;
-}
-
 async function finishBuild(mesh, texCanvas, name, started, cfg) {
-  // التابوت بيتعاد بناؤه هندسيًا هنا: الصورة تبقى texture، والجسم يبقى تابوت بمقاسات
-  if (typeof typeChoice === "function" && typeChoice() === "sarcophagus") {
-    mesh = buildSarcophagus();
-    texCanvas = window.__srcCanvas || texCanvas;
-    window.__m360 = { build: "sarco", photos: 1, method: "parametric-sarcophagus", picked: "sarcophagus", tris: mesh.indices.length / 3 };
-  }
-  if (!mesh.parametric) {
   try { mesh = cleanMesh(mesh); } catch (e) { /* cleanup never blocks */ }
   // v113 fillHoles: cap small open loops (tube ends, missing patches);
   // a hollow cup is already closed geometry, so its opening stays open
@@ -3005,7 +2917,6 @@ async function finishBuild(mesh, texCanvas, name, started, cfg) {
     if (window.__m360) { window.__m360.holesFilled = fh.filled; window.__m360.holesSkippedLarge = fh.skippedLarge; }
   } catch (e) { /* hole filling never blocks */ }
   try { if (!mesh.person) smoothMesh(mesh, (mesh.template || mesh.hollow) ? 1 : 2, (mesh.template || mesh.hollow) ? 0.18 : 0.3); } catch (e) { /* smoothing never blocks */ }
-  }
   window.__lastMesh = mesh; window.__lastTex = texCanvas; window.__depthApplied = 1;
   const ds = $("depthStrength"); if (ds) ds.value = "100";
   setStage(3, "run");
