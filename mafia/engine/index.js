@@ -83,6 +83,32 @@ export function createEngine(opts) {
     else renderer.render(s || scene, c || camera);
   };
   engine.setSize = (w, h) => { if (engine.post) engine.post.setSize(w, h); };
+  // عداد FPS/Draw calls — يظهر بـ?fps=1 (أو ENG.showStats(true))
+  engine.showStats = (on) => {
+    if (on === false) { if (engine._hud) engine._hud.style.display = 'none'; return; }
+    if (engine._hud) { engine._hud.style.display = 'block'; return; }
+    const d = document.createElement('div');
+    d.id = 'eng-hud';
+    d.style.cssText = 'position:fixed;top:8px;left:8px;z-index:99999;font:12px/1.4 monospace;color:#e8dcc2;background:rgba(8,8,10,.72);border:1px solid rgba(200,162,74,.45);border-radius:8px;padding:5px 8px;pointer-events:none;direction:ltr;text-align:left';
+    d.textContent = 'fps …';
+    document.body.appendChild(d);
+    engine._hud = d;
+    let last = performance.now(), frames = 0, acc = 0;
+    const tick = () => {
+      const now = performance.now();
+      frames++; acc += now - last; last = now;
+      if (acc >= 500) {
+        const fps = (frames * 1000 / acc).toFixed(0);
+        const st = engine.stats();
+        d.textContent = 'fps ' + fps + ' · calls ' + st.drawCalls + ' · tris ' + (st.triangles / 1000).toFixed(0) + 'k · ' + st.tier;
+        frames = 0; acc = 0;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+  try { if (new URLSearchParams(location.search).get('fps') === '1') engine.showStats(true); } catch (e) {}
+
   engine.stats = () => {
     const r = renderer.info;
     return {
