@@ -1,0 +1,112 @@
+قسم «تنانين» — مكتبة المجسمات
+https://alialaakhader-pixel.github.io/mujassam/library/
+كل الملفات بترخيص CC0 1.0 (ملكية عامة): https://creativecommons.org/publicdomain/zero/1.0/
+
+تنانين — Dragons (13)
+------------------------------------------------------------------------
+بيضة تنين الجمر (Copper-Knobbed Dragon Egg) — carve-wyrmglen-ember-dragon-egg.glb
+   author: Carve | license: CC0 1.0 | source: https://www.getcarve.app/assets/wyrmglen-ember-dragon-egg
+تنين الجمر المتوهج (بالغ) (Glowing-Bellied Ember Dragon) — carve-wyrmglen-ember-dragon-grown.glb
+   author: Carve | license: CC0 1.0 | source: https://www.getcarve.app/assets/wyrmglen-ember-dragon-grown
+تنين قمر صغير (هاتشلينج) (Baby Moon Dragon) — carve-wyrmglen-moon-dragon-hatchling.glb
+   author: Carve | license: CC0 1.0 | source: https://www.getcarve.app/assets/wyrmglen-moon-dragon-hatchling
+تنين أسود (Black Dragon) — mint-black-dragon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/black-dragon
+تنين جليد أزرق (Blue Ice Dragon) — mint-blue-ice-dragon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/blue-ice-dragon
+تنين شرقي (صيني) (Chinese Dragon) — mint-chinese-dragon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/chinese-dragon
+تنين صغير (هاتشلينج) (Cute Baby Dragon) — mint-cute-baby-dragon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/cute-baby-dragon
+بيضة تنين (Fantasy Dragon Egg) — mint-fantasy-dragon-egg.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/fantasy-dragon-egg
+جمجمة تنين (Fantasy Dragon Skull) — mint-fantasy-dragon-skull.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/fantasy-dragon-skull
+تنين ذهبي (Golden Dragon) — mint-golden-dragon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/golden-dragon
+تنين أخضر (Green Dragon) — mint-green-dragon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/green-dragon
+تنين أحمر مجنّح (Red Winged Dragon) — mint-red-winged-dragon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/red-winged-dragon
+وايفرن — تنين بجناحين (Wyvern Creature) — mint-wyvern-creature.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/wyvern-creature
+
+شخصيات — Characters (11)
+------------------------------------------------------------------------
+ألدن — فارس (Alden · Knight) — carve-adventurers-knight.glb
+   author: Carve | license: CC0 1.0 | source: https://www.getcarve.app/assets/adventurers-knight
+هيو — قروي (Hugo · Villager) — carve-adventurers-villager.glb
+   author: Carve | license: CC0 1.0 | source: https://www.getcarve.app/assets/adventurers-villager
+أسترا — أرشميج (Astra · Archmage) — carve-arcana-archmage.glb
+   author: Carve | license: CC0 1.0 | source: https://www.getcarve.app/assets/arcana-archmage
+فارس بدروع خيالية (Armored Fantasy Knight) — mint-armored-fantasy-knight.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/armored-fantasy-knight
+ملك أقزام (Fantasy Dwarf King) — mint-fantasy-dwarf-king.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/fantasy-dwarf-king
+ساحرة (Female Sorceress) — mint-female-sorceress.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/female-sorceress
+فارس على حصان (Knight on Horseback) — mint-knight-on-horseback.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/knight-on-horseback
+رامي قروسطي (Medieval Archer Character) — mint-medieval-archer-character.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/medieval-archer-character
+فارس قروسطي (Medieval Knight Character) — mint-medieval-knight-character.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/medieval-knight-character
+قروية (Medieval Peasant Woman) — mint-medieval-peasant-woman.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/medieval-peasant-woman
+ساحر عجوز بعصا (Old Wizard with Staff) — mint-old-wizard-with-staff.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/old-wizard-with-staff
+
+بيئة — Environment (26)
+------------------------------------------------------------------------
+نار مخيم مشتعلة (Burning Campfire) — mint-burning-campfire.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/burning-campfire
+أطلال قلعة (Castle Ruins) — mint-castle-ruins.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/castle-ruins
+قلعة فانتازيا مظلمة (Dark Fantasy Castle) — mint-dark-fantasy-castle.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/dark-fantasy-castle
+برج ساحر مظلم (Dark Wizard Tower) — mint-dark-wizard-tower.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/dark-wizard-tower
+شجرة يابسة بلا أوراق (Dead Leafless Tree) — mint-dead-leafless-tree.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/dead-leafless-tree
+شجرة دم التنين (Dragon Blood Tree) — mint-dragon-blood-tree.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/dragon-blood-tree
+شجرة تنوب (Fir Tree) — mint-fir-tree.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/fir-tree
+عملة ذهبية (Gold Coin) — mint-gold-coin.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/gold-coin
+تاج ملكي ذهبي (Golden Royal Crown) — mint-golden-royal-crown.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/golden-royal-crown
+صخرة جيرية (Limestone Boulder) — mint-limestone-boulder.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/limestone-boulder
+درع فارس كامل (Medieval Knight Armor) — mint-medieval-knight-armor.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/medieval-knight-armor
+سيف طويل قروسطي (Medieval Longsword) — mint-medieval-longsword.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/medieval-longsword
+عرش (Medieval Throne) — mint-medieval-throne.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/medieval-throne
+قرية قروسطية — ديوراما (Medieval Village Diorama) — mint-medieval-village-diorama.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/medieval-village-diorama
+وادي جبلي (Mountain Valley Landscape) — mint-mountain-valley-landscape.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/mountain-valley-landscape
+مدفع حديدي قديم (Old Iron Cannon) — mint-old-iron-cannon.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/old-iron-cannon
+صندوق كنز مفتوح (Open Gold Treasure Chest) — mint-open-gold-treasure-chest.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/open-gold-treasure-chest
+مدخل كهف صخري (Rocky Cave Entrance) — mint-rocky-cave-entrance.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/rocky-cave-entrance
+درع خشبي دائري (Round Wooden Viking Shield) — mint-round-wooden-viking-shield.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/round-wooden-viking-shield
+قمة جبلية ثلجية (Snowy Mountain Peak) — mint-snowy-mountain-peak.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/snowy-mountain-peak
+كومة سبائك ذهب (Stack of Gold Bars) — mint-stack-of-gold-bars.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/stack-of-gold-bars
+صواعد كهف (Stalagmite Rock) — mint-stalagmite-rock.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/stalagmite-rock
+مدخل سرداب حجري (Stone Crypt Entrance) — mint-stone-crypt-entrance.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/stone-crypt-entrance
+غرفة زنزانة حجرية (Stone Dungeon Room) — mint-stone-dungeon-room.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/stone-dungeon-room
+برج دائري حجري (Stone Round Tower) — mint-stone-round-tower.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/stone-round-tower
+شعلة على الحائط (Wall Torch Sconce) — mint-wall-torch-sconce.glb
+   author: Mint | license: CC0 1.0 | source: https://mint.gg/free-3d-models/wall-torch-sconce
