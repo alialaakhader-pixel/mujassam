@@ -2390,7 +2390,7 @@ function personMeasure(p, S) {
 
 // The user knows what the thing is; a silhouette only guesses. These are the
 // thickness-to-width ratios each kind needs, and "auto" falls back to the shape.
-const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, obelisk: 0.30, sarcophagus: 0.35 };
+const TYPE_DEPTH = { auto: null, person: null, box: 0.40, cup: 0.55, bag: 0.30, chair: 0.40, phone: 0.14, book: 0.16, shoe: 0.35, vessel: 0.62, fruit: 0.85, generic: 0.35, obelisk: 0.30, sarcophagus: 0.35, statue: 0.30, wall: 0.22 };
 function typeChoice() {
   const el = document.getElementById("objType");
   const v = el && el.value ? el.value : "auto";
@@ -3356,11 +3356,287 @@ function buildObelisk() {
   };
 }
 
+
+// v238: «فراعنة» — التمثال الواقف والحيطة الهيروغليفية على نفس بايبلاين المسلة:
+// مقاطع أفقية (stations) بتتحوّل حِلَق، والأطلس بيتولّد في الكانفس بنفس أسلوب
+// النقش، فمفيش صورة ممدودة ولا خياطة بين الأوش. الحجر الغرانيت للتمثال
+// والحجر الرملي المنقوش للحيطة.
+
+function stoneAtlas(cfg) {
+  const PANEL = 1024; const PLAIN = 64; const H = 2048;
+  const c = document.createElement("canvas");
+  c.width = PANEL * 2 + PLAIN; c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  const face = document.createElement("canvas");
+  face.width = PANEL; face.height = H;
+  const f = face.getContext("2d", { willReadFrequently: true });
+  const R = cfg.R; const G = cfg.G; const B = cfg.B;
+  const grad = f.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, `rgb(${Math.min(255, R + 12)},${Math.min(255, G + 12)},${Math.min(255, B + 12)})`);
+  grad.addColorStop(0.6, `rgb(${R},${G},${B})`);
+  grad.addColorStop(1, `rgb(${Math.max(0, R - 12)},${Math.max(0, G - 12)},${Math.max(0, B - 12)})`);
+  f.fillStyle = grad; f.fillRect(0, 0, PANEL, H);
+
+  let s = cfg.seed || 7;
+  const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  const grains = cfg.grains || 12000;
+  for (let i = 0; i < grains; i += 1) {
+    const x = rnd() * PANEL; const y = rnd() * H; const r = 0.6 + rnd() * (cfg.grain || 2.4);
+    f.fillStyle = rnd() > 0.5 ? `rgba(${Math.max(0, R - 60)},${Math.max(0, G - 56)},${Math.max(0, B - 52)},0.16)` : `rgba(${Math.min(255, R + 55)},${Math.min(255, G + 52)},${Math.min(255, B + 48)},0.14)`;
+    f.beginPath(); f.arc(x, y, r, 0, Math.PI * 2); f.fill();
+  }
+  if (cfg.streaks) {
+    for (let i = 0; i < cfg.streaks; i += 1) {
+      const x = rnd() * PANEL; const w = 2 + rnd() * 9;
+      f.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.05)";
+      f.fillRect(x, 0, w, H);
+    }
+  }
+  if (cfg.bands) {
+    const ink = (lw, a) => { f.lineCap = "round"; f.strokeStyle = `rgba(${cfg.ink || "74,56,34"},${a})`; f.lineWidth = lw; };
+    const lit = (lw, a) => { f.lineCap = "round"; f.strokeStyle = `rgba(255,247,228,${a})`; f.lineWidth = lw; };
+    const stroke = (pts, lw) => {
+      ink(lw, 0.62); f.beginPath(); f.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1]);
+      f.stroke();
+      lit(Math.max(2, lw * 0.5), 0.34); f.beginPath(); f.moveTo(pts[0][0], pts[0][1] + lw * 0.55);
+      for (let i = 1; i < pts.length; i += 1) f.lineTo(pts[i][0], pts[i][1] + lw * 0.55);
+      f.stroke();
+    };
+    const BAND = cfg.bandH || 196; const GAP = cfg.gap || 34; const MARGIN = cfg.margin || 46;
+    let y = MARGIN;
+    while (y + BAND < H - 20) {
+      stroke([[MARGIN * 0.5, y + BAND + GAP * 0.5], [PANEL - MARGIN * 0.5, y + BAND + GAP * 0.5]], cfg.lineW || 8);
+      const COLS = cfg.cols || 6; const cw = (PANEL - MARGIN * 2) / COLS;
+      for (let cx = 0; cx < COLS; cx += 1) {
+        const x0 = MARGIN + cx * cw + cw * 0.16; const w = cw * 0.68; const h = BAND * 0.62; const y0 = y + BAND * 0.16;
+        const kind = Math.floor(rnd() * 5);
+        if (kind === 0) { stroke([[x0 + w * 0.5, y0], [x0 + w * 0.5, y0 + h]], 9); stroke([[x0, y0 + h * 0.28], [x0 + w, y0 + h * 0.28]], 7); }
+        else if (kind === 1) { stroke([[x0, y0 + h * 0.2], [x0 + w, y0 + h * 0.2], [x0 + w * 0.55, y0 + h]], 8); }
+        else if (kind === 2) { stroke([[x0 + w * 0.15, y0], [x0 + w * 0.15, y0 + h], [x0 + w * 0.85, y0 + h], [x0 + w * 0.85, y0]], 8); }
+        else if (kind === 3) { stroke([[x0, y0 + h * 0.5], [x0 + w * 0.35, y0], [x0 + w * 0.7, y0 + h * 0.5], [x0 + w, y0 + h * 0.1]], 8); }
+        else { stroke([[x0 + w * 0.5, y0 + h * 0.12], [x0 + w * 0.18, y0 + h * 0.7], [x0 + w * 0.82, y0 + h * 0.7], [x0 + w * 0.5, y0 + h * 0.12]], 7); }
+      }
+      y += BAND + GAP;
+    }
+    stroke([[MARGIN * 0.45, 8], [MARGIN * 0.45, H - 8]], 10);
+    stroke([[PANEL - MARGIN * 0.45, 8], [PANEL - MARGIN * 0.45, H - 8]], 10);
+  }
+  g.drawImage(face, 0, 0);
+  g.drawImage(face, PANEL, 0);
+  g.fillStyle = `rgb(${Math.max(0, R - 26)},${Math.max(0, G - 26)},${Math.max(0, B - 26)})`;
+  g.fillRect(PANEL * 2, 0, PLAIN / 2, H);
+  g.fillStyle = `rgb(${Math.min(255, R + 16)},${Math.min(255, G + 16)},${Math.min(255, B + 16)})`;
+  g.fillRect(PANEL * 2 + PLAIN / 2, 0, PLAIN / 2, H);
+  return c;
+}
+
+const STATUE_STATIONS = [
+  // y, half width, half depth  — plinth top / ankles / knees / kilt / waist /
+  // chest / shoulders / neck / nemes / crown
+  [0.12, 0.235, 0.150],
+  [0.22, 0.232, 0.148],
+  [0.46, 0.215, 0.140],
+  [0.62, 0.205, 0.136],
+  [0.80, 0.222, 0.150],
+  [0.96, 0.262, 0.168],
+  [1.06, 0.220, 0.142],
+  [1.24, 0.252, 0.162],
+  [1.38, 0.272, 0.172],
+  [1.44, 0.268, 0.170],
+];
+
+function buildStatue() {
+  // v238: تمثال واقف — مش جسم واحد مدموج. كل جزء لوف منفصل: رجلين، جزمة
+  // (الكيلت) واسعة تحت، جسم، رقبة ودماغ، نمس بلحافين على الكتاف، دراعات
+  // لازقة في الكتاف، وعمود ضهر ورا. العين بتقرا الكتاف والرقبة والنمس.
+  const P = []; const N = []; const UV = []; const I = [];
+  const RING = 48;
+  const PLAIN_U = 0.978;
+  function vtx(p, n, u) { const i = P.length / 3; P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); UV.push(u[0], u[1]); return i; }
+  function nrm(a, b, c) {
+    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
+    const vx = c[0] - a[0]; const vy = c[1] - a[1]; const vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy; let ny = uz * vx - ux * vz; let nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    return [nx / len, ny / len, nz / len];
+  }
+  function strip(ra, rb, ua, ub) {
+    for (let k = 0; k < ra.length; k += 1) {
+      const k2 = (k + 1) % ra.length;
+      const n = nrm(ra[k], ra[k2], rb[k2]);
+      const i0 = vtx(ra[k], n, ua[k]); const i1 = vtx(ra[k2], n, ua[k2]);
+      const i2 = vtx(rb[k2], n, ub[k2]); const i3 = vtx(rb[k], n, ub[k]);
+      I.push(i0, i1, i2, i0, i2, i3);
+    }
+  }
+  function fan(ring, centre, n, u) {
+    const iC = vtx(centre, n, u);
+    for (let k = 0; k < ring.length; k += 1) {
+      const k2 = (k + 1) % ring.length;
+      const ia = vtx(ring[k], n, u); const ib = vtx(ring[k2], n, u);
+      I.push(ia, ib, iC);
+    }
+  }
+  function ring(y, hw, hd, pow, cx, cz) {
+    const out = [];
+    for (let k = 0; k < RING; k += 1) {
+      const th = (k / RING) * Math.PI * 2;
+      const c = Math.cos(th); const s2 = Math.sin(th);
+      const x = hw * Math.sign(c) * Math.pow(Math.abs(c), 2 / pow);
+      const z = hd * Math.sign(s2) * Math.pow(Math.abs(s2), 2 / pow);
+      out.push([x + (cx || 0), y, z + (cz || 0)]);
+    }
+    return out;
+  }
+  const uvR = (y) => {
+    const v = Math.max(0.01, Math.min(0.99, y / 2.0));
+    const o = [];
+    for (let k = 0; k < RING; k += 1) o.push([(k / RING) * 0.485, v]);
+    return o;
+  };
+  function loft(st, pow, cx, cz, capBot, capTop) {
+    let prev = ring(st[0][0], st[0][1], st[0][2], pow, cx, cz);
+    const first = prev;
+    for (let i = 1; i < st.length; i += 1) {
+      const cur = ring(st[i][0], st[i][1], st[i][2], pow, cx, cz);
+      strip(prev, cur, uvR(st[i - 1][0]), uvR(st[i][0]));
+      prev = cur;
+    }
+    if (capBot) fan(first, [cx, st[0][0], cz], [0, -1, 0], [PLAIN_U, 0.10]);
+    if (capTop) fan(prev, [cx, st[st.length - 1][0], cz], [0, 1, 0], [PLAIN_U, 0.60]);
+    return { first, last: prev };
+  }
+  function plate(pts, u0, v0, u1, v1) {
+    const n = nrm(pts[0], pts[1], pts[2]);
+    const i0 = vtx(pts[0], n, [u0, v0]);
+    const i1 = vtx(pts[1], n, [u1, v0]);
+    const i2 = vtx(pts[2], n, [u1, v1]);
+    const i3 = vtx(pts[3], n, [u0, v1]);
+    I.push(i0, i1, i2, i0, i2, i3);
+    const j0 = vtx(pts[0], [-n[0], -n[1], -n[2]], [u0, v0]);
+    const j1 = vtx(pts[1], [-n[0], -n[1], -n[2]], [u1, v0]);
+    const j2 = vtx(pts[2], [-n[0], -n[1], -n[2]], [u1, v1]);
+    const j3 = vtx(pts[3], [-n[0], -n[1], -n[2]], [u0, v1]);
+    I.push(j2, j1, j0, j3, j2, j0);
+  }
+
+  /* القاعدة */
+  loft([[0.00, 0.36, 0.26], [0.10, 0.36, 0.26], [0.13, 0.335, 0.240]], 8, 0, 0, true, true);
+
+  /* الرجلين — منفصلين بفتحة بينهم */
+  loft([[0.13, 0.088, 0.100], [0.24, 0.092, 0.104], [0.60, 0.082, 0.094], [1.00, 0.092, 0.104]], 3.0, 0.108, 0.005, true, true);
+  loft([[0.13, 0.088, 0.100], [0.24, 0.092, 0.104], [0.60, 0.082, 0.094], [1.00, 0.092, 0.104]], 3.0, -0.108, 0.005, true, true);
+
+  /* الجزمة/الكيلت: واسعة تحت */
+  loft([[0.74, 0.268, 0.178], [0.86, 0.262, 0.174], [1.00, 0.238, 0.160], [1.10, 0.214, 0.146]], 2.6, 0, 0.006, true, false);
+
+  /* الجسم */
+  loft([[1.06, 0.202, 0.140], [1.18, 0.228, 0.152], [1.30, 0.252, 0.162], [1.39, 0.272, 0.168], [1.44, 0.258, 0.160]], 2.6, 0, 0, true, true);
+
+  /* الرقبة والدماغ */
+  // v238: النمس هو اتساع الدماغ نفسه عند الكتاف — مش لوح مضافة، عشان
+  // مايبقاش فيه فراغ بين الراس والحجاب. راس ضيقة فوق، وسيعة تحت.
+  loft([[1.42, 0.084, 0.078], [1.50, 0.094, 0.088], [1.57, 0.172, 0.150], [1.65, 0.152, 0.136], [1.73, 0.116, 0.108], [1.81, 0.094, 0.089], [1.88, 0.054, 0.051]], 2.4, 0, 0.004, false, true);
+
+  /* الدراعات: نازلة على الجنبين، الإيد مقفولة */
+  loft([[0.90, 0.056, 0.064], [1.12, 0.057, 0.065], [1.32, 0.061, 0.069], [1.41, 0.066, 0.073]], 3.2, 0.286, 0.004, true, true);
+  loft([[0.90, 0.056, 0.064], [1.12, 0.057, 0.065], [1.32, 0.061, 0.069], [1.41, 0.066, 0.073]], 3.2, -0.286, 0.004, true, true);
+
+  /* عمود الضهر */
+  (function pillar() {
+    const x0 = -0.105; const x1 = 0.105; const z0 = -0.250; const z1 = -0.120; const y0 = 0.13; const y1 = 1.40;
+    plate([[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], 0.02, 0.10, 0.20, 0.95);
+    plate([[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]], 0.02, 0.10, 0.20, 0.95);
+    plate([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], 0.02, 0.10, 0.20, 0.95);
+    plate([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], 0.02, 0.10, 0.20, 0.95);
+  })();
+
+  (function smoothNormals() {
+    const keyOf = (i) => Math.round(P[i * 3] * 2000) + "|" + Math.round(P[i * 3 + 1] * 2000) + "|" + Math.round(P[i * 3 + 2] * 2000);
+    const acc = new Map();
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t]; const b = I[t + 1]; const c = I[t + 2];
+      const n = nrm([P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]], [P[c * 3], P[c * 3 + 1], P[c * 3 + 2]]);
+      [a, b, c].forEach((i) => {
+        const k = keyOf(i);
+        const e = acc.get(k) || [0, 0, 0];
+        e[0] += n[0]; e[1] += n[1]; e[2] += n[2];
+        acc.set(k, e);
+      });
+    }
+    for (let i = 0; i < P.length / 3; i += 1) {
+      const e = acc.get(keyOf(i));
+      if (!e) continue;
+      const len = Math.hypot(e[0], e[1], e[2]) || 1;
+      N[i * 3] = e[0] / len; N[i * 3 + 1] = e[1] / len; N[i * 3 + 2] = e[2] / len;
+    }
+  })();
+
+  return {
+    positions: new Float32Array(P),
+    normals: new Float32Array(N),
+    uvs: new Float32Array(UV),
+    indices: new Uint32Array(I),
+    closed: false,
+    parametric: true,
+    template: "statue",
+  };
+}
+
+function buildWall() {
+  const P = []; const N = []; const UV = []; const I = [];
+  const PLAIN_U = 0.978;
+  function quad(a, b, c, d, n, ua, ub, uc, ud) {
+    const i0 = P.length / 3;
+    [[a, ua], [b, ub], [c, uc], [d, ud]].forEach(([p, u]) => {
+      P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); UV.push(u[0], u[1]);
+    });
+    I.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+  }
+  const W = 1.30; const D = 0.09;      // نص العرض ونص العمق
+  const H0 = 0.0; const H1 = 1.86;
+  const SW = 1.40; const SD = 0.15; const SH = 0.14;   // القاعدة
+  // القاعدة
+  quad([-SW, 0, SD], [SW, 0, SD], [SW, SH, SD], [-SW, SH, SD], [0, 0, 1], [PLAIN_U, 0.02], [PLAIN_U, 0.02], [PLAIN_U, 0.06], [PLAIN_U, 0.06]);
+  quad([SW, 0, -SD], [-SW, 0, -SD], [-SW, SH, -SD], [SW, SH, -SD], [0, 0, -1], [PLAIN_U, 0.02], [PLAIN_U, 0.02], [PLAIN_U, 0.06], [PLAIN_U, 0.06]);
+  quad([SW, 0, SD], [SW, 0, -SD], [SW, SH, -SD], [SW, SH, SD], [1, 0, 0], [PLAIN_U, 0.02], [PLAIN_U, 0.02], [PLAIN_U, 0.06], [PLAIN_U, 0.06]);
+  quad([-SW, 0, -SD], [-SW, 0, SD], [-SW, SH, SD], [-SW, SH, -SD], [-1, 0, 0], [PLAIN_U, 0.02], [PLAIN_U, 0.02], [PLAIN_U, 0.06], [PLAIN_U, 0.06]);
+  quad([-SW, SH, SD], [SW, SH, SD], [SW, SH, -SD], [-SW, SH, -SD], [0, 1, 0], [PLAIN_U, 0.05], [PLAIN_U, 0.05], [PLAIN_U, 0.05], [PLAIN_U, 0.05]);
+  // الحيطة نفسها — الوش القدّام بياخد اللوحة المنقوشة كاملة
+  const y0 = SH; const y1 = H1;
+  quad([-W, y0, D], [W, y0, D], [W, y1, D], [-W, y1, D], [0, 0, 1], [0.02, 0.98], [0.465, 0.98], [0.465, 0.02], [0.02, 0.02]);
+  quad([W, y0, -D], [-W, y0, -D], [-W, y1, -D], [W, y1, -D], [0, 0, -1], [0.51, 0.98], [0.955, 0.98], [0.955, 0.02], [0.51, 0.02]);
+  quad([W, y0, D], [W, y0, -D], [W, y1, -D], [W, y1, D], [1, 0, 0], [PLAIN_U, 0.02], [PLAIN_U, 0.02], [PLAIN_U, 0.96], [PLAIN_U, 0.96]);
+  quad([-W, y0, -D], [-W, y0, D], [-W, y1, D], [-W, y1, -D], [-1, 0, 0], [PLAIN_U, 0.02], [PLAIN_U, 0.02], [PLAIN_U, 0.96], [PLAIN_U, 0.96]);
+  quad([-W, y1, D], [W, y1, D], [W, y1, -D], [-W, y1, -D], [0, 1, 0], [PLAIN_U, 0.96], [PLAIN_U, 0.96], [PLAIN_U, 0.96], [PLAIN_U, 0.96]);
+
+  return {
+    positions: new Float32Array(P),
+    normals: new Float32Array(N),
+    uvs: new Float32Array(UV),
+    indices: new Uint32Array(I),
+    closed: true,
+    parametric: true,
+    template: "wall",
+  };
+}
+
 async function finishBuild(mesh, texCanvas, name, started, cfg) {
   // التابوت بيتعاد بناؤه هندسيًا هنا: الصورة تبقى texture، والجسم يبقى تابوت بمقاسات
   if (typeof typeChoice === "function" && typeChoice() === "obelisk") {
     mesh = buildObelisk();
     window.__m360 = { build: "obelisk", photos: 1, method: "parametric-obelisk", picked: "obelisk", tris: mesh.indices.length / 3 };
+  }
+  if (typeof typeChoice === "function" && typeChoice() === "statue") {
+    mesh = buildStatue();
+    texCanvas = stoneAtlas({ R: 96, G: 92, B: 88, seed: 991, grains: 22000, grain: 2.0, streaks: 90 });
+    window.__m360 = { build: "statue", photos: 1, method: "parametric-statue", picked: "statue", tris: mesh.indices.length / 3 };
+  }
+  if (typeof typeChoice === "function" && typeChoice() === "wall") {
+    mesh = buildWall();
+    texCanvas = stoneAtlas({ R: 186, G: 166, B: 136, seed: 4417, grains: 14000, grain: 2.6, bands: true, bandH: 120, gap: 18, cols: 12, margin: 40, lineW: 6 });
+    window.__m360 = { build: "wall", photos: 1, method: "parametric-wall", picked: "wall", tris: mesh.indices.length / 3 };
   }
   if (typeof typeChoice === "function" && typeChoice() === "sarcophagus") {
     mesh = buildSarcophagus();
