@@ -2,11 +2,11 @@
 // Rule: while the network is up, the network always wins. The cache is only an
 // offline fallback, so a published update can never be beaten by a stored copy.
 // Bump VERSION on every publish; activate deletes every other cache.
-const VERSION = "232";
+const VERSION = "233";
 const SHELL = `l3d-shell-${VERSION}`;
 // the ?v= query is what actually reaches the network: without it the browser
 // HTTP cache hands back the previous app.js for up to ten minutes
-const SHELL_FILES = ["./", "./index.html", "./app.js?v=178", "./mesh-core.js?v=178", "./m360.js?v=178", "./fuse-core.js?v=178", "./enhance110.js?v=178", "./engine111.js?v=178", "./engine112.js?v=178", "./engine113.js?v=178"];
+const SHELL_FILES = ["./", "./index.html", "./app.js?v=231", "./mesh-core.js?v=178", "./m360.js?v=178", "./fuse-core.js?v=178", "./enhance110.js?v=178", "./engine111.js?v=178", "./engine112.js?v=178", "./engine113.js?v=178"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
