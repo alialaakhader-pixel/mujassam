@@ -3139,8 +3139,154 @@ function buildSarcophagus() {
 }
 
 
+/* ---------- مسلة فرعونية: جسم حجري متضيّق + هرمون + قاعدة ----------
+   المقاسات: قاعدة ١٫١٠ × ١٫١٠ × ٠٫٢٢، الساق ٠٫٤٢ عند القاعدة بتضيق لـ٠٫٢٨
+   على ارتفاع ٢٫٦٠، والهرمون ٠٫٣٤. الحواف مشطوفة، والسطح عليه النقش من الأطلس. */
+function buildObelisk() {
+  const P = []; const N = []; const UV = []; const I = [];
+  const RING = 40;
+  const PL = 0.55; const PLH = 0.22;              // نص عرض القاعدة وارتفاعها
+  const SH_BASE = 0.21; const SH_TOP = 0.14;      // نص عرض الساق تحت وفوق
+  const SH_Y0 = PLH; const SH_Y1 = PLH + 2.60;
+  const PYR_H = 0.34;
+
+  function vtx(p, n, u) {
+    const i = P.length / 3;
+    P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); UV.push(u[0], u[1]);
+    return i;
+  }
+  function nrm(a, b, c) {
+    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
+    const vx = c[0] - a[0]; const vy = c[1] - a[1]; const vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy; let ny = uz * vx - ux * vz; let nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    return [nx / len, ny / len, nz / len];
+  }
+  function strip(ra, rb, ua, ub) {
+    for (let k = 0; k < ra.length; k += 1) {
+      const k2 = (k + 1) % ra.length;
+      const n = nrm(ra[k], ra[k2], rb[k2]);
+      const i0 = vtx(ra[k], n, ua[k]); const i1 = vtx(ra[k2], n, ua[k2]);
+      const i2 = vtx(rb[k2], n, ub[k2]); const i3 = vtx(rb[k], n, ub[k]);
+      I.push(i0, i1, i2, i0, i2, i3);
+    }
+  }
+  function fan(ring, centre, n, u) {
+    const iC = vtx(centre, n, u);
+    for (let k = 0; k < ring.length; k += 1) {
+      const k2 = (k + 1) % ring.length;
+      const ia = vtx(ring[k], n, u); const ib = vtx(ring[k2], n, u);
+      I.push(ia, ib, iC);
+    }
+  }
+  // مربع بحروف مدوّرة شوية (شطف) — 2/ROUND قريبة من الصفر = مربع
+  function squareRing(y, hw, shrink) {
+    const out = [];
+    const R = 12;
+    for (let k = 0; k < RING; k += 1) {
+      const th = (k / RING) * Math.PI * 2;
+      const c = Math.cos(th); const s2 = Math.sin(th);
+      const x = hw * Math.sign(c) * Math.pow(Math.abs(c), 2 / R);
+      const z = hw * Math.sign(s2) * Math.pow(Math.abs(s2), 2 / R);
+      const kk = 1 - (shrink || 0);
+      out.push([x * kk, y, z * kk]);
+    }
+    return out;
+  }
+  const faceUV = (y0, y1) => {
+    const o = [];
+    for (let k = 0; k < RING; k += 1) o.push([(k / RING), y0 + (y1 - y0) * 0]);
+    return o;
+  };
+  // uv: كل وش بياخد شريط رأسي من الأطلس
+  const sideUV = (v0, v1) => {
+    const o = [];
+    for (let k = 0; k < RING; k += 1) o.push([0.5, k % 2 ? v1 : v0]);
+    return o;
+  };
+
+  /* القاعدة */
+  const plB = squareRing(0.00, PL, 0.00);
+  const plT = squareRing(PLH - 0.03, PL, 0.00);
+  const plC = squareRing(PLH, PL, 0.04);
+  strip(plB, plT, sideUV(0.06, 0.10), sideUV(0.10, 0.14));
+  strip(plT, plC, sideUV(0.10, 0.14), sideUV(0.14, 0.16));
+  fan(plB, [0, 0, 0], [0, -1, 0], [0.5, 0.05]);
+  fan(plC, [0, PLH, 0], [0, 1, 0], [0.5, 0.16]);
+
+  /* الساق */
+  const s0 = squareRing(SH_Y0, SH_BASE, 0.00);
+  const s1 = squareRing(SH_Y0 + 0.04, SH_BASE, 0.00);
+  const s2 = squareRing(SH_Y1 - 0.04, SH_TOP, 0.00);
+  const s3 = squareRing(SH_Y1, SH_TOP, 0.02);
+  // كل وش بياخد الأطلس كامل: u بيلف ٤ مرات حوالين المحيط، v على الارتفاع
+  // الأطلس فيه لوحتين (الصورة + انعكاسها) وعرض ٢١١٢ بكسل: كل وش بياخد لوحة واحدة
+  const atlasU = (k) => {
+    const face = Math.floor(k / (RING / 4));            // ٠..٣
+    const local = (k % (RING / 4)) / (RING / 4);        // ٠..١ جوه الوش
+    const panel = face % 2 === 0 ? 0 : 0.485;           // لوحة ١ أو ٢
+    return panel + local * 0.485;
+  };
+  const faceUVat = (y0) => {
+    const o = [];
+    for (let k = 0; k < RING; k += 1) o.push([atlasU(k), y0]);
+    return o;
+  };
+  const faceUVy = (y1) => {
+    const o = [];
+    for (let k = 0; k < RING; k += 1) o.push([atlasU(k), y1]);
+    return o;
+  };
+  strip(s0, s1, faceUVat(0.0), faceUVat(0.02));
+  strip(s1, s2, faceUVat(0.02), faceUVy(0.96));
+  strip(s2, s3, faceUVy(0.96), faceUVy(0.99));
+
+  /* الهرمون */
+  const p0 = squareRing(SH_Y1, SH_TOP, 0.00);
+  const p1 = squareRing(SH_Y1 + PYR_H * 0.35, SH_TOP * 0.62, 0.00);
+  const p2 = squareRing(SH_Y1 + PYR_H * 0.72, SH_TOP * 0.30, 0.00);
+  strip(p0, p1, sideUV(0.90, 0.93), sideUV(0.93, 0.96));
+  strip(p1, p2, sideUV(0.93, 0.96), sideUV(0.96, 0.99));
+  fan(p2, [0, SH_Y1 + PYR_H, 0], [0, 1, 0], [0.5, 0.99]);
+
+  /* نورمالز ناعمة */
+  (function smoothNormals() {
+    const keyOf = (i) => Math.round(P[i * 3] * 2000) + "|" + Math.round(P[i * 3 + 1] * 2000) + "|" + Math.round(P[i * 3 + 2] * 2000);
+    const acc = new Map();
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t]; const b = I[t + 1]; const c = I[t + 2];
+      const n = nrm([P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]], [P[c * 3], P[c * 3 + 1], P[c * 3 + 2]]);
+      [a, b, c].forEach((i) => {
+        const k = keyOf(i);
+        const e = acc.get(k) || [0, 0, 0];
+        e[0] += n[0]; e[1] += n[1]; e[2] += n[2];
+        acc.set(k, e);
+      });
+    }
+    for (let i = 0; i < P.length / 3; i += 1) {
+      const e = acc.get(keyOf(i)) || [0, 1, 0];
+      const len = Math.hypot(e[0], e[1], e[2]) || 1;
+      N[i * 3] = e[0] / len; N[i * 3 + 1] = e[1] / len; N[i * 3 + 2] = e[2] / len;
+    }
+  })();
+
+  return {
+    positions: new Float32Array(P),
+    normals: new Float32Array(N),
+    uvs: new Float32Array(UV),
+    indices: new Uint32Array(I),
+    closed: false,
+    parametric: true,
+    template: "obelisk",
+  };
+}
+
 async function finishBuild(mesh, texCanvas, name, started, cfg) {
   // التابوت بيتعاد بناؤه هندسيًا هنا: الصورة تبقى texture، والجسم يبقى تابوت بمقاسات
+  if (typeof typeChoice === "function" && typeChoice() === "obelisk") {
+    mesh = buildObelisk();
+    window.__m360 = { build: "obelisk", photos: 1, method: "parametric-obelisk", picked: "obelisk", tris: mesh.indices.length / 3 };
+  }
   if (typeof typeChoice === "function" && typeChoice() === "sarcophagus") {
     mesh = buildSarcophagus();
     texCanvas = window.__srcCanvas || texCanvas;
